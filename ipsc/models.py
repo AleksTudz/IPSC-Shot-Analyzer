@@ -45,6 +45,7 @@ class Shooter:
     mike: int = 0
     no_shoot: int = 0
     dq: bool = False
+    stage_win: bool = False       # marked by hand: this shooter won the stage
     procedurals: int = 0
     power_factor: str = "Minor"     # IPSC / USPSA: Major or Minor
     classification: str = ""

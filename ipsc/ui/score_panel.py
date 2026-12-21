@@ -108,6 +108,11 @@ class ScorePanel(QGroupBox):
         self.pf.setMaximumWidth(84)
         self.pf.setToolTip("Power factor: changes what C and D hits are worth")
         self.pf.currentIndexChanged.connect(self._changed)
+        self.win = QCheckBox("★ Stage win")
+        self.win.setToolTip("Mark that this shooter won the stage.\n"
+                            "The result screen gets the gold treatment: a sunburst behind the card, a glowing\n"
+                            "border and a STAGE WIN badge.")
+        self.win.toggled.connect(self._changed)
         self.dq = QCheckBox("DQ")
         self.dq.setToolTip("Disqualified – shown on the result screen")
         self.dq.toggled.connect(self._changed)
@@ -120,6 +125,7 @@ class ScorePanel(QGroupBox):
         self.pf_label.setStyleSheet("color:#9ab")
         row.addWidget(self.pf_label)
         row.addWidget(self.pf)
+        row.addWidget(self.win)
         row.addWidget(self.dq)
         row.addStretch(1)
         v.addLayout(row)
@@ -224,6 +230,7 @@ class ScorePanel(QGroupBox):
         put(self.rounds, int(sh.rounds_fired or 0))
         self.pf.setCurrentText(sh.power_factor or "Minor")
         self.dq.setChecked(bool(sh.dq))
+        self.win.setChecked(bool(getattr(sh, "stage_win", False)))
         put(self.points, float(sh.score))
         self.auto.setChecked(sh.score == 0 or abs(sh.score - scoring.ipsc_points(sh)) < 1e-6)
         self.points.setEnabled(not self.auto.isChecked())
@@ -247,6 +254,7 @@ class ScorePanel(QGroupBox):
         sh.rounds_fired = int(self.rounds.value())
         sh.power_factor = self.pf.currentText()
         sh.dq = self.dq.isChecked()
+        sh.stage_win = self.win.isChecked()
         if scoring.is_hit_factor(self.sport) and self.auto.isChecked():
             self._loading = True                       # keep the points in step with the hits
             self.points.setValue(scoring.ipsc_points(sh))

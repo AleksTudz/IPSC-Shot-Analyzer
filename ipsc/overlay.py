@@ -8,6 +8,7 @@ sizes scale with the frame, so the small preview and the full-HD export look the
 from __future__ import annotations
 
 import math
+import random
 from pathlib import Path
 from statistics import median
 from typing import Dict, List, Optional, Sequence, Tuple
@@ -15,8 +16,8 @@ from typing import Dict, List, Optional, Sequence, Tuple
 import cv2
 import numpy as np
 from PySide6.QtCore import QByteArray, QPointF, QRectF, Qt
-from PySide6.QtGui import (QColor, QFont, QFontDatabase, QFontMetricsF, QImage, QPainter, QPainterPath, QPen,
-                           QPolygonF, QRadialGradient)
+from PySide6.QtGui import (QColor, QFont, QFontDatabase, QFontMetricsF, QImage, QLinearGradient, QPainter,
+                           QPainterPath, QPen, QPolygonF, QRadialGradient)
 
 from . import scoring
 from .models import (CAMERA_TOPDOWN, LAYOUT_GHOST, MODE_HUD, MODE_SBS, MODE_TOPDOWN, Project, Track,
@@ -959,9 +960,83 @@ def _target_kind(theme: Theme, sport: str) -> str:
     return k
 
 
+WIN_GOLD = QColor(255, 201, 74)
+
+
+def _star(p, cx, cy, rad, col):
+    """A four-point sparkle."""
+    q = QPolygonF([QPointF(cx, cy - rad), QPointF(cx + rad * 0.26, cy - rad * 0.26),
+                   QPointF(cx + rad, cy), QPointF(cx + rad * 0.26, cy + rad * 0.26),
+                   QPointF(cx, cy + rad), QPointF(cx - rad * 0.26, cy + rad * 0.26),
+                   QPointF(cx - rad, cy), QPointF(cx - rad * 0.26, cy - rad * 0.26)])
+    p.setPen(Qt.NoPen)
+    p.setBrush(col)
+    p.drawPolygon(q)
+
+
+def draw_win_glow(p: QPainter, r: QRectF, prog: Optional[float]):
+    """Sunburst and halo BEHIND a winning card. prog None = animation off, so it sits still."""
+    t = 0.0 if prog is None else max(0.0, min(1.0, prog))
+    cx, cy = r.center().x(), r.center().y()
+    reach = math.hypot(r.width(), r.height()) * 0.78
+    p.save()
+    p.setPen(Qt.NoPen)
+    g = QRadialGradient(cx, cy, reach)
+    g.setColorAt(0.0, with_alpha(WIN_GOLD, 78))
+    g.setColorAt(0.55, with_alpha(WIN_GOLD, 30))
+    g.setColorAt(1.0, with_alpha(WIN_GOLD, 0))
+    p.setBrush(g)
+    p.drawEllipse(QPointF(cx, cy), reach, reach)
+    p.translate(cx, cy)
+    p.rotate(-9 + 16 * t)                      # a slow turn, so it reads as alive without spinning
+    p.setBrush(with_alpha(WIN_GOLD, 30))
+    for k in range(18):
+        a = k * 20.0
+        p.drawPolygon(QPolygonF([
+            QPointF(0, 0),
+            QPointF(reach * math.cos(math.radians(a - 3.4)), reach * math.sin(math.radians(a - 3.4))),
+            QPointF(reach * math.cos(math.radians(a + 3.4)), reach * math.sin(math.radians(a + 3.4)))]))
+    p.restore()
+
+
+def draw_win_shine(p: QPainter, r: QRectF, path: QPainterPath, s: float, prog: Optional[float], seed: str):
+    """Gold rim, a sweep of light across the card, and sparkles. Drawn OVER the finished card."""
+    t = 1.0 if prog is None else max(0.0, min(1.0, prog))
+    p.save()
+    p.setBrush(Qt.NoBrush)
+    for width, alpha in ((7.0, 34), (4.0, 80), (2.0, 215)):
+        p.setPen(QPen(with_alpha(WIN_GOLD, alpha), width * s))
+        p.drawPath(path)
+    if prog is not None:                        # one pass of light, early on
+        sw = t * 1.7 - 0.35
+        if 0.0 <= sw <= 1.0:
+            p.setClipPath(path)
+            band = r.width() * 0.3
+            x = r.left() - band + sw * (r.width() + 2 * band)
+            g = QLinearGradient(x, r.top(), x + band, r.bottom())
+            g.setColorAt(0.0, with_alpha(WIN_GOLD, 0))
+            g.setColorAt(0.5, with_alpha(QColor(255, 255, 255), int(90 * math.sin(math.pi * sw))))
+            g.setColorAt(1.0, with_alpha(WIN_GOLD, 0))
+            p.setPen(Qt.NoPen)
+            p.setBrush(g)
+            p.drawRect(QRectF(x, r.top(), band, r.height()))
+            p.setClipping(False)
+    rnd = random.Random(f"win|{seed}")
+    for k in range(14):
+        a = rnd.uniform(0, 2 * math.pi)
+        rad = rnd.uniform(0.52, 0.78)
+        cx = r.center().x() + math.cos(a) * r.width() * rad
+        cy = r.center().y() + math.sin(a) * r.height() * rad
+        ph = rnd.uniform(0, 1)
+        k2 = 0.5 + 0.5 * math.sin(2 * math.pi * (t * 1.6 + ph)) if prog is not None else 0.75
+        _star(p, cx, cy, (5 + 9 * k2) * s, with_alpha(WIN_GOLD, int(70 + 150 * k2)))
+    p.restore()
+
+
 def draw_result_card(p: QPainter, sty: Style, r: QRectF, track: Track, idx: int, sport: str, title: str,
                      footer: str = "", footer_color: Optional[QColor] = None,
-                     holes: Optional[float] = None, min_shots: int = 0):
+                     holes: Optional[float] = None, min_shots: int = 0,
+                     win: bool = False, win_anim: Optional[float] = None):
     sh, end = track.shooter, sty.t.end
     color = sty.shooter(idx)
     s = r.width() / 800.0
@@ -970,6 +1045,8 @@ def draw_result_card(p: QPainter, sty: Style, r: QRectF, track: Track, idx: int,
     hf = scoring.is_hit_factor(sport)
     path = sty.path(r.left(), r.top(), r.width(), r.height(), 60 * s,
                     "rounded" if sty.t.shape == "pill" else None)
+    if win:
+        draw_win_glow(p, r, win_anim)
     p.fillPath(path, sty.col("card"))
     p.setPen(QPen(with_alpha(color, 110), 2 * s))
     p.setBrush(Qt.NoBrush)
@@ -1139,7 +1216,7 @@ def draw_result_card(p: QPainter, sty: Style, r: QRectF, track: Track, idx: int,
         f = sty.font(40 * s, "xb", spacing=1 * s)
         fw = text_w(f, footer) + 50 * s
         if footer_color is None:
-            sty.fill(p, r.center().x() - fw / 2, fy, fw, 50 * s, color, 12 * s)
+            sty.fill(p, r.center().x() - fw / 2, fy, fw, 50 * s, WIN_GOLD if win else color, 12 * s)
             draw_text(p, r.center().x(), fy + (50 * s - text_box_h(f)) / 2, footer, f, sty.col("ink"), Qt.AlignHCenter)
         else:
             draw_text(p, r.center().x(), fy + 4 * s, footer, f, footer_color, Qt.AlignHCenter)
@@ -1151,6 +1228,8 @@ def draw_result_card(p: QPainter, sty: Style, r: QRectF, track: Track, idx: int,
         sty.fill(p, -bw / 2, -60 * s, bw, 120 * s, with_alpha(sty.col("shot"), 240), 30 * s)
         draw_text(p, 0, -48 * s, "DQ · DISQUALIFIED", sty.font(80 * s, "xb"), QColor(255, 255, 255), Qt.AlignHCenter)
         p.restore()
+    if win:
+        draw_win_shine(p, r, path, s, win_anim, f"{track.video_path}|{idx}")
 
 
 # How the result screen arrives and leaves. Each is a transform of the cards over 0..1.
@@ -1252,7 +1331,7 @@ def effect_transform(effect: str, prog: float, leaving: bool, W: float, H: float
 
 def draw_end_screen(p: QPainter, sty: Style, W: int, H: int, tracks: List[Track], sport: str, title: str,
                     fade: float, effect: str = "fade", leaving: bool = False,
-                    holes: Optional[float] = None, min_shots: int = 0):
+                    holes: Optional[float] = None, min_shots: int = 0, anim: Optional[float] = None):
     fade = max(0.0, min(1.0, fade))
     alpha, xform, clip = effect_transform(effect, fade, leaving, W, H)
     if alpha <= 0.001 or clip <= 0.001:
@@ -1269,6 +1348,7 @@ def draw_end_screen(p: QPainter, sty: Style, W: int, H: int, tracks: List[Track]
     n = len(tracks)
     margin = min(W, H) * 0.04
     footers = [("", None)] * n
+    wins = [bool(getattr(t.shooter, "stage_win", False)) for t in tracks]
     if n == 2:
         sc = [scoring.final_score(t, sport) for t in tracks]
         if sc[0] != sc[1] and max(sc) > 0:
@@ -1286,8 +1366,12 @@ def draw_end_screen(p: QPainter, sty: Style, W: int, H: int, tracks: List[Track]
     ch = cw * CARD_ASPECT
     for i, t in enumerate(tracks):
         off = 0.0 if effect != "fade" else (1 - fade) * 40 * (1 if i == 0 else -1)
-        draw_result_card(p, sty, QRectF(xs[i] + off, (H - ch) / 2, cw, ch), t, i, sport, title, *footers[i],
-                         holes=holes, min_shots=min_shots)
+        ft = footers[i]
+        if wins[i] and not ft[0]:
+            ft = ("★ STAGE WIN", None)
+        draw_result_card(p, sty, QRectF(xs[i] + off, (H - ch) / 2, cw, ch), t, i, sport, title, *ft,
+                         holes=holes, min_shots=min_shots,
+                         win=wins[i] or ft[0] == "★ STAGE WIN", win_anim=anim)
     p.restore()
 
 
@@ -1440,6 +1524,9 @@ class Composer:
             phase, prog, leaving = "hold", 1.0, False
         animate = getattr(ex, "end_animate", True)
         eff = (ex.end_in if not leaving else ex.end_out) if animate else "none"
+        win_anim = None
+        if animate:
+            win_anim = 1.0 if force_end else min(1.0, max(0.0, end_t) / 2.2)
         hole_prog = None
         if ex.holes and animate:
             after_in = max(0.0, end_t - in_s)
@@ -1461,7 +1548,7 @@ class Composer:
         p.setRenderHint(QPainter.TextAntialiasing)
         if in_end:
             draw_end_screen(p, sty, W, H, tracks, pr.sport, pr.stage_name, prog, eff, leaving, hole_prog,
-                            min_shots=getattr(pr, "min_shots", 0))
+                            min_shots=getattr(pr, "min_shots", 0), anim=win_anim)
         else:
             self._draw_action(p, sty, W, H, scale, tau_draw, tracks, hits, selected)
         p.end()

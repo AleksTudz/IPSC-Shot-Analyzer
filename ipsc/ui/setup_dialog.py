@@ -181,6 +181,11 @@ class ShooterForm(QGroupBox):
         self.dq = QCheckBox("Disqualified (DQ)")
         self.dq.setChecked(sh.dq)
         lay.addRow(self.dq)
+        self.win = QCheckBox("★ Stage win")
+        self.win.setChecked(bool(getattr(sh, "stage_win", False)))
+        self.win.setToolTip("Mark that this shooter won the stage. The result screen gets a gold sunburst,\n"
+                            "a glowing rim, a sweep of light and a STAGE WIN badge.")
+        lay.addRow(self.win)
 
         # logos + sponsors
         self.logo_cb, self.club_logo_cb = QComboBox(), QComboBox()
@@ -446,6 +451,7 @@ class ShooterForm(QGroupBox):
         self._auto_points()
         sh.score = self.score.value()
         sh.dq = self.dq.isChecked()
+        sh.stage_win = self.win.isChecked()
         sh.official_time = self.otime.value()
         sh.rounds_fired = self.rounds.value()
         sh.logo_id = self.logo_cb.currentData() or ""

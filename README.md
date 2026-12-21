@@ -244,6 +244,24 @@ For top-down and fixed-camera video the app follows the shooter and draws their 
   overlay editor, 0-100 %. At 100 % it stays as it was; at 0 % it disappears once the shooter stops shooting.
   The default is 35 %, which keeps the path readable without fighting the result screen.
 
+## Stage wins
+
+Tick **★ Stage win** - in stage setup, or in the scoring panel next to DQ - and the result card gets the gold
+treatment:
+
+* a **sunburst** behind the card, turning slowly;
+* a **glowing gold rim** in place of the usual outline;
+* a **sweep of light** across the card, once, as the screen settles;
+* **sparkles** scattered around it, twinkling;
+* the **★ STAGE WIN** badge at the foot of the card, in gold rather than the shooter's colour.
+
+In a side-by-side the better run is still marked automatically, and now gets the same treatment - the tick is
+for when you are rendering one shooter on their own, or want to override the call.
+
+The effects follow the **result screen animation** setting: with animation off the gold look is all still
+there, it simply holds still instead of turning and sweeping. Sparkle positions are seeded from the clip, so
+the same run renders identically every time.
+
 ## Minimum shots and make-ups
 
 A stage has a minimum round count, and a shot counter on its own cannot say whether a run met it cleanly or
