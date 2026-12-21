@@ -179,16 +179,38 @@ def track_topdown(path: str, t_start: float, t_end: float, seed: Box, seed_t: Op
             fa = _warp(frames[k], dx, dy)
             lab = cv2.cvtColor(fa, cv2.COLOR_BGR2LAB)
             fg = _foreground(lab, bg)
-            raw = cv2.bitwise_and(_backproject(lab, ratio), fg)
+            bp = _backproject(lab, ratio)
             dt = abs(t - prev_t) if prev_t is not None else 0.0
             prev_t = t
             px, py = cx + vx * dt, cy + vy * dt
             prior = _spatial_prior(W, H, px, py, bw, bh)
-            weight = (raw.astype(np.float32) * prior).astype(np.uint8)
             win = (int(np.clip(px - bw / 2, 0, W - bw)), int(np.clip(py - bh / 2, 0, H - bh)), bw, bh)
-            _, (x0, y0, ww, hh) = cv2.meanShift(weight, win, crit)
-            mass = float(weight[y0:y0 + hh, x0:x0 + ww].sum()) / 255.0
-            if mass >= 0.04 * bw * bh:
+
+            # Normally the colour match is masked to what is moving: that is what keeps the tracker
+            # off a bay the shooter happens to match. But a hard mask is a single point of failure -
+            # when it comes up empty (a shooter who has stood still long enough to become part of
+            # the "empty bay", low contrast, deep shadow) the whole map goes to zero and the track
+            # is lost. So if the masked map finds too little, the frame is tried again on colour
+            # alone, against a stricter bar because that map carries more of the background with it.
+            x0 = y0 = ww = hh = 0
+            mass, sure = 0.0, False
+            for masked in (True, False):
+                if masked:
+                    m = cv2.bitwise_and(bp, fg)
+                    need = 0.04 * bw * bh
+                else:
+                    m = (bp.astype(np.float32) * (0.35 + 0.65 * (fg.astype(np.float32) / 255.0)))
+                    m = m.astype(np.uint8)
+                    need = 0.16 * bw * bh
+                weight = (m.astype(np.float32) * prior).astype(np.uint8)
+                _, (x0, y0, ww, hh) = cv2.meanShift(weight, win, crit)
+                mass = float(weight[y0:y0 + hh, x0:x0 + ww].sum()) / 255.0
+                if mass >= need:
+                    sure = masked        # only a masked hit is trusted enough to learn from
+                    break
+                if not masked:
+                    mass = 0.0           # neither pass found the shooter: coast
+            if mass > 0:
                 nx, ny = x0 + ww / 2, y0 + hh / 2
                 if dt > 0:
                     a = 0.4
@@ -198,7 +220,7 @@ def track_topdown(path: str, t_start: float, t_end: float, seed: Box, seed_t: Op
                 m = np.zeros((H, W), np.uint8)
                 m[y0:y0 + hh, x0:x0 + ww] = 255
                 m = cv2.bitwise_and(m, fg)
-                if cv2.countNonZero(m) > 20:            # adapt slowly to turning / light
+                if sure and cv2.countNonZero(m) > 20:   # adapt slowly to turning / light
                     own = 0.9 * own + 0.1 * _hist(lab, m)
                     # whatever else is moving in the bay becomes a counter-example, so a second
                     # person in similar clothing is actively learned against rather than ignored

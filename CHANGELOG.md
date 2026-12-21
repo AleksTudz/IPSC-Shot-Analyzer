@@ -13,6 +13,27 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ---
 
+## [1.8.0] - 2026-12-21
+
+### Changed
+- **The name tag keeps well clear of the shooter.** It used to sit about ten pixels beyond the box drawn
+  around them, which on a tight box put it over the shooter or the gun. The distance is now measured as a
+  share of their size on screen, defaults to 150 %, has a floor under it so a small box cannot pull the tag
+  in, and is adjustable from 0-400 % in the overlay editor under *Movement trace > Name distance*.
+- **A leader line** is drawn from the tag back towards the shooter whenever the tag is far enough away for
+  that to help, so holding it well clear never leaves it looking detached.
+- **Tracking no longer depends on the moving-object mask alone.** The colour match was masked to what was
+  moving, which is what keeps the tracker off a patch of bay the shooter happens to match - but it was also a
+  single point of failure: when the mask came up empty the whole weight map went to zero and the track was
+  lost. The masked map is still tried first and is still the only one trusted enough to learn an appearance
+  from; when it finds too little, the frame is retried on colour alone against a stricter bar. On a clip where
+  the shooter stands at the start box for half its length, the trace now reaches 0.5 s instead of 1.0 s.
+
+### Added
+- **When the name tag is shown** - *Movement trace > Name shown*: all the time, only before the start signal,
+  only during the course of fire, from the start of the clip until the last shot, or at both ends but off
+  while they shoot. The tag eases in and out across the beep rather than popping.
+
 ## [1.6.0] – 2026-12-21
 
 ### Added

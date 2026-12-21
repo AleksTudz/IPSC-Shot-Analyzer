@@ -94,8 +94,12 @@ class Theme:
     italic: bool = True
     scale: float = 1.0
     # after_last: how visible the finished trace stays once the last shot has been fired, 0-100 %
+    # after_last: how visible the finished trace stays once the last shot has been fired, 0-100 %
+    # label_gap: how far the name tag sits from the shooter, as a % of their size on screen
+    # label_when: always / start / course / start_course / start_stop
     trace: dict = field(default_factory=lambda: {"width": 1.0, "markers": True, "label": True,
-                                                 "beads": True, "after_last": 35})
+                                                 "beads": True, "after_last": 35,
+                                                 "label_gap": 150, "label_when": "always"})
     elements: List[Element] = field(default_factory=list)
     end: EndScreen = field(default_factory=EndScreen)
 

@@ -698,6 +698,24 @@ class OverlayEditor(QDialog):
         self.tr_side.currentIndexChanged.connect(
             lambda _: (self.theme.trace.__setitem__("label_side", self.tr_side.currentData()), self.changed()))
         f.addRow("Name position", self.tr_side)
+        self.tr_gap = QSpinBox()
+        self.tr_gap.setRange(0, 400)
+        self.tr_gap.setSuffix(" %")
+        self.tr_gap.setSingleStep(10)
+        self.tr_gap.setToolTip("How far the name sits from the shooter, as a share of their size on screen.\n"
+                               "Raise it if the tag covers the shooter or the gun; a thin leader line keeps\n"
+                               "it clearly attached to them.")
+        self.tr_gap.valueChanged.connect(
+            lambda v: (self.theme.trace.__setitem__("label_gap", v), self.changed()))
+        f.addRow("Name distance", self.tr_gap)
+        self.tr_when = QComboBox()
+        from ..overlay import LABEL_WHEN
+        for k, lab in LABEL_WHEN:
+            self.tr_when.addItem(lab, k)
+        self.tr_when.setToolTip("When the name tag is on screen")
+        self.tr_when.currentIndexChanged.connect(
+            lambda _: (self.theme.trace.__setitem__("label_when", self.tr_when.currentData()), self.changed()))
+        f.addRow("Name shown", self.tr_when)
         self.tr_after = QSpinBox()
         self.tr_after.setRange(0, 100)
         self.tr_after.setSuffix(" %")
@@ -746,6 +764,8 @@ class OverlayEditor(QDialog):
         self.tr_w.setValue(t.trace.get("width", 1.0))
         self.tr_side.setCurrentIndex(max(0, self.tr_side.findData(t.trace.get("label_side", "auto"))))
         self.tr_after.setValue(int(t.trace.get("after_last", 35)))
+        self.tr_gap.setValue(int(t.trace.get("label_gap", 150)))
+        self.tr_when.setCurrentIndex(max(0, self.tr_when.findData(t.trace.get("label_when", "always"))))
         for k, c in self.tr_checks.items():
             c.setChecked(t.trace.get(k, True))
         self._building = False

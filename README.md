@@ -233,10 +233,37 @@ For top-down and fixed-camera video the app follows the shooter and draws their 
   than merely not matched.
 * **Position is taken into account**, so a look-alike on the far side of the bay cannot take the track when
   the shooter is briefly hidden.
+* **If the moving-object mask fails, colour alone carries the frame.** Normally the colour match is masked
+  to what is actually moving, which is what keeps the tracker off a patch of bay the shooter happens to
+  match. A hard mask is a single point of failure, though: when it comes up empty - a shooter who has stood
+  still long enough to become part of the "empty bay", low contrast, deep shadow - the whole map goes to zero
+  and the track is lost. So when the masked map finds too little, the frame is retried on colour alone
+  against a stricter bar, and only a masked hit is trusted enough to learn from.
 * **Tracking stops at the last shot.** Nothing after the last shot is part of the run, so the path stops
   growing there. What was drawn stays on screen at a strength you choose - *Kept after the last shot* in the
   overlay editor, 0-100 %. At 100 % it stays as it was; at 0 % it disappears once the shooter stops shooting.
   The default is 35 %, which keeps the path readable without fighting the result screen.
+
+## The name tag
+
+The tag follows the shooter in top-down and side-by-side clips. Everything about it is in the overlay editor,
+under *Movement trace*.
+
+* **Name position** - above, below, left, right, or automatic (above; the second shooter below).
+* **Name distance** - how far out it sits, as a share of the shooter's size on screen. The default is 150 %,
+  which clears the shooter and the gun; raise it for more room. A thin leader line is drawn back towards the
+  shooter whenever the tag is far enough away for that to help, so holding it well clear never leaves it
+  looking detached. The distance is measured from the box drawn around the shooter, with a floor under it,
+  because that box misses outstretched arms and the gun.
+* **Name shown** - when it is on screen at all:
+
+| Setting | On screen |
+|---|---|
+| All the time | always |
+| Only before the start signal | during the lead-in, fading out as the beep arrives |
+| Only during the course of fire | from the beep to the last shot, fading in as the run starts |
+| From the start of the clip until the last shot | the lead-in and the run |
+| Before the start signal and after the last shot, not during | at both ends, out of the way while they shoot |
 
 ## Trimming and the result screen
 

@@ -756,6 +756,34 @@ def trace_point_at(trace, t) -> Optional[Tuple[float, float]]:
     return a[1] + (b[1] - a[1]) * k, a[2] + (b[2] - a[2]) * k
 
 
+LABEL_WHEN = [
+    ("always", "All the time"),
+    ("start", "Only before the start signal"),
+    ("course", "Only during the course of fire"),
+    ("start_course", "From the start of the clip until the last shot"),
+    ("start_stop", "Before the start signal and after the last shot, not during"),
+]
+
+
+def label_alpha(when: str, tau, past_last: bool, fade: float = 0.35) -> float:
+    """How visible the name tag is, 0..1, for the chosen rule. `tau` is seconds from the beep."""
+    if when == "always" or tau is None:
+        return 1.0
+    before = tau < 0
+    during = (not before) and (not past_last)
+    on = {"start": before,
+          "course": during,
+          "start_course": before or during,
+          "start_stop": before or past_last}.get(when, True)
+    if not on:
+        return 0.0
+    if when in ("start", "start_course") and before and -fade < tau <= 0:
+        return max(0.0, -tau / fade)                       # ease out as the beep arrives
+    if when == "course" and during and 0 <= tau < fade:
+        return tau / fade                                  # ease in as the run starts
+    return 1.0
+
+
 def draw_trace(p: QPainter, sty: Style, frame_rect: QRectF, track: Track, src_t: float, color: QColor,
                opacity: float = 1.0, offset_t: float = 0.0, label_on=True, label_below=False):
     opt = sty.t.trace
@@ -812,10 +840,16 @@ def draw_trace(p: QPainter, sty: Style, frame_rect: QRectF, track: Track, src_t:
     # point is the middle of the shooter's box (which includes extended arms and the gun), so the tag
     # goes beyond the edge of that box.
     cur = mp(pts[-1][1], pts[-1][2])
-    if label_on and opt.get("label", True):
-        p.setOpacity(min(1.0, max(opacity, 0.9) if opacity > 0.95 else opacity))
+    tau = (src_t - track.beep_time) if track.beep_time is not None else None
+    alpha = label_alpha(opt.get("label_when", "always"), tau, stop_at is not None and src_t > stop_at)
+    if label_on and opt.get("label", True) and alpha > 0.01:
+        p.setOpacity(min(1.0, (max(opacity, 0.9) if opacity > 0.95 else opacity) * alpha))
+        # Keep well clear of the shooter. trace_size is the box that was drawn round them, which
+        # misses outstretched arms and the gun, so the tag is pushed out past it by default and the
+        # distance is adjustable.
         body = (track.trace_size or 0.12) * frame_rect.height()
-        gap = 0.5 * body + 10 * s
+        reach = max(body, 0.08 * frame_rect.height())
+        gap = reach * (float(opt.get("label_gap", 150)) / 100.0) + 14 * s
         th = 34 * s
         name = track.shooter.name().upper()
         tw = text_w(sty.font(24 * s, "xb"), name) + th * 0.9
@@ -833,6 +867,20 @@ def draw_trace(p: QPainter, sty: Style, frame_rect: QRectF, track: Track, src_t:
         # keep it on screen
         x = min(max(x, frame_rect.left() + 4 * s), frame_rect.right() - tw - 4 * s)
         y = min(max(y, frame_rect.top() + 4 * s), frame_rect.bottom() - th - 4 * s)
+        # a thin leader back towards the shooter, so a tag held well away still clearly belongs to
+        # them without touching them
+        tag_c = QPointF(x + tw / 2, y + th / 2)
+        d = QPointF(cur.x() - tag_c.x(), cur.y() - tag_c.y())
+        dist = (d.x() ** 2 + d.y() ** 2) ** 0.5
+        if dist > th * 1.2:
+            ux, uy = d.x() / dist, d.y() / dist
+            start = QPointF(tag_c.x() + ux * th * 0.75, tag_c.y() + uy * th * 0.75)
+            end = QPointF(cur.x() - ux * reach * 0.55, cur.y() - uy * reach * 0.55)
+            p.setBrush(Qt.NoBrush)
+            p.setPen(QPen(QColor(0, 0, 0, 120), 3.0 * s))
+            p.drawLine(start, end)
+            p.setPen(QPen(with_alpha(color, 200), 1.6 * s))
+            p.drawLine(start, end)
         sty.tag(p, x, y, th, name, color, sty.col("ink"), 24 * s)
     p.restore()
 
