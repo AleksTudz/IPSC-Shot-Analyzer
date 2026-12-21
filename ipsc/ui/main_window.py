@@ -1953,7 +1953,7 @@ class MainWindow(QMainWindow):
             return QMessageBox.warning(self, "Beep missing", "Set the start beep for: " + ", ".join(missing))
         self.stop_play()
         from .export_dialog import ExportDialog
-        dlg = ExportDialog(self.project, self.infos[:n], self)
+        dlg = ExportDialog(self.project, self.infos[:n], self, env=self.env)
         if not dlg.exec():
             return
         self._edit(lambda t: None, refresh=False, manual=False)      # undo point
@@ -2026,8 +2026,10 @@ bang in the sound; P replays 0.5 s around the selected shot; − and + (or [ and
 8. Correct time… (T): enter the time you know is right; mark your last shot on the timeline if asked, and the
 app checks beep → last shot against it. The AI learns in the background from every stage you correct by hand,
 per shooter, from both the sound and the gun's movement.
-9. Export video (Ctrl+E) first asks where the video is going: a preset for YouTube, a web page, a chat app
-or email, or your own resolution, frame rate and either a quality setting or a target size in megabytes.
+9. Export video (Ctrl+E) opens three tabs: the size and quality of the file, a trim bar for choosing exactly
+what is kept and where the result screen starts, and the result screen itself - how it comes in and leaves
+(fade, zoom, punch, bounce, explode, slide, wipe, spin), how long it stays, and whether the hits are shot
+into the target as bullet holes.
 10. The Score box at the bottom of the panel edits hits, penalties, time and rounds for the shooter you are
 working on, and shows the points and hit factor as you type. With two shooters, pick which one at the top of
 the box. Edit ▸ Shooter info & score (Ctrl+I) has the rest: name, club, division, class, logos.

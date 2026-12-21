@@ -50,6 +50,14 @@ class AppSettings:
     target_mb: float = 24.0
     max_fps: int = 0                     # 0 = keep the source frame rate
     export_preset: str = "youtube"       # which output preset new stages start from
+    # how the result screen arrives, sits and leaves
+    end_in: str = "fade"
+    end_in_ms: int = 600
+    end_hold: float = 4.5
+    end_out: str = "none"
+    end_out_ms: int = 600
+    holes: bool = True                   # punch the hits into the target one by one
+    holes_ms: int = 1600
 
     # ------------------------------------------------------------------------------------
     @classmethod
@@ -79,7 +87,8 @@ class AppSettings:
     def apply_export_defaults(self, export) -> None:
         """Fill a new project's export settings from these defaults."""
         for k in ("preroll", "postroll", "end_screen", "max_height", "crf", "ghost_opacity",
-                  "size_mode", "target_mb", "max_fps"):
+                  "size_mode", "target_mb", "max_fps", "end_in", "end_in_ms", "end_hold",
+                  "end_out", "end_out_ms", "holes", "holes_ms"):
             if hasattr(export, k):
                 setattr(export, k, getattr(self, k))
         if hasattr(export, "preset"):

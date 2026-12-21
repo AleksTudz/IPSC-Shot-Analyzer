@@ -864,7 +864,8 @@ def _target_kind(theme: Theme, sport: str) -> str:
 
 
 def draw_result_card(p: QPainter, sty: Style, r: QRectF, track: Track, idx: int, sport: str, title: str,
-                     footer: str = "", footer_color: Optional[QColor] = None):
+                     footer: str = "", footer_color: Optional[QColor] = None,
+                     holes: Optional[float] = None):
     sh, end = track.shooter, sty.t.end
     color = sty.shooter(idx)
     s = r.width() / 800.0
@@ -936,7 +937,8 @@ def draw_result_card(p: QPainter, sty: Style, r: QRectF, track: Track, idx: int,
     if kind != "none":
         ratio = target_ratio(kind, custom)
         tw = min(tw, 236 * s / ratio)
-        tb = draw_target(p, sty, kind, r.center().x(), y - 2 * s, tw, sh, s, custom)
+        tb = draw_target(p, sty, kind, r.center().x(), y - 2 * s, tw, sh, s, custom, holes,
+                         seed=f"{track.video_path}|{idx}")
     else:
         tb = y + 230 * s
     # zone legend chips
@@ -1007,15 +1009,119 @@ def draw_result_card(p: QPainter, sty: Style, r: QRectF, track: Track, idx: int,
         p.restore()
 
 
+# How the result screen arrives and leaves. Each is a transform of the cards over 0..1.
+EFFECTS = [
+    ("none", "None – appears at once"),
+    ("fade", "Fade"),
+    ("zoom", "Zoom in"),
+    ("punch", "Punch in – overshoot and settle"),
+    ("bounce", "Bounce"),
+    ("explode", "Explode – flies in from huge"),
+    ("slide_up", "Slide up"),
+    ("slide_down", "Slide down"),
+    ("slide_left", "Slide in from the right"),
+    ("wipe", "Wipe across"),
+    ("spin", "Spin in"),
+]
+EFFECT_KEYS = [k for k, _ in EFFECTS]
+
+
+def _ease_out(x: float) -> float:
+    return 1 - (1 - x) ** 3
+
+
+def _ease_back(x: float, overshoot: float = 1.7) -> float:
+    """Goes past 1 and settles back – the 'punch' feel."""
+    c = overshoot + 1
+    return 1 + c * (x - 1) ** 3 + overshoot * (x - 1) ** 2
+
+
+def _ease_bounce(x: float) -> float:
+    n, d = 7.5625, 2.75
+    if x < 1 / d:
+        return n * x * x
+    if x < 2 / d:
+        x -= 1.5 / d
+        return n * x * x + 0.75
+    if x < 2.5 / d:
+        x -= 2.25 / d
+        return n * x * x + 0.9375
+    x -= 2.625 / d
+    return n * x * x + 0.984375
+
+
+def effect_transform(effect: str, prog: float, leaving: bool, W: float, H: float):
+    """(opacity, QTransform, clip_width_fraction) for a result screen at `prog` through its
+    arrival (or its exit, when `leaving`)."""
+    from PySide6.QtGui import QTransform
+    prog = max(0.0, min(1.0, prog))
+    x = 1.0 - prog if leaving else prog       # 0 = off screen / invisible, 1 = in place
+    t = QTransform()
+    alpha, clip = 1.0, 1.0
+    cx, cy = W / 2, H / 2
+    if effect == "none":
+        alpha = 1.0 if x > 0 else 0.0
+    elif effect == "fade":
+        alpha = x
+    elif effect == "zoom":
+        alpha = x
+        k = 0.55 + 0.45 * _ease_out(x)
+        t.translate(cx, cy)
+        t.scale(k, k)
+        t.translate(-cx, -cy)
+    elif effect == "punch":
+        alpha = min(1.0, x * 2)
+        k = _ease_back(x) if not leaving else 0.6 + 0.4 * x
+        t.translate(cx, cy)
+        t.scale(max(0.05, k), max(0.05, k))
+        t.translate(-cx, -cy)
+    elif effect == "bounce":
+        alpha = min(1.0, x * 2.5)
+        k = _ease_bounce(x) if x > 0 else 0.0
+        t.translate(cx, cy + (1 - k) * H * 0.35)
+        t.translate(-cx, -cy)
+    elif effect == "explode":
+        alpha = x
+        k = 1.0 + (1.0 - _ease_out(x)) * 2.2       # starts huge, slams into place
+        t.translate(cx, cy)
+        t.scale(k, k)
+        t.translate(-cx, -cy)
+    elif effect in ("slide_up", "slide_down", "slide_left"):
+        alpha = min(1.0, x * 2)
+        d = (1 - _ease_out(x))
+        dx = W * d if effect == "slide_left" else 0.0
+        dy = (H * d) if effect == "slide_up" else (-H * d if effect == "slide_down" else 0.0)
+        t.translate(dx, dy)
+    elif effect == "wipe":
+        clip = x
+    elif effect == "spin":
+        alpha = x
+        k = 0.3 + 0.7 * _ease_out(x)
+        t.translate(cx, cy)
+        t.rotate(-180 * (1 - _ease_out(x)))
+        t.scale(k, k)
+        t.translate(-cx, -cy)
+    else:
+        alpha = x
+    return max(0.0, min(1.0, alpha)), t, max(0.0, min(1.0, clip))
+
+
 def draw_end_screen(p: QPainter, sty: Style, W: int, H: int, tracks: List[Track], sport: str, title: str,
-                    fade: float):
+                    fade: float, effect: str = "fade", leaving: bool = False,
+                    holes: Optional[float] = None):
     fade = max(0.0, min(1.0, fade))
+    alpha, xform, clip = effect_transform(effect, fade, leaving, W, H)
+    if alpha <= 0.001 or clip <= 0.001:
+        return
     p.save()
-    p.setOpacity(fade)
+    p.setOpacity(alpha)                      # backdrop just fades; only the cards are transformed
     if sty.t.end.background == "grid":
         p.drawImage(0, 0, grid_backdrop(sty, W, H))
     elif sty.t.end.background == "solid":
         p.fillRect(QRectF(0, 0, W, H), sty.col("card"))
+    if clip < 1.0:
+        p.setClipRect(QRectF(0, 0, W * clip, H))
+    p.setTransform(xform, True)
     n = len(tracks)
     margin = min(W, H) * 0.04
     footers = [("", None)] * n
@@ -1035,8 +1141,9 @@ def draw_end_screen(p: QPainter, sty: Style, W: int, H: int, tracks: List[Track]
         xs = [(W - cw) / 2]
     ch = cw * CARD_ASPECT
     for i, t in enumerate(tracks):
-        off = (1 - fade) * 40 * (1 if i == 0 else -1)
-        draw_result_card(p, sty, QRectF(xs[i] + off, (H - ch) / 2, cw, ch), t, i, sport, title, *footers[i])
+        off = 0.0 if effect != "fade" else (1 - fade) * 40 * (1 if i == 0 else -1)
+        draw_result_card(p, sty, QRectF(xs[i] + off, (H - ch) / 2, cw, ch), t, i, sport, title, *footers[i],
+                         holes=holes)
     p.restore()
 
 
@@ -1081,17 +1188,34 @@ class Composer:
     def tracks(self) -> List[Track]:
         return self.pr.tracks[:2 if self.pr.mode == MODE_SBS else 1]
 
-    def tau_range(self) -> Tuple[float, float, float]:
-        ex = self.pr.export
-        start = -ex.preroll
-        for t in self.tracks():
-            if t.beep_time is not None:
-                start = max(start, -t.beep_time)
-        end = max([t.final_time() for t in self.tracks()] + [0.5]) + ex.postroll
+    def limits(self) -> Tuple[float, float]:
+        """How far the trim handles can go, in seconds from the beep: the whole of the video."""
+        lo, hi = -1e9, 1e9
         for t, info in zip(self.tracks(), self.infos):
-            if t.beep_time is not None:
-                end = min(end, info.duration - t.beep_time - 0.05)
-        return start, end, end + ex.end_screen
+            b = t.beep_time or 0.0
+            lo = max(lo, -b)
+            hi = min(hi, info.duration - b - 0.05)
+        if lo > hi:
+            lo, hi = 0.0, max(0.5, hi)
+        return lo, hi
+
+    def auto_range(self) -> Tuple[float, float]:
+        """Where the clip would start and the action end without a trim: preroll before the beep,
+        postroll after the last shot."""
+        ex = self.pr.export
+        lo, hi = self.limits()
+        start = max(lo, -ex.preroll)
+        end = max([t.final_time() for t in self.tracks()] + [0.5]) + ex.postroll
+        return start, max(start + 0.2, min(hi, end))
+
+    def tau_range(self) -> Tuple[float, float, float]:
+        """(first frame, end of the action, end of everything), in seconds from the beep."""
+        ex = self.pr.export
+        lo, hi = self.limits()
+        a_start, a_end = self.auto_range()
+        start = a_start if ex.trim_in is None else max(lo, min(hi - 0.2, ex.trim_in))
+        end = a_end if ex.trim_out is None else max(start + 0.2, min(hi, ex.trim_out))
+        return start, end, end + ex.end_total()
 
     def src_time(self, i: int, tau: float) -> float:
         return (self.pr.tracks[i].beep_time or 0.0) + tau
@@ -1159,8 +1283,27 @@ class Composer:
         else:
             canvas = self._fit(frames[0], W, H)
 
+        end_t = max(0.0, tau - end_action)
+        in_s, out_s = ex.end_in_ms / 1000.0, ex.end_out_ms / 1000.0
+        hold_s = max(0.0, ex.end_hold)
+        if end_t < in_s and in_s > 0:
+            phase, prog, leaving = "in", end_t / in_s, False
+        elif end_t < in_s + hold_s or out_s <= 0:
+            phase, prog, leaving = "hold", 1.0, False
+        else:
+            phase, prog, leaving = "out", min(1.0, (end_t - in_s - hold_s) / out_s), True
+        if force_end:
+            phase, prog, leaving = "hold", 1.0, False
+        eff = ex.end_in if not leaving else ex.end_out
+        hole_prog = None
+        if ex.holes:
+            after_in = max(0.0, end_t - in_s)
+            hole_prog = 1.0 if ex.holes_ms <= 0 else min(1.0, after_in / (ex.holes_ms / 1000.0))
+            if force_end:
+                hole_prog = 1.0
+
         if in_end:
-            k = 1.0 if force_end else min(1.0, (tau - end_action) / 0.6)
+            k = 1.0 if force_end else min(1.0, end_t / max(0.12, in_s))
             small = cv2.resize(canvas, (max(2, W // 4), max(2, H // 4)), interpolation=cv2.INTER_AREA)
             small = cv2.GaussianBlur(small, (0, 0), 3)
             blur = cv2.resize(small, (W, H), interpolation=cv2.INTER_LINEAR)
@@ -1172,8 +1315,7 @@ class Composer:
         p.setRenderHint(QPainter.Antialiasing)
         p.setRenderHint(QPainter.TextAntialiasing)
         if in_end:
-            fade = 1.0 if force_end else (tau - end_action) / 0.6
-            draw_end_screen(p, sty, W, H, tracks, pr.sport, pr.stage_name, fade)
+            draw_end_screen(p, sty, W, H, tracks, pr.sport, pr.stage_name, prog, eff, leaving, hole_prog)
         else:
             self._draw_action(p, sty, W, H, scale, tau_draw, tracks, hits, selected)
         p.end()

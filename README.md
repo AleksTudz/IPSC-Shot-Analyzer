@@ -62,8 +62,10 @@ optional online feature is fetching your results from Shoot'n Score It).
   factor and the correct division lists.
 * **Overlay editor** – your own logos, sponsor spots, which metrics are shown, and the end-screen target
   (IPSC, USPSA, IDPA, SRA), saved as reusable themes.
-* **Export** to MP4 with presets for where the video is going (YouTube, a web page, a chat app, email) and
-  full control over resolution, frame rate and either quality or a target file size in megabytes.
+* **Export** to MP4 with presets for where the video is going (YouTube, a web page, a chat app, email), full
+  control over resolution, frame rate and either quality or a target file size, a trim bar for choosing exactly
+  what is kept, and a result screen that can fly in, hold and leave with your choice of effect while the hits
+  are punched into the target as bullet holes.
 
 ### Fitting into how you already work
 * **Shoot'n Score It** – paste a match link to pull in times, points and hits, with or without an API key.
@@ -144,7 +146,7 @@ only shows what you need while correcting shots:
 | Detection | Default sensitivity and shortest split, ask for the shot timer result, visual confirmation (top-down / side-by-side), recoil check (HUD, experimental) and its strictness |
 | AI shot model | On/off, learn from exported stages, status, learn now, reset |
 | Sound | Output (the list your system reports, e.g. speakers, headphones, HDMI), playback quality (Standard or High quality), volume, test sound |
-| Export | Default output preset, resolution, frame rate, quality or target file size, lead-in and lead-out, result screen length, ghost visibility |
+| Export | Default output preset, resolution, frame rate, quality or target file size, lead-in and lead-out, result screen length and effects, bullet holes, ghost visibility |
 | Overlay | Overlay theme for new stages, save the open stage's overlay as a theme |
 | Saved shooters | Edit or delete saved shooters |
 | Shoot'n Score It | API key, email, log out |
@@ -179,6 +181,40 @@ line under *Find beep + shots* shows which options are on; click *Settings…* t
    in side-by-side both audio tracks are mixed and synced on the beep). The end screen is appended.
 
 Projects (all timings, corrections and traces) can be saved with Ctrl+S and reopened later.
+
+## Trimming and the result screen
+
+**Export video…** opens on three tabs, and everything about the exported file is decided there.
+
+### Trim
+A bar shows the run with its sound, the start beep in green and the shots as red ticks. Drag the two handles
+to choose exactly what is kept, or type the times (seconds from the beep; negative is before it).
+
+* The **left handle** is where the video starts.
+* The **right handle** is where the action stops **and the result screen takes over** - the gold block drawn
+  after it is the result screen, to scale, so you can see how the finished clip is divided.
+* The bar is zoomed to the run; typing a time outside it widens the view. Handles can't go past the ends of
+  the video.
+* **Back to automatic** returns to the lead-in and lead-out from Settings.
+
+### Result screen
+| Setting | What it does |
+|---|---|
+| Comes in with | None, fade, zoom, punch (overshoot and settle), bounce, explode (flies in from huge), slide up / down / in from the right, wipe across, spin |
+| …over | How long the entrance takes |
+| Stays visible | How long it sits there fully formed |
+| Leaves with | The same list of effects, played backwards |
+| …over | How long the exit takes |
+| Bullet holes | Each hit is punched through the matching zone of the target in turn, with the small ring of a fresh hole, and the A / C / D counts climb as they land |
+| …all landed after | How long all the hits take to land, measured from when the screen has arrived |
+
+The panel underneath previews the result screen as it will look once everything has landed, so you can judge
+the holes and the target before exporting. The summary at the bottom of the dialog always shows the output
+size, the total length split between video and result screen, and the expected file size.
+
+Hole positions are worked out once per shooter and target and never move between frames, so they look like
+real holes rather than noise. They land in the zone they were scored in - an A hit lands inside the A zone -
+spaced apart where there is room. IPSC / USPSA / SRA, IDPA and steel targets all take holes.
 
 ## Scoring while you work
 

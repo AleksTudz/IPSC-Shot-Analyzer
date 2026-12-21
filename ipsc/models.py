@@ -161,6 +161,22 @@ class ExportSettings:
     target_mb: float = 24.0       # wanted file size when size_mode == "size"
     max_fps: int = 0              # cap the output frame rate; 0 = keep the source rate
     preset: str = "youtube"       # which output preset these settings came from
+    # trim: where the exported clip starts and where the action ends, in seconds from the beep.
+    # None = work it out from preroll / postroll as before.
+    trim_in: Optional[float] = None
+    trim_out: Optional[float] = None
+    # how the result screen arrives, sits and leaves
+    end_in: str = "fade"          # effect name from overlay.EFFECTS
+    end_in_ms: int = 600
+    end_hold: float = 4.5         # seconds fully visible, after it has arrived
+    end_out: str = "none"
+    end_out_ms: int = 600
+    holes: bool = True            # punch the hits into the target one by one
+    holes_ms: int = 1600          # how long all the holes take to land
+
+    def end_total(self) -> float:
+        """Whole result screen: arriving + visible + leaving."""
+        return self.end_in_ms / 1000.0 + max(0.0, self.end_hold) + self.end_out_ms / 1000.0
 
 
 @dataclass

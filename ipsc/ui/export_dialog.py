@@ -1,70 +1,58 @@
-"""Chosen just before exporting: how big the video should be, in pixels and in megabytes."""
+"""Everything that is decided when exporting: how big the file is, what part of the run is kept,
+and how the result screen arrives, sits and leaves."""
 from __future__ import annotations
 
 import copy
 
-from PySide6.QtCore import Qt
-from PySide6.QtWidgets import (QComboBox, QDialog, QDialogButtonBox, QDoubleSpinBox, QFormLayout, QLabel,
-                               QVBoxLayout)
+import numpy as np
+from PySide6.QtCore import Qt, QTimer
+from PySide6.QtGui import QImage, QPixmap
+from PySide6.QtWidgets import (QCheckBox, QComboBox, QDialog, QDialogButtonBox, QDoubleSpinBox, QFormLayout,
+                               QHBoxLayout, QLabel, QPushButton, QSpinBox, QTabWidget, QVBoxLayout, QWidget)
 
 from .. import outputs
-from ..media import probe
-from ..overlay import Composer
+from ..media import grab_frame
+from ..overlay import EFFECTS, Composer
+from .trimbar import TrimBar
+
+
+def _note(text) -> QLabel:
+    lbl = QLabel(text)
+    lbl.setWordWrap(True)
+    lbl.setStyleSheet("color:#9ab")
+    return lbl
+
+
+def _secs(value, hi=120.0, step=0.5) -> QDoubleSpinBox:
+    w = QDoubleSpinBox()
+    w.setRange(0.0, hi)
+    w.setDecimals(1)
+    w.setSingleStep(step)
+    w.setSuffix(" s")
+    w.setValue(value)
+    return w
 
 
 class ExportDialog(QDialog):
     """Edits a copy of the project's export settings; read `self.ex` after exec()."""
 
-    def __init__(self, project, infos, parent=None):
+    def __init__(self, project, infos, parent=None, env=None):
         super().__init__(parent)
         self.setWindowTitle("Export video")
         self.pr = copy.deepcopy(project)
         self.ex = self.pr.export
         self.infos = list(infos)
+        self.env = env or {}
         self._loading = True
+        self._backdrop = None
+        self.resize(760, 720)
+
         lay = QVBoxLayout(self)
-        f = QFormLayout()
-
-        self.preset = QComboBox()
-        for p in outputs.PRESETS:
-            self.preset.addItem(p.name, p.key)
-        f.addRow("For", self.preset)
-        self.preset_note = QLabel()
-        self.preset_note.setWordWrap(True)
-        self.preset_note.setStyleSheet("color:#9ab")
-        f.addRow("", self.preset_note)
-
-        self.height = QComboBox()
-        for h, lab in outputs.HEIGHTS:
-            self.height.addItem(lab, h)
-        self.height.setToolTip("Videos are never enlarged: a 1080p stage video stays 1080p even if you "
-                               "pick 4K here.")
-        f.addRow("Resolution", self.height)
-
-        self.fps = QComboBox()
-        for v, lab in outputs.FPS_CHOICES:
-            self.fps.addItem(lab, v)
-        f.addRow("Frame rate", self.fps)
-
-        self.mode = QComboBox()
-        self.mode.addItem("Quality – the file is as big as it needs to be", outputs.MODE_QUALITY)
-        self.mode.addItem("File size – aim at a number of megabytes", outputs.MODE_SIZE)
-        f.addRow("Decide size by", self.mode)
-
-        self.quality = QComboBox()
-        for crf, lab in outputs.QUALITIES:
-            self.quality.addItem(lab, crf)
-        f.addRow("Quality", self.quality)
-
-        self.target = QDoubleSpinBox()
-        self.target.setRange(1.0, 4000.0)
-        self.target.setDecimals(1)
-        self.target.setSingleStep(1.0)
-        self.target.setSuffix(" MB")
-        f.addRow("Target size", self.target)
-        self.q_label = f.labelForField(self.quality)
-        self.t_label = f.labelForField(self.target)
-        lay.addLayout(f)
+        self.tabs = QTabWidget()
+        lay.addWidget(self.tabs, 1)
+        self.tabs.addTab(self._tab_output(), "Size && quality")
+        self.tabs.addTab(self._tab_trim(), "Trim")
+        self.tabs.addTab(self._tab_end(), "Result screen")
 
         self.out_lbl = QLabel()
         self.out_lbl.setStyleSheet("font-weight:bold")
@@ -72,7 +60,6 @@ class ExportDialog(QDialog):
         self.size_lbl.setWordWrap(True)
         lay.addWidget(self.out_lbl)
         lay.addWidget(self.size_lbl)
-        lay.addStretch(1)
 
         bb = QDialogButtonBox(QDialogButtonBox.Cancel)
         self.ok = bb.addButton("Choose file and export…", QDialogButtonBox.AcceptRole)
@@ -80,15 +67,146 @@ class ExportDialog(QDialog):
         bb.rejected.connect(self.reject)
         lay.addWidget(bb)
 
+        self._preview_timer = QTimer(self)
+        self._preview_timer.setSingleShot(True)
+        self._preview_timer.setInterval(120)
+        self._preview_timer.timeout.connect(self._draw_preview)
+
         self._from_settings()
         self._loading = False
         for w in (self.height, self.fps, self.mode, self.quality):
             w.currentIndexChanged.connect(self._changed)
         self.target.valueChanged.connect(self._changed)
         self.preset.currentIndexChanged.connect(self._preset_chosen)
+        for w in (self.in_eff, self.out_eff):
+            w.currentIndexChanged.connect(self._end_changed)
+        for w in (self.in_ms, self.out_ms, self.hold, self.holes_ms):
+            w.valueChanged.connect(self._end_changed)
+        self.holes.toggled.connect(self._end_changed)
+        self.trim.trimChanged.connect(self._trim_dragged)
+        for w in (self.t_start, self.t_end):
+            w.valueChanged.connect(self._trim_typed)
         self._refresh()
 
-    # -------------------------------------------------------------------- state
+    # ---------------------------------------------------------------- tabs
+    def _tab_output(self) -> QWidget:
+        w = QWidget()
+        lay = QVBoxLayout(w)
+        f = QFormLayout()
+        self.preset = QComboBox()
+        for p in outputs.PRESETS:
+            self.preset.addItem(p.name, p.key)
+        f.addRow("For", self.preset)
+        self.preset_note = _note("")
+        f.addRow("", self.preset_note)
+        self.height = QComboBox()
+        for h, lab in outputs.HEIGHTS:
+            self.height.addItem(lab, h)
+        self.height.setToolTip("Videos are never enlarged: a 1080p stage video stays 1080p even if you "
+                               "pick 4K here.")
+        f.addRow("Resolution", self.height)
+        self.fps = QComboBox()
+        for v, lab in outputs.FPS_CHOICES:
+            self.fps.addItem(lab, v)
+        f.addRow("Frame rate", self.fps)
+        self.mode = QComboBox()
+        self.mode.addItem("Quality – the file is as big as it needs to be", outputs.MODE_QUALITY)
+        self.mode.addItem("File size – aim at a number of megabytes", outputs.MODE_SIZE)
+        f.addRow("Decide size by", self.mode)
+        self.quality = QComboBox()
+        for crf, lab in outputs.QUALITIES:
+            self.quality.addItem(lab, crf)
+        f.addRow("Quality", self.quality)
+        self.target = QDoubleSpinBox()
+        self.target.setRange(1.0, 4000.0)
+        self.target.setDecimals(1)
+        self.target.setSuffix(" MB")
+        f.addRow("Target size", self.target)
+        self.q_label = f.labelForField(self.quality)
+        self.t_label = f.labelForField(self.target)
+        lay.addLayout(f)
+        lay.addStretch(1)
+        return w
+
+    def _tab_trim(self) -> QWidget:
+        w = QWidget()
+        lay = QVBoxLayout(w)
+        lay.addWidget(_note("Drag the handles to choose exactly what is kept. The green line is the start "
+                            "beep and the red ticks are the shots. The result screen follows the right "
+                            "handle, so that handle is also where it starts."))
+        self.trim = TrimBar()
+        lay.addWidget(self.trim)
+        f = QFormLayout()
+        self.t_start = QDoubleSpinBox()
+        self.t_start.setRange(-3600, 3600)
+        self.t_start.setDecimals(2)
+        self.t_start.setSuffix(" s")
+        self.t_start.setToolTip("Where the video starts, counted from the beep. Negative is before the beep.")
+        self.t_end = QDoubleSpinBox()
+        self.t_end.setRange(-3600, 3600)
+        self.t_end.setDecimals(2)
+        self.t_end.setSuffix(" s")
+        self.t_end.setToolTip("Where the action stops and the result screen takes over, counted from the beep.")
+        f.addRow("Video starts at", self.t_start)
+        f.addRow("Action ends at", self.t_end)
+        lay.addLayout(f)
+        row = QHBoxLayout()
+        b = QPushButton("Back to automatic")
+        b.setToolTip("Use the lead-in and lead-out from Settings again")
+        b.clicked.connect(self._reset_trim)
+        row.addWidget(b)
+        row.addStretch(1)
+        lay.addLayout(row)
+        self.trim_note = _note("")
+        lay.addWidget(self.trim_note)
+        lay.addStretch(1)
+        return w
+
+    def _tab_end(self) -> QWidget:
+        w = QWidget()
+        lay = QVBoxLayout(w)
+        f = QFormLayout()
+        self.in_eff = QComboBox()
+        self.out_eff = QComboBox()
+        for k, lab in EFFECTS:
+            self.in_eff.addItem(lab, k)
+            self.out_eff.addItem(lab, k)
+        self.in_ms = QSpinBox()
+        self.in_ms.setRange(0, 5000)
+        self.in_ms.setSingleStep(100)
+        self.in_ms.setSuffix(" ms")
+        self.out_ms = QSpinBox()
+        self.out_ms.setRange(0, 5000)
+        self.out_ms.setSingleStep(100)
+        self.out_ms.setSuffix(" ms")
+        self.hold = _secs(4.5)
+        self.hold.setToolTip("How long the result screen stays fully visible")
+        f.addRow("Comes in with", self.in_eff)
+        f.addRow("…over", self.in_ms)
+        f.addRow("Stays visible", self.hold)
+        f.addRow("Leaves with", self.out_eff)
+        f.addRow("…over", self.out_ms)
+        self.holes = QCheckBox("Shoot the hits into the target as bullet holes")
+        self.holes.setToolTip("Each hit is punched through the matching zone in turn, and the counts "
+                              "climb as they land")
+        f.addRow(self.holes)
+        self.holes_ms = QSpinBox()
+        self.holes_ms.setRange(0, 20000)
+        self.holes_ms.setSingleStep(200)
+        self.holes_ms.setSuffix(" ms")
+        self.holes_ms.setToolTip("How long all the hits take to land, once the screen is up")
+        f.addRow("…all landed after", self.holes_ms)
+        lay.addLayout(f)
+        self.end_note = _note("")
+        lay.addWidget(self.end_note)
+        self.preview = QLabel()
+        self.preview.setAlignment(Qt.AlignCenter)
+        self.preview.setMinimumHeight(210)
+        self.preview.setStyleSheet("background:#0e1014; border:1px solid #2a2f38")
+        lay.addWidget(self.preview, 1)
+        return w
+
+    # ---------------------------------------------------------------- state
     def _from_settings(self):
         ex = self.ex
         self.height.setCurrentIndex(max(0, self.height.findData(ex.max_height)))
@@ -96,8 +214,30 @@ class ExportDialog(QDialog):
         self.mode.setCurrentIndex(max(0, self.mode.findData(ex.size_mode)))
         self.quality.setCurrentIndex(max(0, self.quality.findData(ex.crf)))
         self.target.setValue(ex.target_mb)
-        key = outputs.match(ex.max_height, ex.size_mode, ex.crf, ex.target_mb, ex.max_fps)
-        self.preset.setCurrentIndex(max(0, self.preset.findData(key)))
+        self.preset.setCurrentIndex(max(0, self.preset.findData(
+            outputs.match(ex.max_height, ex.size_mode, ex.crf, ex.target_mb, ex.max_fps))))
+        self.in_eff.setCurrentIndex(max(0, self.in_eff.findData(ex.end_in)))
+        self.out_eff.setCurrentIndex(max(0, self.out_eff.findData(ex.end_out)))
+        self.in_ms.setValue(ex.end_in_ms)
+        self.out_ms.setValue(ex.end_out_ms)
+        self.hold.setValue(ex.end_hold)
+        self.holes.setChecked(ex.holes)
+        self.holes_ms.setValue(ex.holes_ms)
+        self._load_trim()
+
+    def _load_trim(self):
+        comp = Composer(self.pr, self.infos)
+        lo, hi = comp.limits()
+        start, end, _ = comp.tau_range()
+        tr = self.pr.tracks[0]
+        self.trim.set_stage(lo, hi, start, end, self.env.get(tr.video_path), tr.beep_time or 0.0,
+                            tr.sorted_shots(), self.ex.end_total())
+        for w, v in ((self.t_start, start), (self.t_end, end)):
+            w.blockSignals(True)
+            w.setValue(v)
+            w.blockSignals(False)
+        self.t_start.setRange(lo, hi - 0.2)
+        self.t_end.setRange(lo + 0.2, hi)
 
     def _preset_chosen(self, _):
         key = self.preset.currentData()
@@ -124,6 +264,39 @@ class ExportDialog(QDialog):
         self._loading = False
         self._refresh()
 
+    def _end_changed(self, *_):
+        if self._loading:
+            return
+        self._refresh()
+        self._preview_timer.start()
+
+    def _trim_dragged(self, a, b):
+        self._loading = True
+        self.t_start.setValue(a)
+        self.t_end.setValue(b)
+        self._loading = False
+        self.ex.trim_in, self.ex.trim_out = a, b
+        self._refresh()
+
+    def _trim_typed(self, *_):
+        if self._loading:
+            return
+        a, b = self.t_start.value(), min(self.t_end.value(), self.trim.hi)
+        if b <= a + 0.2:
+            b = a + 0.2
+        self.ex.trim_in, self.ex.trim_out = a, b
+        self.trim.start, self.trim.end = a, b
+        self.trim.ensure_visible(a, b)
+        self.trim.update()
+        self._refresh()
+
+    def _reset_trim(self):
+        self.ex.trim_in = self.ex.trim_out = None
+        self._loading = True
+        self._load_trim()
+        self._loading = False
+        self._refresh()
+
     def _apply(self):
         ex = self.ex
         ex.max_height = self.height.currentData()
@@ -132,19 +305,31 @@ class ExportDialog(QDialog):
         ex.crf = self.quality.currentData()
         ex.target_mb = float(self.target.value())
         ex.preset = self.preset.currentData()
+        ex.end_in = self.in_eff.currentData()
+        ex.end_out = self.out_eff.currentData()
+        ex.end_in_ms = int(self.in_ms.value())
+        ex.end_out_ms = int(self.out_ms.value())
+        ex.end_hold = float(self.hold.value())
+        ex.holes = self.holes.isChecked()
+        ex.holes_ms = int(self.holes_ms.value())
+        ex.end_screen = ex.end_total()
 
-    # -------------------------------------------------------------------- display
+    # -------------------------------------------------------------- display
     def _refresh(self):
         self._apply()
         size_mode = self.ex.size_mode == outputs.MODE_SIZE
-        for w, lbl in ((self.quality, self.q_label), (self.target, self.t_label)):
-            w.setVisible(not size_mode if w is self.quality else size_mode)
-            if lbl:
-                lbl.setVisible(w.isVisible())
+        self.quality.setVisible(not size_mode)
+        self.target.setVisible(size_mode)
+        if self.q_label:
+            self.q_label.setVisible(not size_mode)
+        if self.t_label:
+            self.t_label.setVisible(size_mode)
+        self.holes_ms.setEnabled(self.holes.isChecked())
         self.preset_note.setText(outputs.by_key(self.preset.currentData()).note)
+        self.trim.set_end_screen(self.ex.end_total())
         try:
             comp = Composer(self.pr, self.infos)
-            start, _, end_all = comp.tau_range()
+            start, end_action, end_all = comp.tau_range()
             duration = max(0.1, end_all - start)
             src_fps = self.infos[0].fps
             fps = min(src_fps, self.ex.max_fps) if self.ex.max_fps else src_fps
@@ -157,11 +342,42 @@ class ExportDialog(QDialog):
         src_kbps = outputs.source_kbps(i0.path, max(0.1, i0.frames / max(1.0, i0.fps)))
         lo, hi = outputs.estimate_range(self.ex.size_mode, self.ex.crf, self.ex.target_mb, W, H, fps,
                                         duration, True, src_kbps, i0.width * i0.height)
-        same = "" if (W, H) != (i0.width, i0.height) else "  (same as the source)"
-        self.out_lbl.setText(f"{W} × {H} at {fps:g} fps · {duration:.1f} s{same}")
-        if size_mode:
-            self.size_lbl.setText(f"Expected file: {outputs.describe_size(self.ex.size_mode, lo, hi)}. "
-                                  "The quality is whatever fits in that size.")
-        else:
-            self.size_lbl.setText(f"Expected file: roughly {outputs.describe_size(self.ex.size_mode, lo, hi)}. "
-                                  "Busy footage (dust, foliage, smoke) lands at the high end.")
+        same = "  (same as the source)" if (W, H) == (i0.width, i0.height) else ""
+        self.out_lbl.setText(f"{W} × {H} at {fps:g} fps · {duration:.1f} s"
+                             f"  ({end_action - start:.1f} s of video + {self.ex.end_total():.1f} s "
+                             f"result screen){same}")
+        tail = ("The quality is whatever fits in that size." if size_mode
+                else "Busy footage (dust, foliage, smoke) lands at the high end.")
+        self.size_lbl.setText(f"Expected file: {'' if size_mode else 'roughly '}"
+                              f"{outputs.describe_size(self.ex.size_mode, lo, hi)}. {tail}")
+        auto_a, auto_b = comp.auto_range()
+        trimmed = self.ex.trim_in is not None or self.ex.trim_out is not None
+        self.trim_note.setText(
+            f"Trimmed by hand. Automatic would be {auto_a:+.2f} s to {auto_b:+.2f} s." if trimmed
+            else "Automatic: the lead-in and lead-out from Settings ▸ Export.")
+        self.end_note.setText(f"Result screen runs for <b>{self.ex.end_total():.1f} s</b> in total "
+                              f"({self.ex.end_in_ms / 1000:.1f} s in + {self.ex.end_hold:.1f} s visible + "
+                              f"{self.ex.end_out_ms / 1000:.1f} s out).")
+        if self.preview.isVisible():
+            self._preview_timer.start()
+
+    def _draw_preview(self):
+        """One frame of the result screen, as it looks once everything has landed."""
+        try:
+            comp = Composer(self.pr, self.infos)
+            _, end_action, _ = comp.tau_range()
+            W, H = comp.W, comp.H
+            scale = min(1.0, 420.0 / max(1, W))
+            if self._backdrop is None:
+                tr = self.pr.tracks[0]
+                t = (tr.beep_time or 0.0) + end_action
+                f = grab_frame(tr.video_path, max(0.0, t), 480)
+                self._backdrop = f if f is not None else np.full((H, W, 3), 30, np.uint8)
+            frames = [self._backdrop] * len(comp.tracks())
+            tau = end_action + self.ex.end_in_ms / 1000.0 + max(0.0, self.ex.end_hold) * 0.9
+            img = comp.compose(tau, frames, scale=scale, force_end=True)
+            self.preview.setPixmap(QPixmap.fromImage(img).scaled(
+                self.preview.width() - 8, self.preview.height() - 8, Qt.KeepAspectRatio,
+                Qt.SmoothTransformation))
+        except Exception:  # noqa: BLE001 – the preview is a nicety, never a reason to fail
+            self.preview.setText("(no preview)")

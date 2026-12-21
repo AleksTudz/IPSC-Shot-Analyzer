@@ -13,6 +13,32 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ---
 
+## [1.3.0] – 2026-12-21
+
+### Added
+* **Trimming before export.** The export dialog now has a trim bar showing the run with its sound, the start
+  beep and the shots, and two handles for choosing exactly what is kept. The right handle is also where the
+  result screen starts, and the result screen is drawn after it to scale so the split between video and result
+  screen is visible. Times can be typed as well as dragged, the bar is zoomed to the run, and *Back to
+  automatic* returns to the lead-in and lead-out from Settings.
+* **Result screen effects.** Eleven ways for it to arrive and the same eleven for it to leave: none, fade,
+  zoom, punch (overshoot and settle), bounce, explode (flies in from huge), slide up, slide down, slide in
+  from the right, wipe across and spin. Entrance and exit each have their own duration, with the time it
+  stays fully visible set separately.
+* **Animated bullet holes.** The hits can be punched into the result target one at a time, each with the ring
+  of a fresh hole, while the A / C / D counts climb as they land. Positions are worked out once per shooter
+  and target and never move between frames, land inside the zone they were scored in, and are spaced apart
+  where there is room. IPSC / USPSA / SRA, IDPA and steel targets are all supported.
+* The export dialog is now three tabs - size and quality, trim, result screen - and holds every export
+  setting. The result-screen tab previews how the screen will look once everything has landed.
+* Defaults for the effects, the hold time and the bullet holes in **Settings ▸ Export**.
+
+### Changed
+* The result screen's length is now the sum of its entrance, its hold and its exit, rather than one number.
+* The video dims into the result screen over the entrance you chose, instead of a fixed 0.6 s.
+
+---
+
 ## [1.2.0] – 2026-12-21
 
 ### Added
@@ -282,6 +308,7 @@ First version kept under version control. Everything listed under 0.1 – 0.13 i
 * Top-down mode with a movement trace, and side-by-side mode with the second shooter at 70 % translucency.
 * MP4 export and PyInstaller packaging for Windows and macOS.
 
+[1.3.0]: https://github.com/Gahrlaag/IPSC-Shot-Analyzer/releases/tag/v1.3.0
 [1.2.0]: https://github.com/Gahrlaag/IPSC-Shot-Analyzer/releases/tag/v1.2.0
 [1.1.0]: https://github.com/Gahrlaag/IPSC-Shot-Analyzer/releases/tag/v1.1.0
 [1.0.0]: https://github.com/Gahrlaag/IPSC-Shot-Analyzer/releases/tag/v1.0.0
