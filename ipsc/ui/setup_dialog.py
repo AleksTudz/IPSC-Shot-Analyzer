@@ -557,6 +557,32 @@ class SetupDialog(QDialog):
                                   "The result screen then shows it beside the shots fired, so a run that "
                                   "needed make-ups is obvious.")
         top.addRow("Minimum shots (stage)", self.min_shots)
+        dmr_row = QHBoxLayout()
+        self.dmr_limit = QDoubleSpinBox()
+        self.dmr_limit.setRange(0.0, 999.0)
+        self.dmr_limit.setDecimals(1)
+        self.dmr_limit.setSuffix(" s")
+        self.dmr_limit.setSpecialValueText("no limit")
+        self.dmr_limit.setValue(float(getattr(self.project, "dmr_time_limit", 0.0) or 0.0))
+        self.dmr_limit.setToolTip("DMR: the stage's time limit. Seconds left on the clock earn the time "
+                                  "factor, but only on a clean stage.")
+        self.dmr_factor = QDoubleSpinBox()
+        self.dmr_factor.setRange(0.01, 2.0)
+        self.dmr_factor.setDecimals(2)
+        self.dmr_factor.setSingleStep(0.05)
+        self.dmr_factor.setValue(float(getattr(self.project, "dmr_time_factor", 1.0) or 1.0))
+        self.dmr_factor.setToolTip("DMR: points per second remaining, 0.01 to 2.00.\n"
+                                   "The rulebook suggests keeping the time factor under about a fifth "
+                                   "of a stage's score.")
+        dmr_row.addWidget(QLabel("Time limit"))
+        dmr_row.addWidget(self.dmr_limit)
+        dmr_row.addWidget(QLabel("Time factor"))
+        dmr_row.addWidget(self.dmr_factor)
+        dmr_row.addStretch(1)
+        self.dmr_row_w = QWidget()
+        self.dmr_row_w.setLayout(dmr_row)
+        self.dmr_label = QLabel("DMR time factor")
+        top.addRow(self.dmr_label, self.dmr_row_w)
         lay.addLayout(top)
 
         self.f1 = ShooterForm("Shooter 1", self.project.tracks[0], self)
@@ -603,6 +629,9 @@ class SetupDialog(QDialog):
     def _sport_changed(self, sport):
         self.f1.set_sport(sport)
         self.f2.set_sport(sport)
+        dmr = scoring.is_points(sport)          # the time factor only means anything in DMR
+        self.dmr_row_w.setVisible(dmr)
+        self.dmr_label.setVisible(dmr)
 
     def _mode_changed(self):
         mode = self.mode.currentData()
@@ -621,6 +650,8 @@ class SetupDialog(QDialog):
         pr.layout = self.layout_box.currentData()
         pr.stage_name = self.stage.text().strip()
         pr.min_shots = int(self.min_shots.value())
+        pr.dmr_time_limit = float(self.dmr_limit.value())
+        pr.dmr_time_factor = float(self.dmr_factor.value())
         self.f1.apply()
         self.f2.apply()
         n = 2 if pr.mode == MODE_SBS else 1

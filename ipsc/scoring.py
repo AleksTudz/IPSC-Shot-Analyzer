@@ -11,8 +11,9 @@ from dataclasses import dataclass
 from statistics import mean
 from typing import Callable, Dict, List, Optional
 
-SPORTS = ["IPSC", "USPSA", "IDPA", "SRA"]
+SPORTS = ["IPSC", "USPSA", "IDPA", "SRA", "DMR"]
 HIT_FACTOR_SPORTS = {"IPSC", "USPSA", "SRA"}
+POINTS_SPORTS = {"DMR"}          # highest score wins, and it is points, not a hit factor
 
 DIVISIONS = {
     "IPSC": ["Open", "Standard", "Optics", "Production", "Production Optics", "Classic", "Revolver",
@@ -22,12 +23,18 @@ DIVISIONS = {
               "PCC", "Limited 10"],
     "IDPA": ["SSP", "ESP", "CDP", "CCP", "REV", "BUG", "CO", "PCC", "Limited", "Optics"],
     "SRA": ["Pistol", "Rifle", "Shotgun", "Sniper"],
+    # SDSSF DMR 2024 ed. 1.1. Service Rifle is open to active MIL/LEO only; its sub-classes are
+    # listed separately because a competitor enters one of them, not "Service Rifle" at large.
+    "DMR": ["Open", "5.56", "7.62", "Rimfire Semi-Auto", "Rimfire Bolt", "Magnum Semi-Auto",
+            "Magnum Bolt", "Service Rifle 5.56 Semi-Auto", "Service Rifle 7.62 Semi-Auto",
+            "Service Rifle 7.62 Bolt", "Service Rifle 12.7 Semi-Auto", "Service Rifle 12.7 Bolt"],
 }
 CLASSES = {
     "IPSC": ["", "Grand Master", "Master", "A", "B", "C", "D"],
     "USPSA": ["", "GM", "M", "A", "B", "C", "D", "U"],
     "IDPA": ["", "DM", "MA", "EX", "SS", "MM", "NV", "UN"],
     "SRA": ["", "A", "B", "C"],
+    "DMR": ["", "A", "B", "C"],
 }
 
 
@@ -49,16 +56,49 @@ def idpa_penalty_seconds(sh) -> float:
     return idpa_points_down(sh) * 1.0 + sh.idpa_pe * 3.0 + sh.idpa_hnt * 5.0 + sh.idpa_ftdr * 20.0
 
 
-def final_score(track, sport: str) -> float:
-    """HF for hit-factor sports, final time for IDPA."""
+def is_points(sport: str) -> bool:
+    """Scored on points, highest wins - DMR. Not a hit factor, not a time."""
+    return sport in POINTS_SPORTS
+
+
+# --- DMR (SDSSF) ----------------------------------------------------------
+def dmr_hit_points(sh) -> int:
+    """A point a hit, less one per no-shoot impact and one per round over the stage limit."""
+    return int(sh.dmr_hits) - int(sh.dmr_no_shoots) - int(sh.dmr_excess)
+
+
+def dmr_time_points(track, limit: float, factor: float) -> float:
+    """Seconds left on the clock times the factor - but only on a clean stage inside the limit.
+
+    Going over the round limit also forfeits it (9.4.6), which is why dmr_excess blocks it here.
+    """
+    sh = track.shooter
+    if not sh.dmr_all_hit or sh.dmr_excess or limit <= 0 or factor <= 0:
+        return 0.0
+    t = track.result_time()
+    if t <= 0 or t >= limit:
+        return 0.0
+    return (limit - t) * float(factor)
+
+
+def dmr_score(track, limit: float = 0.0, factor: float = 1.0) -> float:
+    return dmr_hit_points(track.shooter) + dmr_time_points(track, limit, factor)
+
+
+def final_score(track, sport: str, limit: float = 0.0, factor: float = 1.0) -> float:
+    """HF for hit-factor sports, points for DMR, final time for IDPA."""
     if is_hit_factor(sport):
         return track.hit_factor()
+    if is_points(sport):
+        return dmr_score(track, limit, factor)
     t = track.result_time()
     return t + idpa_penalty_seconds(track.shooter) if t > 0 else 0.0
 
 
 def better(a: float, b: float, sport: str) -> bool:
-    return (a > b) if is_hit_factor(sport) else (0 < a < b or b <= 0 < a)
+    if is_hit_factor(sport) or is_points(sport):
+        return a > b
+    return 0 < a < b or b <= 0 < a
 
 
 # ---------------------------------------------------------------------------
@@ -71,6 +111,8 @@ class Ctx:
     sport: str
     stage: str = ""
     min_shots: int = 0        # what the stage requires; 0 = not entered
+    dmr_limit: float = 0.0    # DMR stage time limit, seconds
+    dmr_factor: float = 1.0   # DMR points per second remaining
 
     @property
     def sh(self):
@@ -180,6 +222,20 @@ METRICS: Dict[str, Metric] = {m.key: m for m in [
        lambda c: f"{100 * c.sh.alpha / c.sh.scored_rounds:.0f}%" if c.sh.scored_rounds else "-", sports=HF),
     _m("hits", "HITS", "IPSC / USPSA / SRA", lambda c: f"{c.sh.hits}/{c.sh.scored_rounds}", sports=HF),
     _m("power_factor", "POWER FACTOR", "IPSC / USPSA / SRA", lambda c: (c.sh.power_factor or "").upper(), sports=HF),
+    # DMR (SDSSF)
+    _m("dmr_final", "STAGE SCORE", "DMR",
+       lambda c: f"{dmr_score(c.track, c.dmr_limit, c.dmr_factor):.2f}", sports={"DMR"}),
+    _m("dmr_points", "HIT POINTS", "DMR", lambda c: str(dmr_hit_points(c.sh)), sports={"DMR"}),
+    _m("dmr_time_bonus", "TIME FACTOR", "DMR",
+       lambda c: f"+{dmr_time_points(c.track, c.dmr_limit, c.dmr_factor):.2f}", sports={"DMR"}),
+    _m("dmr_hits", "HITS", "DMR", lambda c: str(c.sh.dmr_hits), sports={"DMR"}),
+    _m("dmr_no_shoots", "NO-SHOOTS", "DMR", lambda c: str(c.sh.dmr_no_shoots), sports={"DMR"}),
+    _m("dmr_excess", "EXCESS ROUNDS", "DMR", lambda c: str(c.sh.dmr_excess), sports={"DMR"}),
+    _m("dmr_limit", "TIME LIMIT", "DMR",
+       lambda c: f"{c.dmr_limit:.0f}" if c.dmr_limit else "-", sports={"DMR"}, unit="s"),
+    _m("dmr_left", "TIME LEFT", "DMR",
+       lambda c: (f"{max(0.0, c.dmr_limit - c.track.result_time()):.2f}"
+                  if c.dmr_limit and c.track.result_time() > 0 else "-"), sports={"DMR"}, unit="s"),
     # IDPA
     _m("idpa_final", "FINAL SCORE", "IDPA", lambda c: f"{final_score(c.track, 'IDPA'):.2f}", sports={"IDPA"},
        unit="s"),

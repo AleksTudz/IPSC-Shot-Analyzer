@@ -282,12 +282,14 @@ class RC:
     """Everything an element needs to draw itself."""
 
     def __init__(self, sty: Style, track: Track, idx: int, tau: float, sport: str, stage: str, pulse_ms: int,
-                 region: QRectF, tracks: Sequence[Track] = (), min_shots: int = 0):
+                 region: QRectF, tracks: Sequence[Track] = (), min_shots: int = 0,
+                 dmr_limit: float = 0.0, dmr_factor: float = 1.0):
         self.sty, self.track, self.idx, self.tau = sty, track, idx, tau
         self.st = HudState(track, tau)
         self.sport, self.stage, self.pulse_ms, self.region = sport, stage, pulse_ms, region
         self.color = sty.shooter(idx)
-        self.ctx = scoring.Ctx(track, self.st, sport, stage, int(min_shots or 0))
+        self.ctx = scoring.Ctx(track, self.st, sport, stage, int(min_shots or 0),
+                              float(dmr_limit or 0.0), float(dmr_factor or 1.0))
         self.tracks = list(tracks)
         self.intro = ("none", 1.0)        # (effect, 0..1 progress) for the elements along the top
         self.split_anim = ("none", 1.0)   # ditto for a split that has just joined the list
@@ -917,9 +919,19 @@ CARD_ASPECT = 1.2
 _grid_cache: Dict[Tuple[int, int], QImage] = {}
 
 AUTO_STATS = {"hf": ["official_time", "points", "hit_factor", "shots_of_min"],
-              "idpa": ["raw_time", "points_down", "idpa_penalties", "idpa_final"]}
+              "idpa": ["raw_time", "points_down", "idpa_penalties", "idpa_final"],
+              "dmr": ["official_time", "dmr_points", "dmr_final", "shots_of_min"]}
 AUTO_ROWS = {"hf": ["official_time", "shots_fired", "first_shot", "fastest_split", "average_split", "longest_split"],
-             "idpa": ["idpa_final", "shots_fired", "first_shot", "fastest_split", "average_split", "longest_split"]}
+             "idpa": ["idpa_final", "shots_fired", "first_shot", "fastest_split", "average_split", "longest_split"],
+             "dmr": ["official_time", "dmr_hits", "dmr_time_bonus", "shots_fired", "first_shot",
+                     "fastest_split", "average_split"]}
+
+
+def auto_key(sport: str) -> str:
+    """Which default layout a sport gets on the result screen."""
+    if scoring.is_hit_factor(sport):
+        return "hf"
+    return "dmr" if scoring.is_points(sport) else "idpa"
 
 
 def grid_backdrop(sty: Style, W: int, H: int) -> QImage:
@@ -1081,12 +1093,14 @@ def draw_win_badge(p: QPainter, sty: Style, cx: float, y: float, s: float):
 def draw_result_card(p: QPainter, sty: Style, r: QRectF, track: Track, idx: int, sport: str, title: str,
                      footer: str = "", footer_color: Optional[QColor] = None,
                      holes: Optional[float] = None, min_shots: int = 0,
-                     win: bool = False, win_anim: Optional[float] = None):
+                     win: bool = False, win_anim: Optional[float] = None,
+                     dmr_limit: float = 0.0, dmr_factor: float = 1.0):
     sh, end = track.shooter, sty.t.end
     color = sty.shooter(idx)
     s = r.width() / 800.0
     st = HudState(track, 1e9)
-    rc = RC(sty, track, idx, 1e9, sport, title, 250, r, min_shots=min_shots)
+    rc = RC(sty, track, idx, 1e9, sport, title, 250, r, min_shots=min_shots,
+            dmr_limit=dmr_limit, dmr_factor=dmr_factor)
     hf = scoring.is_hit_factor(sport)
     path = sty.path(r.left(), r.top(), r.width(), r.height(), 60 * s,
                     "rounded" if sty.t.shape == "pill" else None)
@@ -1127,7 +1141,7 @@ def draw_result_card(p: QPainter, sty: Style, r: QRectF, track: Track, idx: int,
     y += 48 * s
 
     # 4 stat boxes around the target
-    stats = (end.stats or AUTO_STATS["hf" if hf else "idpa"])[:4]
+    stats = (end.stats or AUTO_STATS[auto_key(sport)])[:4]
     while len(stats) < 4:
         stats.append("shots_fired")
 
@@ -1213,7 +1227,7 @@ def draw_result_card(p: QPainter, sty: Style, r: QRectF, track: Track, idx: int,
     p.setPen(QPen(with_alpha(color, 180), 2 * s))
     p.drawLine(QPointF(x0 + 190 * s, y + 14 * s), QPointF(x1, y + 14 * s))
     y += 40 * s
-    rows = end.rows or AUTO_ROWS["hf" if hf else "idpa"]
+    rows = end.rows or AUTO_ROWS[auto_key(sport)]
     rh = 37 * s
     spons = [sty.image(i) for i in sh.sponsor_ids] if end.show_sponsors else []
     spons = [im for im in spons if im is not None]
@@ -1378,7 +1392,8 @@ def effect_transform(effect: str, prog: float, leaving: bool, W: float, H: float
 
 def draw_end_screen(p: QPainter, sty: Style, W: int, H: int, tracks: List[Track], sport: str, title: str,
                     fade: float, effect: str = "fade", leaving: bool = False,
-                    holes: Optional[float] = None, min_shots: int = 0, anim: Optional[float] = None):
+                    holes: Optional[float] = None, min_shots: int = 0, anim: Optional[float] = None,
+                    dmr_limit: float = 0.0, dmr_factor: float = 1.0):
     fade = max(0.0, min(1.0, fade))
     alpha, xform, clip = effect_transform(effect, fade, leaving, W, H)
     if alpha <= 0.001 or clip <= 0.001:
@@ -1397,12 +1412,16 @@ def draw_end_screen(p: QPainter, sty: Style, W: int, H: int, tracks: List[Track]
     footers = [("", None)] * n
     wins = [bool(getattr(t.shooter, "stage_win", False)) for t in tracks]
     if n == 2:
-        sc = [scoring.final_score(t, sport) for t in tracks]
+        sc = [scoring.final_score(t, sport, dmr_limit, dmr_factor) for t in tracks]
         if sc[0] != sc[1] and max(sc) > 0:
             win = 0 if scoring.better(sc[0], sc[1], sport) else 1
             lose = 1 - win
-            diff = (f"HF −{sc[win] - sc[lose]:.4f}" if scoring.is_hit_factor(sport)
-                    else f"+{sc[lose] - sc[win]:.2f} s")
+            if scoring.is_hit_factor(sport):
+                diff = f"HF −{sc[win] - sc[lose]:.4f}"
+            elif scoring.is_points(sport):
+                diff = f"−{sc[win] - sc[lose]:.2f} pts"
+            else:
+                diff = f"+{sc[lose] - sc[win]:.2f} s"
             footers = [(WIN_BADGE, None) if i == win else (diff, sty.col("label")) for i in range(2)]
     if n == 2:
         cw = min((W - 3 * margin) / 2, (H - 2 * margin) / CARD_ASPECT)
@@ -1418,7 +1437,8 @@ def draw_end_screen(p: QPainter, sty: Style, W: int, H: int, tracks: List[Track]
             ft = (WIN_BADGE, None)
         draw_result_card(p, sty, QRectF(xs[i] + off, (H - ch) / 2, cw, ch), t, i, sport, title, *ft,
                          holes=holes, min_shots=min_shots,
-                         win=wins[i] or ft[0] == WIN_BADGE, win_anim=anim)
+                         win=wins[i] or ft[0] == WIN_BADGE, win_anim=anim,
+                         dmr_limit=dmr_limit, dmr_factor=dmr_factor)
     p.restore()
 
 
@@ -1595,7 +1615,9 @@ class Composer:
         p.setRenderHint(QPainter.TextAntialiasing)
         if in_end:
             draw_end_screen(p, sty, W, H, tracks, pr.sport, pr.stage_name, prog, eff, leaving, hole_prog,
-                            min_shots=getattr(pr, "min_shots", 0), anim=win_anim)
+                            min_shots=getattr(pr, "min_shots", 0), anim=win_anim,
+                            dmr_limit=getattr(pr, "dmr_time_limit", 0.0),
+                            dmr_factor=getattr(pr, "dmr_time_factor", 1.0))
         else:
             self._draw_action(p, sty, W, H, scale, tau_draw, tracks, hits, selected)
         p.end()
@@ -1657,7 +1679,9 @@ class Composer:
 
         for i, (t, reg) in enumerate(zip(tracks, self.regions(W, H, scale))):
             rc = RC(sty, t, i, tau, pr.sport, pr.stage_name, ex.pulse_ms, reg, tracks,
-                    min_shots=getattr(pr, "min_shots", 0))
+                    min_shots=getattr(pr, "min_shots", 0),
+                    dmr_limit=getattr(pr, "dmr_time_limit", 0.0),
+                    dmr_factor=getattr(pr, "dmr_time_factor", 1.0))
             rc.intro = (ex.intro_hud, intro_prog)
             if ex.splits_anim and rc.st.last is not None:
                 age = (tau - rc.st.last) * 1000
@@ -1666,7 +1690,9 @@ class Composer:
             draw_elements(p, rc, els, hits, selected)
         if pr.mode == MODE_SBS and len(tracks) == 2:
             rc = RC(sty, tracks[0], 0, tau, pr.sport, pr.stage_name, ex.pulse_ms, QRectF(0, 0, W, H), tracks,
-                    min_shots=getattr(pr, "min_shots", 0))
+                    min_shots=getattr(pr, "min_shots", 0),
+                    dmr_limit=getattr(pr, "dmr_time_limit", 0.0),
+                    dmr_factor=getattr(pr, "dmr_time_factor", 1.0))
             rc.intro = (ex.intro_hud, intro_prog)
             draw_elements(p, rc, els, hits, selected, frame_level=True)
 
@@ -1687,7 +1713,9 @@ def compose_edit_view(track: Track, idx: int, frame: np.ndarray, src_t: float, p
         draw_trace(p, sty, r, track, src_t, sty.shooter(idx))
     tau = src_t - track.beep_time if track.beep_time is not None else -1.0
     rc = RC(sty, track, idx, tau, project.sport, project.stage_name, project.export.pulse_ms, r, [track],
-            min_shots=getattr(project, "min_shots", 0))
+            min_shots=getattr(project, "min_shots", 0),
+            dmr_limit=getattr(project, "dmr_time_limit", 0.0),
+            dmr_factor=getattr(project, "dmr_time_factor", 1.0))
     draw_elements(p, rc, project.theme.elements, hits, selected)
     p.end()
     return img

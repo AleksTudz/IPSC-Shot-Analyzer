@@ -13,6 +13,23 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ---
 
+## [1.12.0] - 2026-12-21
+
+### Added
+- **DMR (SDSSF) as a sport.** Scored on points rather than a hit factor, per the Swedish rulebook (2024
+  edition 1.1): +1 a hit, −1 per no-shoot impact, −1 per round over the stage limit, plus a time factor of
+  seconds remaining × 0.01–2.00 awarded only on a clean stage inside the time limit. Excess rounds forfeit the
+  factor as well. Highest score wins; time breaks a tie.
+- **DMR divisions** — Open, 5.56, 7.62, Rimfire semi-auto and bolt, Magnum semi-auto and bolt, and the five
+  Service Rifle classes the rulebook limits to active MIL/LEO.
+- Stage **time limit** and **time factor** in stage setup, shown only for DMR; a DMR field group in the
+  scoring panel with hits, no-shoots, excess rounds and an "all targets hit" tick. When the time factor is not
+  awarded the result line says which condition cost it.
+- **An app icon of its own** in place of the Python one: the target silhouette with a play triangle knocked
+  out, sight brackets and timing ticks. Built to .ico, .icns and .png by `tools/make_icons.py`, wired into the
+  PyInstaller spec and set as the window icon, with a Windows AppUserModelID so the taskbar stops showing it
+  grouped under python.exe.
+
 ## [1.11.0] - 2026-12-21
 
 ### Added

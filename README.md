@@ -244,6 +244,30 @@ For top-down and fixed-camera video the app follows the shooter and draws their 
   overlay editor, 0-100 %. At 100 % it stays as it was; at 0 % it disappears once the shooter stops shooting.
   The default is 35 %, which keeps the path readable without fighting the result screen.
 
+## DMR (SDSSF)
+
+Pick **DMR** as the sport and the app scores the Swedish Designated Marksman Rifle rules
+(SDSSF/NROI Sweden, 2024 edition 1.1) rather than a hit factor.
+
+**Divisions** — Open, 5.56, 7.62, Rimfire (semi-auto and bolt), Magnum (semi-auto and bolt), and the five
+Service Rifle classes, which the rulebook restricts to active MIL/LEO.
+
+**Scoring** — points, highest wins:
+
+| | |
+|---|---|
+| Each hit on a scoring target | +1 |
+| Each impact on a no-shoot | −1 |
+| Each round over the stage limit | −1 |
+| Time factor | seconds left × the factor (0.01–2.00) |
+
+The time factor counts **only on a clean stage**: every target hit, inside the time limit, and no excess
+rounds. The scoring panel says which of those cost it when it is not awarded. Set the stage's **time limit**
+and **time factor** in stage setup; they appear only when the sport is DMR. The rulebook suggests keeping the
+time factor under about a fifth of a stage's score.
+
+Tie-break is on time, as the rules have it.
+
 ## Pasting scores from the stage page
 
 Shoot'n Score It's per-stage page shows every competitor's full breakdown - A, C, D, M, PROC, NS - and the

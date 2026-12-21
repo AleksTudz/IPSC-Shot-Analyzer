@@ -21,6 +21,10 @@ IDPA_FIELDS = [("−0", "idpa_down0", "Down zero"), ("−1", "idpa_down1", "Down
                ("PE", "idpa_pe", "Procedural error – 3 seconds"),
                ("HNT", "idpa_hnt", "Hit on non-threat – 5 seconds"),
                ("FTDR", "idpa_ftdr", "Failure to do right – 20 seconds")]
+DMR_FIELDS = [("Hits", "dmr_hits", "Hits on scoring targets – one point each"),
+              ("No-shoot", "dmr_no_shoots", "Impacts on a no-shoot – minus one point each"),
+              ("Excess", "dmr_excess", "Rounds fired over the stage limit – minus one point each,\n"
+                                       "and the time factor is forfeited")]
 
 
 def _grid(fields, spins, on_change) -> QWidget:
@@ -77,8 +81,20 @@ class ScorePanel(QGroupBox):
 
         self.hf_box = _grid(HF_FIELDS, self.spins, self._changed)
         self.idpa_box = _grid(IDPA_FIELDS, self.spins, self._changed)
+        self.dmr_box = QWidget()
+        dg = QHBoxLayout(self.dmr_box)
+        dg.setContentsMargins(0, 0, 0, 0)
+        inner = _grid(DMR_FIELDS, self.spins, self._changed)
+        dg.addWidget(inner)
+        self.dmr_clean = QCheckBox("All targets hit")
+        self.dmr_clean.setToolTip("Every scoring target was hit inside the time limit.\n"
+                                  "Only then does the time factor count towards the score.")
+        self.dmr_clean.toggled.connect(self._changed)
+        dg.addWidget(self.dmr_clean)
+        dg.addStretch(1)
         v.addWidget(self.hf_box)
         v.addWidget(self.idpa_box)
+        v.addWidget(self.dmr_box)
 
         row = QHBoxLayout()
         row.setSpacing(4)
@@ -206,8 +222,10 @@ class ScorePanel(QGroupBox):
         self._loading = True
         self.track, self.sport = track, sport
         hf = scoring.is_hit_factor(sport)
+        dmr = scoring.is_points(sport)
         self.hf_box.setVisible(hf)
-        self.idpa_box.setVisible(not hf)
+        self.idpa_box.setVisible(not hf and not dmr)
+        self.dmr_box.setVisible(dmr)
         for w in (self.pf, self.pf_label, self.points_row):
             w.setVisible(hf)
         self.setEnabled(track is not None)
@@ -230,6 +248,7 @@ class ScorePanel(QGroupBox):
         put(self.rounds, int(sh.rounds_fired or 0))
         self.pf.setCurrentText(sh.power_factor or "Minor")
         self.dq.setChecked(bool(sh.dq))
+        self.dmr_clean.setChecked(bool(getattr(sh, "dmr_all_hit", True)))
         self.win.setChecked(bool(getattr(sh, "stage_win", False)))
         put(self.points, float(sh.score))
         self.auto.setChecked(sh.score == 0 or abs(sh.score - scoring.ipsc_points(sh)) < 1e-6)
@@ -255,6 +274,7 @@ class ScorePanel(QGroupBox):
         sh.power_factor = self.pf.currentText()
         sh.dq = self.dq.isChecked()
         sh.stage_win = self.win.isChecked()
+        sh.dmr_all_hit = self.dmr_clean.isChecked()
         if scoring.is_hit_factor(self.sport) and self.auto.isChecked():
             self._loading = True                       # keep the points in step with the hits
             self.points.setValue(scoring.ipsc_points(sh))
@@ -279,6 +299,20 @@ class ScorePanel(QGroupBox):
             hf = tr.hit_factor()
             self.result.setText(f"<b>{pts:g}</b> points{pct} · <b>{hf:.4f}</b> hit factor"
                                 + (f" over {t:.2f} s" if t > 0 else " – no time yet"))
+        elif scoring.is_points(self.sport):
+            pr = getattr(self, "project", None)
+            lim = float(getattr(pr, "dmr_time_limit", 0.0) or 0.0)
+            fac = float(getattr(pr, "dmr_time_factor", 1.0) or 1.0)
+            hitp = scoring.dmr_hit_points(sh)
+            bonus = scoring.dmr_time_points(tr, lim, fac)
+            why = ""
+            if lim and not bonus:
+                why = (" – no time factor: not all targets hit" if not sh.dmr_all_hit else
+                       (" – no time factor: over the round limit" if sh.dmr_excess else
+                        " – no time factor: over the time limit"))
+            self.result.setText(f"<b>{hitp + bonus:.2f}</b> points · {hitp} from hits"
+                                + (f" + <b>{bonus:.2f}</b> for {lim - t:.2f} s left" if bonus else why)
+                                + (f" · {t:.2f} s" if t > 0 else " – no time yet"))
         else:
             pen = scoring.idpa_penalty_seconds(sh)
             total = t + pen if t > 0 else 0.0
