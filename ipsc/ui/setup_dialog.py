@@ -51,6 +51,13 @@ class ShooterForm(QGroupBox):
                            "are filled in for you.")
         ssi_btn.clicked.connect(self._fetch_ssi)
         lay.addRow("Match results", ssi_btn)
+        paste_btn = QPushButton("Paste scores from the stage page…")
+        paste_btn.setToolTip("Open the stage page in your own browser, copy the Scores table and paste it "
+                             "in: A/C/D/M, no-shoots, procedurals, time and points are read from your copy.\n"
+                             "The app never fetches that page itself - the site asks automated clients to "
+                             "stay off it.")
+        paste_btn.clicked.connect(self._paste_scores)
+        lay.addRow("", paste_btn)
         self.ssi_note = QLabel("")
         self.ssi_note.setStyleSheet("color:#7c7")
         self.ssi_note.setWordWrap(True)
@@ -260,6 +267,38 @@ class ShooterForm(QGroupBox):
             self.apply_ssi_public(dlg.match, dlg.stage, dlg.public_row)
         elif dlg.card is not None:
             self.apply_ssi(dlg.match, dlg.stage, dlg.competitor, dlg.card)
+
+    def _paste_scores(self):
+        from .paste_dialog import PasteScoresDialog
+        dlg = PasteScoresDialog(self, self.first.text().strip(), self.last.text().strip())
+        if dlg.exec() != QDialog.Accepted or dlg.row is None:
+            return
+        self.apply_pasted(dlg.row, dlg.min_shots())
+
+    def apply_pasted(self, row, min_shots=None):
+        """A row the user copied from the stage page: hits, time and points."""
+        if not scoring.is_hit_factor(self.dlg.sport.currentText()):
+            self.dlg.sport.setCurrentText("IPSC")
+        for attr, val in (("alpha", row.a), ("charlie", row.c), ("delta", row.d), ("mike", row.miss),
+                          ("no_shoot", row.no_shoot), ("procedurals", row.procedural)):
+            sp = self.spins.get(attr)
+            if sp is not None:
+                sp.setValue(int(val))
+        if row.time is not None:
+            self.otime.setValue(row.time)
+        if row.points is not None:
+            self.auto.setChecked(False)
+            self.score.setValue(row.points)
+        if min_shots:
+            self.dlg.min_shots.setValue(int(min_shots))
+        extra = f", stage minimum {min_shots}" if min_shots else ""
+        self.ssi_note.setStyleSheet("color:#7c7")
+        self.ssi_note.setText(f"\u2713 Pasted from the stage page: {row.a}A {row.c}C {row.d}D "
+                              f"{row.miss}M {row.no_shoot}NS {row.procedural}P"
+                              + (f", {row.time:.2f} s" if row.time is not None else "")
+                              + (f", {row.points} pts" if row.points is not None else "")
+                              + f"{extra}. Enter rounds fired yourself.")
+        self.ssi_note.setVisible(True)
 
     def apply_ssi_public(self, match, stage, row):
         """Public results: time, points, division, club, power factor. Hits stay as they are."""

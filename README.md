@@ -244,6 +244,31 @@ For top-down and fixed-camera video the app follows the shooter and draws their 
   overlay editor, 0-100 %. At 100 % it stays as it was; at 0 % it disappears once the shooter stops shooting.
   The default is 35 %, which keeps the path readable without fighting the result screen.
 
+## Pasting scores from the stage page
+
+Shoot'n Score It's per-stage page shows every competitor's full breakdown - A, C, D, M, PROC, NS - and the
+public results pages do not. The app will not fetch that page: the site's robots.txt disallows it to every
+automated client, not just to AI crawlers. Reading it yourself is another matter, so there is a paste route.
+
+In stage setup, under the shooter, press **Paste scores from the stage page…**:
+
+1. Put the stage URL in and press **Open in browser** - it opens in your own browser, not in the app.
+2. Select the Scores table, copy it.
+3. **Paste from clipboard**, or paste into the box.
+
+The app reads what you pasted - nothing is fetched. It then:
+
+* lists every shooter it found, and **preselects yours by name**;
+* fills in A / C / D / M, no-shoots, procedurals, the stage time and the points;
+* offers to set the **stage minimum** from the page's `Rounds:` line, if the header came along with the copy.
+
+Both shapes of copy work: the labelled form (`Name 1. … HF 6.2702 TIME 15.47 … A 17 C 4 …`) and a plain
+tab-separated table. Decimal commas are fine. If nothing in the text looks like a score row it says so rather
+than guessing.
+
+For a fully automatic import, use **My SSI account** instead: the API returns the same breakdown without any
+copying.
+
 ## Stage wins
 
 Tick **Stage win** - in stage setup, or in the scoring panel next to DQ - and the result card is framed like a

@@ -13,6 +13,18 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ---
 
+## [1.11.0] - 2026-12-21
+
+### Added
+- **Paste scores from the stage page.** The per-stage page on Shoot'n Score It carries the full A/C/D/M/PROC/NS
+  breakdown that the public results pages lack, but robots.txt disallows it to every automated client, so the
+  app will not fetch it. Instead: a **Paste scores from the stage page…** button in stage setup opens the page
+  in your own browser, and you paste the Scores table back in. The app reads your copy - it fetches nothing.
+- It lists every shooter found, preselects yours by name, fills in hits, time and points, and offers to set
+  the stage minimum from the page's `Rounds:` line.
+- Both the labelled copy (`Name 1. … HF … A 17 C 4 …`) and a plain tab-separated table parse, as do decimal
+  commas. Text with no score rows in it is reported as such rather than guessed at.
+
 ## [1.10.1] - 2026-12-21
 
 ### Fixed
