@@ -16,15 +16,16 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ## [1.10.0] - 2026-12-21
 
 ### Added
-- **Stage win.** A ★ Stage win tick in stage setup and in the scoring panel marks that the shooter took the
-  stage. The result card then gets a gold sunburst turning behind it, a glowing gold rim, a sweep of light
-  across it as the screen settles, sparkles around it, and the ★ STAGE WIN badge in gold.
+- **Stage win.** A Stage win tick in stage setup and in the scoring panel marks that the shooter took the
+  stage. The result card is then framed like a sight picture: graduated range rings with a radar sweep wiping
+  round behind it, corner brackets that close in and lock on, graduation ticks along the edges, one scan pass
+  down the card, and an angular STAGE WIN slab with the corners cut and chevrons either side.
 - In a side-by-side the quicker run was already called automatically; it now gets the same treatment. The tick
   is for a single shooter rendered on their own, or to override the call.
 
 ### Notes
-- The effects follow the existing **result screen animation** setting: with it off the gold look stays and
-  simply holds still. Sparkles are seeded from the clip, so a run renders identically every time.
+- The effects follow the existing **result screen animation** setting: with it off the framing stays and
+  simply holds still. Every element is a pure function of progress, so a run renders identically every time.
 
 ## [1.9.0] - 2026-12-21
 

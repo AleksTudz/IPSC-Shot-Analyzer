@@ -246,21 +246,21 @@ For top-down and fixed-camera video the app follows the shooter and draws their 
 
 ## Stage wins
 
-Tick **★ Stage win** - in stage setup, or in the scoring panel next to DQ - and the result card gets the gold
-treatment:
+Tick **Stage win** - in stage setup, or in the scoring panel next to DQ - and the result card is framed like a
+sight picture:
 
-* a **sunburst** behind the card, turning slowly;
-* a **glowing gold rim** in place of the usual outline;
-* a **sweep of light** across the card, once, as the screen settles;
-* **sparkles** scattered around it, twinkling;
-* the **★ STAGE WIN** badge at the foot of the card, in gold rather than the shooter's colour.
+* **range rings** behind the card, one of them graduated, with a **radar sweep** wiping round;
+* **corner brackets** that close in and lock on as the screen settles;
+* **graduation ticks** along the top and bottom edges, like a sight rail;
+* a single **scan pass** down the card;
+* an angular **STAGE WIN** slab at the foot, corners cut, chevrons either side.
 
 In a side-by-side the better run is still marked automatically, and now gets the same treatment - the tick is
 for when you are rendering one shooter on their own, or want to override the call.
 
-The effects follow the **result screen animation** setting: with animation off the gold look is all still
-there, it simply holds still instead of turning and sweeping. Sparkle positions are seeded from the clip, so
-the same run renders identically every time.
+The effects follow the **result screen animation** setting: with animation off the framing is all still there,
+it simply holds still - rings and brackets locked, no sweep or scan. Everything is a pure function of the
+animation progress, so the same run renders identically every time.
 
 ## Minimum shots and make-ups
 

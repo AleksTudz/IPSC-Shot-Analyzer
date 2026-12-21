@@ -960,77 +960,122 @@ def _target_kind(theme: Theme, sport: str) -> str:
     return k
 
 
-WIN_GOLD = QColor(255, 201, 74)
-
-
-def _star(p, cx, cy, rad, col):
-    """A four-point sparkle."""
-    q = QPolygonF([QPointF(cx, cy - rad), QPointF(cx + rad * 0.26, cy - rad * 0.26),
-                   QPointF(cx + rad, cy), QPointF(cx + rad * 0.26, cy + rad * 0.26),
-                   QPointF(cx, cy + rad), QPointF(cx - rad * 0.26, cy + rad * 0.26),
-                   QPointF(cx - rad, cy), QPointF(cx - rad * 0.26, cy - rad * 0.26)])
-    p.setPen(Qt.NoPen)
-    p.setBrush(col)
-    p.drawPolygon(q)
+WIN_GOLD = QColor(255, 182, 48)          # tactical amber, not trophy gold
+WIN_BADGE = "STAGE WIN"
 
 
 def draw_win_glow(p: QPainter, r: QRectF, prog: Optional[float]):
-    """Sunburst and halo BEHIND a winning card. prog None = animation off, so it sits still."""
+    """Range rings and a radar sweep behind a winning card - a gun sight, not a firework."""
     t = 0.0 if prog is None else max(0.0, min(1.0, prog))
     cx, cy = r.center().x(), r.center().y()
-    reach = math.hypot(r.width(), r.height()) * 0.78
+    reach = math.hypot(r.width(), r.height()) * 0.74
+    u = reach / 100.0
     p.save()
+    p.translate(cx, cy)
     p.setPen(Qt.NoPen)
-    g = QRadialGradient(cx, cy, reach)
-    g.setColorAt(0.0, with_alpha(WIN_GOLD, 78))
-    g.setColorAt(0.55, with_alpha(WIN_GOLD, 30))
+    g = QRadialGradient(0, 0, reach)
+    g.setColorAt(0.0, with_alpha(WIN_GOLD, 52))
+    g.setColorAt(0.62, with_alpha(WIN_GOLD, 20))
     g.setColorAt(1.0, with_alpha(WIN_GOLD, 0))
     p.setBrush(g)
-    p.drawEllipse(QPointF(cx, cy), reach, reach)
-    p.translate(cx, cy)
-    p.rotate(-9 + 16 * t)                      # a slow turn, so it reads as alive without spinning
-    p.setBrush(with_alpha(WIN_GOLD, 30))
-    for k in range(18):
-        a = k * 20.0
-        p.drawPolygon(QPolygonF([
-            QPointF(0, 0),
-            QPointF(reach * math.cos(math.radians(a - 3.4)), reach * math.sin(math.radians(a - 3.4))),
-            QPointF(reach * math.cos(math.radians(a + 3.4)), reach * math.sin(math.radians(a + 3.4)))]))
+    p.drawEllipse(QPointF(0, 0), reach, reach)
+    # range rings, ticked like a scope reticle
+    p.setBrush(Qt.NoBrush)
+    for frac, alpha, ticked in ((0.58, 34, False), (0.82, 44, True), (1.0, 18, False)):
+        rad = reach * frac
+        p.setPen(QPen(with_alpha(WIN_GOLD, alpha), 1.3 * u))
+        p.drawEllipse(QPointF(0, 0), rad, rad)
+        if not ticked:                           # one graduated ring only; three is noise
+            continue
+        p.setPen(QPen(with_alpha(WIN_GOLD, alpha + 36), 1.9 * u))
+        for k in range(12):                      # every 30 degrees, long mark on the quarters
+            a = math.radians(k * 30)
+            ca, sa = math.cos(a), math.sin(a)
+            ln = 7.5 * u if k % 3 == 0 else 4.0 * u
+            p.drawLine(QPointF(ca * rad, sa * rad), QPointF(ca * (rad - ln), sa * (rad - ln)))
+    # a single sweep with a trailing tail, the way a radar wipes
+    if prog is not None:
+        head = -90.0 + 360.0 * t
+        p.setPen(Qt.NoPen)
+        for k in range(18):
+            a = head - k * 3.6
+            alpha = int(46 * (1.0 - k / 18.0))
+            if alpha <= 1:
+                continue
+            p.setBrush(with_alpha(WIN_GOLD, alpha))
+            p.drawPolygon(QPolygonF([
+                QPointF(0, 0),
+                QPointF(reach * math.cos(math.radians(a - 3.7)), reach * math.sin(math.radians(a - 3.7))),
+                QPointF(reach * math.cos(math.radians(a)), reach * math.sin(math.radians(a)))]))
     p.restore()
 
 
 def draw_win_shine(p: QPainter, r: QRectF, path: QPainterPath, s: float, prog: Optional[float], seed: str):
-    """Gold rim, a sweep of light across the card, and sparkles. Drawn OVER the finished card."""
+    """Lock-on rim: corner brackets, graduation ticks and one scan pass. Drawn over the card."""
     t = 1.0 if prog is None else max(0.0, min(1.0, prog))
     p.save()
     p.setBrush(Qt.NoBrush)
-    for width, alpha in ((7.0, 34), (4.0, 80), (2.0, 215)):
-        p.setPen(QPen(with_alpha(WIN_GOLD, alpha), width * s))
-        p.drawPath(path)
-    if prog is not None:                        # one pass of light, early on
-        sw = t * 1.7 - 0.35
+    p.setPen(QPen(with_alpha(WIN_GOLD, 60), 5.0 * s))
+    p.drawPath(path)
+    p.setPen(QPen(with_alpha(WIN_GOLD, 230), 2.0 * s))
+    p.drawPath(path)
+    # corner brackets that close in and lock
+    lock = 1.0 if prog is None else min(1.0, max(0.0, t * 2.6))
+    off = (34.0 - 26.0 * lock) * s
+    arm, th = 46 * s, 4.0 * s
+    p.setPen(QPen(with_alpha(WIN_GOLD, int(120 + 135 * lock)), th, Qt.SolidLine, Qt.FlatCap))
+    for sx, sy in ((1, 1), (-1, 1), (1, -1), (-1, -1)):
+        cx = r.center().x() + sx * (r.width() / 2 + off)
+        cy = r.center().y() + sy * (r.height() / 2 + off)
+        p.drawLine(QPointF(cx, cy), QPointF(cx - sx * arm, cy))
+        p.drawLine(QPointF(cx, cy), QPointF(cx, cy - sy * arm))
+    # graduation ticks along the long edges, like a sight rail
+    p.setPen(QPen(with_alpha(WIN_GOLD, 150), 2.0 * s))
+    for k in range(1, 12):
+        x = r.left() + r.width() * k / 12.0
+        ln = 13 * s if k % 3 == 0 else 7 * s
+        p.drawLine(QPointF(x, r.top() - 3 * s), QPointF(x, r.top() - 3 * s - ln))
+        p.drawLine(QPointF(x, r.bottom() + 3 * s), QPointF(x, r.bottom() + 3 * s + ln))
+    # one scan pass down the card
+    if prog is not None:
+        sw = t * 1.8 - 0.3
         if 0.0 <= sw <= 1.0:
             p.setClipPath(path)
-            band = r.width() * 0.3
-            x = r.left() - band + sw * (r.width() + 2 * band)
-            g = QLinearGradient(x, r.top(), x + band, r.bottom())
+            y = r.top() + sw * r.height()
+            tail = r.height() * 0.3
+            g = QLinearGradient(0, y - tail, 0, y)
             g.setColorAt(0.0, with_alpha(WIN_GOLD, 0))
-            g.setColorAt(0.5, with_alpha(QColor(255, 255, 255), int(90 * math.sin(math.pi * sw))))
-            g.setColorAt(1.0, with_alpha(WIN_GOLD, 0))
+            g.setColorAt(1.0, with_alpha(WIN_GOLD, 60))
             p.setPen(Qt.NoPen)
             p.setBrush(g)
-            p.drawRect(QRectF(x, r.top(), band, r.height()))
+            p.drawRect(QRectF(r.left(), y - tail, r.width(), tail))
+            p.setPen(QPen(with_alpha(QColor(255, 244, 214), 210), 2.0 * s))
+            p.drawLine(QPointF(r.left(), y), QPointF(r.right(), y))
             p.setClipping(False)
-    rnd = random.Random(f"win|{seed}")
-    for k in range(14):
-        a = rnd.uniform(0, 2 * math.pi)
-        rad = rnd.uniform(0.52, 0.78)
-        cx = r.center().x() + math.cos(a) * r.width() * rad
-        cy = r.center().y() + math.sin(a) * r.height() * rad
-        ph = rnd.uniform(0, 1)
-        k2 = 0.5 + 0.5 * math.sin(2 * math.pi * (t * 1.6 + ph)) if prog is not None else 0.75
-        _star(p, cx, cy, (5 + 9 * k2) * s, with_alpha(WIN_GOLD, int(70 + 150 * k2)))
     p.restore()
+
+
+def draw_win_badge(p: QPainter, sty: Style, cx: float, y: float, s: float):
+    """An angular slab, corners cut off, chevrons either side of the word."""
+    f = sty.font(38 * s, "xb", spacing=5 * s)
+    tw = text_w(f, WIN_BADGE)
+    w = tw + 140 * s
+    h = 50 * s
+    x, cut = cx - w / 2, 15 * s
+    p.setPen(Qt.NoPen)
+    p.setBrush(WIN_GOLD)
+    p.drawPolygon(QPolygonF([QPointF(x + cut, y), QPointF(x + w - cut, y), QPointF(x + w, y + cut),
+                             QPointF(x + w, y + h - cut), QPointF(x + w - cut, y + h),
+                             QPointF(x + cut, y + h), QPointF(x, y + h - cut), QPointF(x, y + cut)]))
+    ink = sty.col("ink")
+    for side in (-1, 1):
+        bx = cx + side * (tw / 2 + 30 * s)
+        for k in range(2):
+            ox = bx + side * k * 11 * s
+            p.setPen(QPen(ink, 3.4 * s, Qt.SolidLine, Qt.FlatCap))
+            p.drawLine(QPointF(ox - side * 6 * s, y + h / 2 - 9 * s), QPointF(ox, y + h / 2))
+            p.drawLine(QPointF(ox, y + h / 2), QPointF(ox - side * 6 * s, y + h / 2 + 9 * s))
+    draw_text(p, cx, y + (h - text_box_h(f)) / 2, WIN_BADGE, f, ink, Qt.AlignHCenter)
 
 
 def draw_result_card(p: QPainter, sty: Style, r: QRectF, track: Track, idx: int, sport: str, title: str,
@@ -1215,8 +1260,10 @@ def draw_result_card(p: QPainter, sty: Style, r: QRectF, track: Track, idx: int,
         fy = r.bottom() - 64 * s
         f = sty.font(40 * s, "xb", spacing=1 * s)
         fw = text_w(f, footer) + 50 * s
-        if footer_color is None:
-            sty.fill(p, r.center().x() - fw / 2, fy, fw, 50 * s, WIN_GOLD if win else color, 12 * s)
+        if win and footer == WIN_BADGE:
+            draw_win_badge(p, sty, r.center().x(), fy, s)
+        elif footer_color is None:
+            sty.fill(p, r.center().x() - fw / 2, fy, fw, 50 * s, color, 12 * s)
             draw_text(p, r.center().x(), fy + (50 * s - text_box_h(f)) / 2, footer, f, sty.col("ink"), Qt.AlignHCenter)
         else:
             draw_text(p, r.center().x(), fy + 4 * s, footer, f, footer_color, Qt.AlignHCenter)
@@ -1356,7 +1403,7 @@ def draw_end_screen(p: QPainter, sty: Style, W: int, H: int, tracks: List[Track]
             lose = 1 - win
             diff = (f"HF −{sc[win] - sc[lose]:.4f}" if scoring.is_hit_factor(sport)
                     else f"+{sc[lose] - sc[win]:.2f} s")
-            footers = [("★ STAGE WIN", None) if i == win else (diff, sty.col("label")) for i in range(2)]
+            footers = [(WIN_BADGE, None) if i == win else (diff, sty.col("label")) for i in range(2)]
     if n == 2:
         cw = min((W - 3 * margin) / 2, (H - 2 * margin) / CARD_ASPECT)
         xs = [W / 2 - cw - margin / 2, W / 2 + margin / 2]
@@ -1368,10 +1415,10 @@ def draw_end_screen(p: QPainter, sty: Style, W: int, H: int, tracks: List[Track]
         off = 0.0 if effect != "fade" else (1 - fade) * 40 * (1 if i == 0 else -1)
         ft = footers[i]
         if wins[i] and not ft[0]:
-            ft = ("★ STAGE WIN", None)
+            ft = (WIN_BADGE, None)
         draw_result_card(p, sty, QRectF(xs[i] + off, (H - ch) / 2, cw, ch), t, i, sport, title, *ft,
                          holes=holes, min_shots=min_shots,
-                         win=wins[i] or ft[0] == "★ STAGE WIN", win_anim=anim)
+                         win=wins[i] or ft[0] == WIN_BADGE, win_anim=anim)
     p.restore()
 
 

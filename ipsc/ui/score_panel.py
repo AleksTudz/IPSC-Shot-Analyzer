@@ -108,10 +108,10 @@ class ScorePanel(QGroupBox):
         self.pf.setMaximumWidth(84)
         self.pf.setToolTip("Power factor: changes what C and D hits are worth")
         self.pf.currentIndexChanged.connect(self._changed)
-        self.win = QCheckBox("★ Stage win")
+        self.win = QCheckBox("Stage win")
         self.win.setToolTip("Mark that this shooter won the stage.\n"
-                            "The result screen gets the gold treatment: a sunburst behind the card, a glowing\n"
-                            "border and a STAGE WIN badge.")
+                            "The result card gets the lock-on treatment: range rings and a radar sweep behind\n"
+                            "it, corner brackets closing in, sight ticks along the edges and a STAGE WIN badge.")
         self.win.toggled.connect(self._changed)
         self.dq = QCheckBox("DQ")
         self.dq.setToolTip("Disqualified – shown on the result screen")

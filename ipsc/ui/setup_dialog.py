@@ -181,10 +181,10 @@ class ShooterForm(QGroupBox):
         self.dq = QCheckBox("Disqualified (DQ)")
         self.dq.setChecked(sh.dq)
         lay.addRow(self.dq)
-        self.win = QCheckBox("★ Stage win")
+        self.win = QCheckBox("Stage win")
         self.win.setChecked(bool(getattr(sh, "stage_win", False)))
-        self.win.setToolTip("Mark that this shooter won the stage. The result screen gets a gold sunburst,\n"
-                            "a glowing rim, a sweep of light and a STAGE WIN badge.")
+        self.win.setToolTip("Mark that this shooter won the stage. The result card gets range rings and a radar\n"
+                            "sweep behind it, lock-on corner brackets, sight ticks and a STAGE WIN badge.")
         lay.addRow(self.win)
 
         # logos + sponsors
