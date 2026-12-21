@@ -10,8 +10,8 @@ jobs:
   windows:
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
         with: { python-version: "3.15" }
       - run: pip install -r requirements.txt "pyinstaller>=6.22"
 
@@ -46,11 +46,11 @@ jobs:
           done
           echo "- installed folder — $(du -sm "dist/IPSC Shot Analyzer" | cut -f1) MB" >> $GITHUB_STEP_SUMMARY
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: Windows-installer
           path: dist/*Setup.exe
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: Windows-portable-exe
           path: dist-onefile/IPSC-Shot-Analyzer-portable.exe
@@ -65,8 +65,8 @@ jobs:
   macos:
     runs-on: macos-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
         with: { python-version: "3.15" }
       - run: pip install -r requirements.txt "pyinstaller>=6.22"
       - run: pyinstaller --noconfirm --clean ipsc_analyzer.spec
@@ -78,7 +78,7 @@ jobs:
             -ov -format UDZO "dist/IPSC-Shot-Analyzer.dmg"
           echo "### macOS build" >> $GITHUB_STEP_SUMMARY
           echo "- \`IPSC-Shot-Analyzer.dmg\` — $(( $(stat -f%z dist/IPSC-Shot-Analyzer.dmg) / 1048576 )) MB" >> $GITHUB_STEP_SUMMARY
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: macOS-dmg
           path: dist/IPSC-Shot-Analyzer.dmg
