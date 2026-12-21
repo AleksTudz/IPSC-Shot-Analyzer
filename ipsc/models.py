@@ -171,8 +171,14 @@ class ExportSettings:
     end_hold: float = 4.5         # seconds fully visible, after it has arrived
     end_out: str = "none"
     end_out_ms: int = 600
+    end_animate: bool = True      # False: the result screen simply appears, with no effects or holes
     holes: bool = True            # punch the hits into the target one by one
     holes_ms: int = 1600          # how long all the holes take to land
+    # start-of-clip animations
+    intro_marker: str = "lock"    # over the tracked shooter (top-down / side-by-side)
+    intro_hud: str = "slide"      # how the elements along the top of a HUD clip arrive
+    intro_ms: int = 1500
+    splits_anim: bool = True      # animate each new split as it joins the list
 
     def end_total(self) -> float:
         """Whole result screen: arriving + visible + leaving."""

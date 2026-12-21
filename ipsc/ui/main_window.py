@@ -2029,7 +2029,9 @@ per shooter, from both the sound and the gun's movement.
 9. Export video (Ctrl+E) opens three tabs: the size and quality of the file, a trim bar for choosing exactly
 what is kept and where the result screen starts, and the result screen itself - how it comes in and leaves
 (fade, zoom, punch, bounce, explode, slide, wipe, spin), how long it stays, and whether the hits are shot
-into the target as bullet holes.
+into the target as bullet holes - all of which can be switched off in one tick. A fourth tab sets the intro
+over the tracked shooter (target lock, crosshair, scan, radar, reticle, dossier) and how the overlay along the
+top of the picture arrives.
 10. The Score box at the bottom of the panel edits hits, penalties, time and rounds for the shooter you are
 working on, and shows the points and hit factor as you type. With two shooters, pick which one at the top of
 the box. Edit ▸ Shooter info & score (Ctrl+I) has the rest: name, club, division, class, logos.

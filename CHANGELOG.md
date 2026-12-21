@@ -13,6 +13,35 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ---
 
+## [1.4.0] – 2026-12-21
+
+### Added
+* **Start-of-clip intros.** Six animations drawn over the tracked shooter in top-down and side-by-side
+  clips: target lock (brackets snap in), crosshair (spins down onto the shooter), scan line (sweeps down and
+  reveals the box), radar sweep, reticle boot (segments assemble into a hexagon) and dossier (bars close in,
+  the name unrolls along a leader line).
+* **Six matching intros for the overlay along the top** of a HUD clip – slide, typewriter with a cursor,
+  glitch, light wipe, build and drop in – applied to the name, club, division, run timer and anything else in
+  the top third of the picture. The elements arrive one after another from left to right. The bar along the
+  bottom is deliberately left alone.
+* **Each new split can animate as its shot lands**, with the same effect in miniature.
+* An **Intro** tab in the export dialog, which also says how much lead-in the stage has and whether the intro
+  will be finished by the beep. Defaults in Settings ▸ Export.
+
+### Changed
+* **The result screen animation is now one tick.** *Animate the result screen* turns the entrance, the exit
+  and the bullet holes on or off together, instead of having to set each to none; with it off the screen
+  simply appears, sits there and the clip ends.
+* The video now dims into the result screen instantly when the animation is off, rather than easing.
+
+### Verified
+* **Side-by-side already works from two separate video files**, which is the normal case since two people
+  never shoot a stage at the same time, and there is now a test that proves it: two files of different frame
+  rates (60 and 30 fps) are each played from their own start beep, so both beeps land on the same frame and
+  the run-ups stay in step at every point; the lead-in is cut to whichever video has the shorter run-up.
+
+---
+
 ## [1.3.0] – 2026-12-21
 
 ### Added
@@ -308,6 +337,7 @@ First version kept under version control. Everything listed under 0.1 – 0.13 i
 * Top-down mode with a movement trace, and side-by-side mode with the second shooter at 70 % translucency.
 * MP4 export and PyInstaller packaging for Windows and macOS.
 
+[1.4.0]: https://github.com/Gahrlaag/IPSC-Shot-Analyzer/releases/tag/v1.4.0
 [1.3.0]: https://github.com/Gahrlaag/IPSC-Shot-Analyzer/releases/tag/v1.3.0
 [1.2.0]: https://github.com/Gahrlaag/IPSC-Shot-Analyzer/releases/tag/v1.2.0
 [1.1.0]: https://github.com/Gahrlaag/IPSC-Shot-Analyzer/releases/tag/v1.1.0

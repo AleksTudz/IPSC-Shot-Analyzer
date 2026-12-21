@@ -20,6 +20,7 @@ from PySide6.QtGui import (QColor, QFont, QFontDatabase, QFontMetricsF, QImage, 
 
 from . import scoring
 from .models import LAYOUT_GHOST, MODE_HUD, MODE_SBS, MODE_TOPDOWN, Project, Track
+from . import intro as intro_fx
 from .targets import draw_target, target_ratio, zone_legend
 from .theme import Element, Theme
 
@@ -286,6 +287,8 @@ class RC:
         self.color = sty.shooter(idx)
         self.ctx = scoring.Ctx(track, self.st, sport, stage)
         self.tracks = list(tracks)
+        self.intro = ("none", 1.0)        # (effect, 0..1 progress) for the elements along the top
+        self.split_anim = ("none", 1.0)   # ditto for a split that has just joined the list
 
     def value(self, key: str) -> str:
         return scoring.value(key, self.ctx)
@@ -683,14 +686,48 @@ def element_rect(rc: RC, el: Element, s: float) -> QRectF:
 
 def draw_elements(p: QPainter, rc: RC, elements: List[Element], hits=None, selected=None, frame_level=False):
     base = scale_for(rc.region) * rc.sty.t.scale
-    for el in elements:
-        if not el.enabled or el.kind not in RENDERERS:
-            continue
-        if (el.kind == "gap") != frame_level:
-            continue
+    live = [el for el in elements
+            if el.enabled and el.kind in RENDERERS and (el.kind == "gap") == frame_level]
+    rects = {}
+    for el in live:
+        rects[el.id] = element_rect(rc, el, base * (el.scale if el.kind not in ("shape",) else 1.0))
+    # the intro plays over the elements along the top of the picture, left to right
+    eff, prog = rc.intro
+    top_band = rc.region.top() + rc.region.height() * 0.38
+    tops = sorted([el for el in live if rects[el.id].top() < top_band],
+                  key=lambda e: rects[e.id].center().x())
+    order = {el.id: i for i, el in enumerate(tops)}
+    for el in live:
         s = base * (el.scale if el.kind not in ("shape",) else 1.0)
-        r = element_rect(rc, el, s)
-        RENDERERS[el.kind](p, rc, el, s, r.left(), r.top())
+        r = rects[el.id]
+        passes = [intro_fx.Pass()]
+        cursor = None
+        if eff != "none" and prog < 1.0 and el.id in order:
+            t = intro_fx.stagger(prog, order[el.id], len(tops))
+            passes = intro_fx.hud_passes(eff, t, r, rc.region, seed=hash(el.id) & 0xFFFF)
+            cursor = intro_fx.cursor_rect(eff, t, r)
+        elif el.kind == "splits_list":
+            seff, sprog = rc.split_anim
+            if seff != "none" and sprog < 1.0:
+                passes = intro_fx.hud_passes(seff, sprog, r, rc.region, seed=hash(el.id) & 0xFFFF,
+                                             amount=0.35)
+        for ps in passes:
+            p.save()
+            if ps.alpha < 1.0:
+                p.setOpacity(p.opacity() * ps.alpha)
+            if ps.clip is not None:
+                p.setClipRect(ps.clip)
+            if ps.transform is not None:
+                p.setTransform(ps.transform, True)
+            RENDERERS[el.kind](p, rc, el, s, r.left(), r.top())
+            if ps.tint is not None:
+                p.setCompositionMode(QPainter.CompositionMode_SourceAtop)
+                p.fillRect(r.adjusted(-4, -4, 4, 4), ps.tint)
+            p.restore()
+        if cursor is not None:
+            p.save()
+            p.fillRect(cursor, QColor(255, 255, 255, 210))
+            p.restore()
         if hits is not None:
             hits.append((el.id, rc.idx, r))
         if selected == el.id:
@@ -1294,16 +1331,17 @@ class Composer:
             phase, prog, leaving = "out", min(1.0, (end_t - in_s - hold_s) / out_s), True
         if force_end:
             phase, prog, leaving = "hold", 1.0, False
-        eff = ex.end_in if not leaving else ex.end_out
+        animate = getattr(ex, "end_animate", True)
+        eff = (ex.end_in if not leaving else ex.end_out) if animate else "none"
         hole_prog = None
-        if ex.holes:
+        if ex.holes and animate:
             after_in = max(0.0, end_t - in_s)
             hole_prog = 1.0 if ex.holes_ms <= 0 else min(1.0, after_in / (ex.holes_ms / 1000.0))
             if force_end:
                 hole_prog = 1.0
 
         if in_end:
-            k = 1.0 if force_end else min(1.0, end_t / max(0.12, in_s))
+            k = 1.0 if (force_end or not animate) else min(1.0, end_t / max(0.12, in_s))
             small = cv2.resize(canvas, (max(2, W // 4), max(2, H // 4)), interpolation=cv2.INTER_AREA)
             small = cv2.GaussianBlur(small, (0, 0), 3)
             blur = cv2.resize(small, (W, H), interpolation=cv2.INTER_LINEAR)
@@ -1321,9 +1359,18 @@ class Composer:
         p.end()
         return img
 
+    def _shooter_point(self, track, src_t, rect: QRectF):
+        """Where the shooter is on screen, from the movement trace (None if never tracked)."""
+        if not track.trace:
+            return None
+        q = trace_point_at(list(track.trace), src_t) or (track.trace[0][1], track.trace[0][2])
+        return QPointF(rect.left() + q[0] * rect.width(), rect.top() + q[1] * rect.height())
+
     def _draw_action(self, p, sty, W, H, scale, tau, tracks, hits=None, selected=None):
         pr, ex = self.pr, self.pr.export
         full = QRectF(0, 0, W, H)
+        clip_start = self.tau_range()[0]
+        intro_prog = min(1.0, max(0.0, (tau - clip_start) / max(0.01, ex.intro_ms / 1000.0)))
         if pr.mode == MODE_TOPDOWN:
             draw_trace(p, sty, full, tracks[0], self.src_time(0, tau), sty.shooter(0))
         elif pr.mode == MODE_SBS and pr.layout == LAYOUT_GHOST:
@@ -1342,11 +1389,31 @@ class Composer:
                                ex.ghost_opacity, off, label_on=False)
                 draw_trace(p, sty, r, t, self.src_time(i, tau), sty.shooter(i))
         els = pr.theme.elements
+        # the shooter intro, over whoever is being tracked
+        if ex.intro_marker != "none" and intro_prog < 1.0 and pr.mode != MODE_HUD:
+            rects = ([full, full] if pr.layout == LAYOUT_GHOST else self.regions(W, H, scale)) \
+                if pr.mode == MODE_SBS else [full]
+            for i, t in enumerate(tracks):
+                reg = rects[min(i, len(rects) - 1)]
+                pt = self._shooter_point(t, self.src_time(i, tau), reg)
+                if pt is None:
+                    pt = QPointF(reg.center().x(), reg.top() + reg.height() * 0.6)
+                body = (t.trace_size or 0.14) * reg.height()
+                sub = " · ".join(x for x in (t.shooter.club, t.shooter.discipline) if x)
+                intro_fx.draw_marker_intro(p, sty, reg, pt.x(), pt.y(), body, sty.shooter(i),
+                                           t.shooter.name().upper(), sub, ex.intro_marker, intro_prog)
+
         for i, (t, reg) in enumerate(zip(tracks, self.regions(W, H, scale))):
             rc = RC(sty, t, i, tau, pr.sport, pr.stage_name, ex.pulse_ms, reg, tracks)
+            rc.intro = (ex.intro_hud, intro_prog)
+            if ex.splits_anim and rc.st.last is not None:
+                age = (tau - rc.st.last) * 1000
+                if 0 <= age < max(1, ex.pulse_ms):
+                    rc.split_anim = (ex.intro_hud, age / max(1, ex.pulse_ms))
             draw_elements(p, rc, els, hits, selected)
         if pr.mode == MODE_SBS and len(tracks) == 2:
             rc = RC(sty, tracks[0], 0, tau, pr.sport, pr.stage_name, ex.pulse_ms, QRectF(0, 0, W, H), tracks)
+            rc.intro = (ex.intro_hud, intro_prog)
             draw_elements(p, rc, els, hits, selected, frame_level=True)
 
 

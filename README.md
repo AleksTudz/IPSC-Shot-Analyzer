@@ -22,6 +22,11 @@ optional online feature is fetching your results from Shoot'n Score It).
 * **Side-by-side** – two shooters on the same stage, either as two panels or as a **ghost overlay** where the
   second shooter is drawn at 70 % translucency over the first. The two bays are registered to each other so the
   range stays perfectly still and only the people move.
+  **Each shooter has their own video file**, which is the normal case since two people never shoot a stage at
+  the same time. The files can be different lengths, different frame rates and different cameras: each is
+  played from its own start beep, so the two beeps land on the same frame of the finished clip and the run-ups
+  stay in step. The lead-in is cut to whichever video has the shorter run-up before its beep, so neither side
+  ever runs out of picture.
 
 ### Finding the shots
 * **Start beep** found automatically (the loudest sustained tone, so a neighbouring bay's timer doesn't win).
@@ -197,6 +202,37 @@ to choose exactly what is kept, or type the times (seconds from the beep; negati
   the video.
 * **Back to automatic** returns to the lead-in and lead-out from Settings.
 
+### Intro
+How the overlay arrives at the start of the clip. It plays over the lead-in, so it is finished by the beep if
+there is room; the tab tells you how much lead-in this stage has.
+
+**Over the shooter** (top-down and side-by-side, drawn on whoever is being tracked):
+
+| Effect | What it looks like |
+|---|---|
+| Target lock | Corner brackets fly in from outside and snap tight, cross ticks spring out, the name flashes up |
+| Crosshair | A ring three times too big spins down onto the shooter and settles, then the name slides out beside it |
+| Scan line | A bright line sweeps down the picture and the box is revealed behind it as it passes |
+| Radar sweep | A ranged ring with a sweep arc going once round, a blip on the shooter, then the name |
+| Reticle boot | Six segments fly out from the middle, rotate into place and close into a hexagon, with data glyphs settling from nonsense into TRK / ID / OK |
+| Dossier | Two bars close in from the sides, a leader line draws out and the name unrolls along it |
+
+**Along the top** (name, club, division, run timer, shot timeline – whatever your overlay has in the top third
+of the picture). The elements arrive one after another, left to right:
+
+| Effect | What it looks like |
+|---|---|
+| Slide | Each panel slides in from the nearer edge |
+| Typewriter | Each is revealed left to right behind a bright cursor block |
+| Glitch | Red and cyan fringes scatter and converge |
+| Light wipe | A clean reveal across each panel |
+| Build | The frame stretches out from its middle, then the text fades up |
+| Drop in | Each falls from above and settles with a small overshoot |
+
+The bottom of the picture (the shots / shot time / last split bar) is deliberately left alone.
+
+**Each new split** can arrive with the same effect in miniature as its shot lands, or be left static.
+
 ### Result screen
 | Setting | What it does |
 |---|---|
@@ -205,6 +241,7 @@ to choose exactly what is kept, or type the times (seconds from the beep; negati
 | Stays visible | How long it sits there fully formed |
 | Leaves with | The same list of effects, played backwards |
 | …over | How long the exit takes |
+| Animate the result screen | Off: it simply appears, sits there and the clip ends – no effects, no holes. On: everything below applies |
 | Bullet holes | Each hit is punched through the matching zone of the target in turn, with the small ring of a fresh hole, and the A / C / D counts climb as they land |
 | …all landed after | How long all the hits take to land, measured from when the screen has arrived |
 

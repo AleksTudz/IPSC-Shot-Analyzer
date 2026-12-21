@@ -12,6 +12,8 @@ from PySide6.QtWidgets import (QCheckBox, QComboBox, QDialog, QDialogButtonBox, 
 
 from .. import outputs
 from ..media import grab_frame
+from ..intro import HUD_EFFECTS, MARKER_EFFECTS
+from ..models import MODE_HUD
 from ..overlay import EFFECTS, Composer
 from .trimbar import TrimBar
 
@@ -52,6 +54,7 @@ class ExportDialog(QDialog):
         lay.addWidget(self.tabs, 1)
         self.tabs.addTab(self._tab_output(), "Size && quality")
         self.tabs.addTab(self._tab_trim(), "Trim")
+        self.tabs.addTab(self._tab_intro(), "Intro")
         self.tabs.addTab(self._tab_end(), "Result screen")
 
         self.out_lbl = QLabel()
@@ -83,6 +86,11 @@ class ExportDialog(QDialog):
         for w in (self.in_ms, self.out_ms, self.hold, self.holes_ms):
             w.valueChanged.connect(self._end_changed)
         self.holes.toggled.connect(self._end_changed)
+        self.animate.toggled.connect(self._end_changed)
+        for w in (self.marker_eff, self.hud_eff):
+            w.currentIndexChanged.connect(self._end_changed)
+        self.intro_ms.valueChanged.connect(self._end_changed)
+        self.splits_anim.toggled.connect(self._end_changed)
         self.trim.trimChanged.connect(self._trim_dragged)
         for w in (self.t_start, self.t_end):
             w.valueChanged.connect(self._trim_typed)
@@ -162,9 +170,43 @@ class ExportDialog(QDialog):
         lay.addStretch(1)
         return w
 
+    def _tab_intro(self) -> QWidget:
+        w = QWidget()
+        lay = QVBoxLayout(w)
+        lay.addWidget(_note("How the overlay arrives at the start of the clip. It plays over the lead-in, "
+                            "before the beep, when there is room for it."))
+        f = QFormLayout()
+        self.marker_eff = QComboBox()
+        for k, lab in MARKER_EFFECTS:
+            self.marker_eff.addItem(lab, k)
+        self.marker_eff.setToolTip("Drawn over the tracked shooter in top-down and side-by-side clips")
+        f.addRow("Over the shooter", self.marker_eff)
+        self.hud_eff = QComboBox()
+        for k, lab in HUD_EFFECTS:
+            self.hud_eff.addItem(lab, k)
+        self.hud_eff.setToolTip("How the name, club, division and the rest of the top of the overlay arrive")
+        f.addRow("Overlay along the top", self.hud_eff)
+        self.intro_ms = QSpinBox()
+        self.intro_ms.setRange(0, 8000)
+        self.intro_ms.setSingleStep(100)
+        self.intro_ms.setSuffix(" ms")
+        f.addRow("…over", self.intro_ms)
+        self.splits_anim = QCheckBox("Animate each new split as it joins the list")
+        self.splits_anim.setToolTip("Uses the same effect as the overlay above, in miniature")
+        f.addRow(self.splits_anim)
+        lay.addLayout(f)
+        self.intro_note = _note("")
+        lay.addWidget(self.intro_note)
+        lay.addStretch(1)
+        return w
+
     def _tab_end(self) -> QWidget:
         w = QWidget()
         lay = QVBoxLayout(w)
+        self.animate = QCheckBox("Animate the result screen")
+        self.animate.setToolTip("Off: the result screen simply appears, sits there and the clip ends - "
+                                "no effects, no bullet holes")
+        lay.addWidget(self.animate)
         f = QFormLayout()
         self.in_eff = QComboBox()
         self.out_eff = QComboBox()
@@ -223,6 +265,11 @@ class ExportDialog(QDialog):
         self.hold.setValue(ex.end_hold)
         self.holes.setChecked(ex.holes)
         self.holes_ms.setValue(ex.holes_ms)
+        self.animate.setChecked(getattr(ex, "end_animate", True))
+        self.marker_eff.setCurrentIndex(max(0, self.marker_eff.findData(ex.intro_marker)))
+        self.hud_eff.setCurrentIndex(max(0, self.hud_eff.findData(ex.intro_hud)))
+        self.intro_ms.setValue(ex.intro_ms)
+        self.splits_anim.setChecked(ex.splits_anim)
         self._load_trim()
 
     def _load_trim(self):
@@ -312,6 +359,11 @@ class ExportDialog(QDialog):
         ex.end_hold = float(self.hold.value())
         ex.holes = self.holes.isChecked()
         ex.holes_ms = int(self.holes_ms.value())
+        ex.end_animate = self.animate.isChecked()
+        ex.intro_marker = self.marker_eff.currentData()
+        ex.intro_hud = self.hud_eff.currentData()
+        ex.intro_ms = int(self.intro_ms.value())
+        ex.splits_anim = self.splits_anim.isChecked()
         ex.end_screen = ex.end_total()
 
     # -------------------------------------------------------------- display
@@ -324,7 +376,21 @@ class ExportDialog(QDialog):
             self.q_label.setVisible(not size_mode)
         if self.t_label:
             self.t_label.setVisible(size_mode)
-        self.holes_ms.setEnabled(self.holes.isChecked())
+        on = self.animate.isChecked()
+        for wd in (self.in_eff, self.out_eff, self.in_ms, self.out_ms, self.holes, self.holes_ms):
+            wd.setEnabled(on)
+        self.holes_ms.setEnabled(on and self.holes.isChecked())
+        hud_mode = self.pr.mode == MODE_HUD
+        self.marker_eff.setEnabled(not hud_mode)
+        lead = max(0.0, -Composer(self.pr, self.infos).tau_range()[0])
+        want = self.ex.intro_ms / 1000.0
+        self.intro_note.setText(
+            ("The shooter intro is for top-down and side-by-side clips; this stage is a HUD clip, so only "
+             "the overlay along the top is animated.<br>" if hud_mode else "")
+            + (f"There is <b>{lead:.1f} s</b> of lead-in before the beep, so the intro finishes "
+               f"{'before' if want <= lead else 'about ' + f'{want - lead:.1f} s after'} the beep.")
+            + ("" if want <= lead else " Trim a longer lead-in, or shorten the intro, to have it done by "
+                                       "the start signal."))
         self.preset_note.setText(outputs.by_key(self.preset.currentData()).note)
         self.trim.set_end_screen(self.ex.end_total())
         try:

@@ -56,8 +56,13 @@ class AppSettings:
     end_hold: float = 4.5
     end_out: str = "none"
     end_out_ms: int = 600
+    end_animate: bool = True             # off: the result screen just appears
     holes: bool = True                   # punch the hits into the target one by one
     holes_ms: int = 1600
+    intro_marker: str = "lock"           # start-of-clip animation over the tracked shooter
+    intro_hud: str = "slide"             # …and for the overlay along the top
+    intro_ms: int = 1500
+    splits_anim: bool = True
 
     # ------------------------------------------------------------------------------------
     @classmethod
@@ -88,7 +93,8 @@ class AppSettings:
         """Fill a new project's export settings from these defaults."""
         for k in ("preroll", "postroll", "end_screen", "max_height", "crf", "ghost_opacity",
                   "size_mode", "target_mb", "max_fps", "end_in", "end_in_ms", "end_hold",
-                  "end_out", "end_out_ms", "holes", "holes_ms"):
+                  "end_out", "end_out_ms", "holes", "holes_ms", "end_animate",
+                  "intro_marker", "intro_hud", "intro_ms", "splits_anim"):
             if hasattr(export, k):
                 setattr(export, k, getattr(self, k))
         if hasattr(export, "preset"):
