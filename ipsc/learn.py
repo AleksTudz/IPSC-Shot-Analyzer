@@ -44,6 +44,11 @@ def family(mode: str) -> str:
     return "hud" if mode == "hud" else "other"
 
 
+def family_for_camera(camera: str) -> str:
+    """Which set of features applies to this kind of footage (see models.camera_of)."""
+    return "hud" if camera == "hud" else "other"
+
+
 def feature_names(fam: str) -> List[str]:
     return HUD_FEATURES if fam == "hud" else OTHER_FEATURES
 

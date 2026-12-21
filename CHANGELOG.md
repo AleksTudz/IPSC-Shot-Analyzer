@@ -13,6 +13,39 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ---
 
+## [1.5.0] – 2026-12-21
+
+### Added
+* **Each shooter says what their camera was** – a head-cam, or a drone / fixed camera. Side by side can mix
+  the two, which is what you want when one shooter was filmed from above and the other wore a head-cam. The
+  choice decides what the detector and the AI look for on that side (gun recoil and muzzle flash versus
+  movement across the bay), which AI model is taught and consulted, and whether that shooter gets a movement
+  trace and a shooter intro at all. Stages saved before this behave exactly as they did.
+* **The finished path can be kept after the last shot at a strength you choose**, 0–100 %, in the overlay
+  editor. 100 % leaves it as it was, 0 % removes it; the default is 35 %.
+
+### Changed
+* **Tracking stops at the last shot.** Nothing after the last shot is part of the run, so the path stops
+  growing there rather than running on through the lead-out.
+* **The tracker compares colours in Lab rather than hue and saturation.** On a range almost everything is a
+  muted grey, brown or olive, where hue carries almost no information and two quite different colours can
+  share one; Lab separates them, with lightness as a third axis. With the RO in a shirt eight units from the
+  shooter's in every channel, the tracker now holds the shooter for the whole stage.
+* Whatever else is moving in the bay is learned as a counter-example as the run goes on, so a second person
+  in similar clothing is actively ruled out rather than merely unmatched.
+* The weight map is damped away from where the shooter is expected, so a look-alike on the far side of the
+  bay cannot take the track while the shooter is briefly hidden.
+
+### Fixed
+* Three-dimensional back-projection returns nothing at all on this OpenCV build, which would have made the
+  colour model useless; the lookup is now done directly and is quicker as well.
+
+### Verified
+* Side-by-side from two separate video files, already covered by a test in 1.4.0, now also carries the
+  per-shooter camera type through analysis, learning and drawing.
+
+---
+
 ## [1.4.0] – 2026-12-21
 
 ### Added
@@ -337,6 +370,7 @@ First version kept under version control. Everything listed under 0.1 – 0.13 i
 * Top-down mode with a movement trace, and side-by-side mode with the second shooter at 70 % translucency.
 * MP4 export and PyInstaller packaging for Windows and macOS.
 
+[1.5.0]: https://github.com/Gahrlaag/IPSC-Shot-Analyzer/releases/tag/v1.5.0
 [1.4.0]: https://github.com/Gahrlaag/IPSC-Shot-Analyzer/releases/tag/v1.4.0
 [1.3.0]: https://github.com/Gahrlaag/IPSC-Shot-Analyzer/releases/tag/v1.3.0
 [1.2.0]: https://github.com/Gahrlaag/IPSC-Shot-Analyzer/releases/tag/v1.2.0

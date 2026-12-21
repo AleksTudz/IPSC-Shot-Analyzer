@@ -69,6 +69,18 @@ class ShooterForm(QGroupBox):
         row.addWidget(btn)
         lay.addRow("Video file", row)
 
+        self.camera = QComboBox()
+        from ..models import CAMERAS, camera_of
+        for k_, lab in CAMERAS:
+            self.camera.addItem(lab, k_)
+        self.camera.setToolTip("What this shooter's camera is looking at. It decides what the detector and "
+                               "the AI\nlook for: gun recoil and muzzle flash on a head-cam, movement across "
+                               "the bay from above.\nSide by side can mix the two.")
+        self.camera.setCurrentIndex(max(0, self.camera.findData(
+            track.camera or camera_of(dlg.project, track))))
+        lay.addRow("Camera", self.camera)
+        self.camera_label = lay.labelForField(self.camera)
+
         self.first = QLineEdit(sh.first_name)
         self.last = QLineEdit(sh.last_name)
         self.display = QLineEdit(sh.display_name or sh.auto_display_name())
@@ -407,8 +419,17 @@ class ShooterForm(QGroupBox):
         if f:
             self.video.setText(f)
 
+    def set_camera_choice(self, choosable: bool, fixed: str):
+        """Side by side lets each shooter have their own kind of camera; the other modes don't."""
+        self.camera.setVisible(choosable)
+        if self.camera_label is not None:
+            self.camera_label.setVisible(choosable)
+        if not choosable:
+            self.camera.setCurrentIndex(max(0, self.camera.findData(fixed)))
+
     def apply(self):
         t = self.track
+        t.camera = self.camera.currentData()
         new_path = self.video.text().strip()
         if new_path != t.video_path:
             t.video_path = new_path
@@ -529,9 +550,14 @@ class SetupDialog(QDialog):
         self.f2.set_sport(sport)
 
     def _mode_changed(self):
-        sbs = self.mode.currentData() == MODE_SBS
+        mode = self.mode.currentData()
+        sbs = mode == MODE_SBS
         self.f2.setVisible(sbs)
         self.layout_box.setEnabled(sbs)
+        # only side by side can mix the two kinds of footage; otherwise the stage type says it
+        from ..models import CAMERA_HUD, CAMERA_TOPDOWN, MODE_HUD
+        for form in (self.f1, self.f2):
+            form.set_camera_choice(sbs, CAMERA_HUD if mode == MODE_HUD else CAMERA_TOPDOWN)
 
     def _ok(self):
         pr = self.project

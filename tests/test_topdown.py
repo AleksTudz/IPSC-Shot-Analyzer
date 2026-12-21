@@ -79,6 +79,38 @@ print(f"trace {pts[0][0]:.1f}-{pts[-1][0]:.1f} s; distance to shooter: median {n
       f"{sum(e1 > e2 for e1, e2 in zip(err, err_ro))}/{len(pts)}")
 assert pts[0][0] <= 2.0 and pts[-1][0] >= DUR - 1.0, "whole stage, forwards and backwards"
 assert np.median(err) < 15 and max(err) < 40, "stays on the shooter"
+# ---- a second scene: the RO wearing almost exactly the same colour --------------------------
+def make_close(path, shooter_shirt, ro_shirt):
+    rng = np.random.default_rng(5)
+    g = rng.integers(70, 120, (H + 80, W + 80, 3), dtype=np.uint8)
+    g = cv2.GaussianBlur(g, (0, 0), 1.2)
+    cv2.rectangle(g, (500, 300), (560, 700), (60, 90, 140), -1)
+    proc = subprocess.Popen([ffmpeg_exe(), "-y", "-v", "error", "-f", "rawvideo", "-pix_fmt", "bgr24",
+                             "-s", f"{W}x{H}", "-r", str(FPS), "-i", "-", "-c:v", "libx264", "-crf", "30",
+                             "-pix_fmt", "yuv420p", str(path)], stdin=subprocess.PIPE)
+    for k in range(int(DUR * FPS)):
+        t = k / FPS
+        ox, oy = int(40 + 12 * np.sin(t / 3)), int(40 + 8 * np.cos(t / 4))
+        img = g[oy:oy + H, ox:ox + W].copy()
+        person(img, ro_pos(t), ro_shirt)
+        person(img, shooter_pos(t), shooter_shirt, float(np.clip((t - START) / 0.3, 0, 1)))
+        proc.stdin.write(img.tobytes())
+    proc.stdin.close()
+    proc.wait()
+
+
+v2 = out / "drone_close.mp4"
+make_close(v2, (96, 120, 104), (104, 126, 112))      # muted olive, eight units apart
+c2 = shooter_pos(t_box)
+seed2 = ((c2[0] - 22) / W, (c2[1] - 30) / H, 44 / W, 60 / H)
+pts2 = T.track_topdown(str(v2), 1.0, DUR - 0.2, seed2, seed_t=t_box, sizes=[])
+err2 = [np.hypot(x * W - shooter_pos(t)[0], y * H - shooter_pos(t)[1]) for t, x, y in pts2]
+ro2 = [np.hypot(x * W - ro_pos(t)[0], y * H - ro_pos(t)[1]) for t, x, y in pts2]
+swaps = sum(a > b for a, b in zip(err2, ro2))
+print(f"RO in nearly the same colour: median {np.median(err2):.0f}px, worst {max(err2):.0f}px, "
+      f"frames on the RO: {swaps}/{len(pts2)}")
+assert np.median(err2) < 25 and swaps == 0, "must not swap to someone dressed alike"
+
 m = T.movement_start(str(v), pts, sizes[0])
 print(f"first movement found at {m:.2f} s (draw at {START:.2f} s, running from {RUN:.2f} s)")
 assert m is not None and START - 0.05 <= m <= START + 0.3

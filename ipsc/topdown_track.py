@@ -17,6 +17,7 @@ from typing import Callable, List, Optional, Tuple
 
 import cv2
 import numpy as np
+from scipy import ndimage
 
 from .media import iter_frames, probe
 
@@ -72,9 +73,45 @@ def _foreground(lab: np.ndarray, bg: np.ndarray) -> np.ndarray:
     return fg
 
 
-def _hist(hsv: np.ndarray, mask: np.ndarray) -> np.ndarray:
-    h = cv2.calcHist([hsv], [0, 1], mask, [24, 16], [0, 180, 0, 256])
+# Colours are taken in Lab, not hue/saturation. On a range almost everything is a muted grey, brown
+# or olive, and hue is meaningless at low saturation - two different muted colours can share a hue
+# while sitting far apart in Lab. Lightness is kept as a third axis so a dark shirt separates from
+# pale gravel even when their colour is the same.
+LAB_BINS = [6, 12, 12]
+LAB_RANGE = [0, 256, 0, 256, 0, 256]
+
+
+def _bins(lab: np.ndarray) -> np.ndarray:
+    """Bin index per pixel, as one flat number – also the lookup for the back-projection below."""
+    q = (lab.astype(np.uint16) * np.array(LAB_BINS, np.uint16)) >> 8
+    return (q[..., 0] * LAB_BINS[1] + q[..., 1]) * LAB_BINS[2] + q[..., 2]
+
+
+def _hist(lab: np.ndarray, mask: np.ndarray) -> np.ndarray:
+    """Colour histogram of the masked pixels, in Lab.
+
+    Done with numpy rather than cv2.calcHist / cv2.calcBackProject: three-dimensional
+    back-projection returns nothing at all on some OpenCV builds, and a flat lookup table is both
+    dependable and quicker here.
+    """
+    idx = _bins(lab)[mask > 0]
+    h = np.bincount(idx.ravel(), minlength=int(np.prod(LAB_BINS))).astype(np.float32)
+    h = h.reshape(LAB_BINS)
+    # spread each bin into its neighbours in all three axes, so a shade the shooter wore for only a
+    # moment still counts when the light shifts (a 3-D histogram is sparse by nature)
+    h = ndimage.uniform_filter(h, size=3, mode="constant")   # odd window: symmetric, no half-bin shift
     return h / max(1.0, float(h.sum()))
+
+
+def _spatial_prior(W: int, H: int, px: float, py: float, bw: int, bh: int) -> np.ndarray:
+    """Falls away from where the shooter is expected to be, so someone dressed alike on the other
+    side of the bay cannot steal the track."""
+    sx, sy = max(12.0, bw * 1.9), max(12.0, bh * 1.9)
+    xs = np.arange(W, dtype=np.float32) - px
+    ys = np.arange(H, dtype=np.float32) - py
+    gx = np.exp(-0.5 * (xs / sx) ** 2)
+    gy = np.exp(-0.5 * (ys / sy) ** 2)
+    return np.clip(np.outer(gy, gx), 0.12, 1.0)
 
 
 def track_topdown(path: str, t_start: float, t_end: float, seed: Box, seed_t: Optional[float] = None,
@@ -110,8 +147,8 @@ def track_topdown(path: str, t_start: float, t_end: float, seed: Box, seed_t: Op
     bw, bh = max(6, int(sw * W)), max(6, int(sh * H))
     bx, by = int(sx * W - dx0), int(sy * H - dy0)            # into aligned coordinates
     f0 = _warp(frames[k0], dx0, dy0)
-    fg0 = _foreground(cv2.cvtColor(f0, cv2.COLOR_BGR2LAB), bg)
-    hsv0 = cv2.cvtColor(f0, cv2.COLOR_BGR2HSV)
+    lab0 = cv2.cvtColor(f0, cv2.COLOR_BGR2LAB)
+    fg0 = _foreground(lab0, bg)
     inside = np.zeros((H, W), np.uint8)
     inside[max(0, by):by + bh, max(0, bx):bx + bw] = 255
     core = np.zeros((H, W), np.uint8)                # colours from the middle of the box only, so
@@ -120,8 +157,8 @@ def track_topdown(path: str, t_start: float, t_end: float, seed: Box, seed_t: Op
     own_mask = cv2.bitwise_and(fg0, core)
     if cv2.countNonZero(own_mask) < 15:              # standing still: the box's middle as it is
         own_mask = core
-    own0 = _hist(hsv0, own_mask)
-    others = _hist(hsv0, cv2.bitwise_and(fg0, cv2.bitwise_not(inside))) + 1e-4
+    own0 = _hist(lab0, own_mask)
+    others0 = _hist(lab0, cv2.bitwise_and(fg0, cv2.bitwise_not(inside))) + 1e-4
     crit = (cv2.TERM_CRITERIA_EPS | cv2.TERM_CRITERIA_COUNT, 10, 0.5)
     total = len(frames)
     done = [0]
@@ -129,6 +166,7 @@ def track_topdown(path: str, t_start: float, t_end: float, seed: Box, seed_t: Op
     def run(order):
         """Follow the shooter through frames in `order` (forwards or backwards in time)."""
         own = own0.copy()
+        others = others0.copy()
         ratio = _ratio(own, others)
         cx, cy = bx + bw / 2, by + bh / 2
         vx = vy = 0.0
@@ -139,12 +177,14 @@ def track_topdown(path: str, t_start: float, t_end: float, seed: Box, seed_t: Op
             t = times[k]
             dx, dy = shifts[k]
             fa = _warp(frames[k], dx, dy)
-            fg = _foreground(cv2.cvtColor(fa, cv2.COLOR_BGR2LAB), bg)
-            hsv = cv2.cvtColor(fa, cv2.COLOR_BGR2HSV)
-            weight = cv2.bitwise_and(cv2.calcBackProject([hsv], [0, 1], ratio, [0, 180, 0, 256], 1), fg)
+            lab = cv2.cvtColor(fa, cv2.COLOR_BGR2LAB)
+            fg = _foreground(lab, bg)
+            raw = cv2.bitwise_and(_backproject(lab, ratio), fg)
             dt = abs(t - prev_t) if prev_t is not None else 0.0
             prev_t = t
             px, py = cx + vx * dt, cy + vy * dt
+            prior = _spatial_prior(W, H, px, py, bw, bh)
+            weight = (raw.astype(np.float32) * prior).astype(np.uint8)
             win = (int(np.clip(px - bw / 2, 0, W - bw)), int(np.clip(py - bh / 2, 0, H - bh)), bw, bh)
             _, (x0, y0, ww, hh) = cv2.meanShift(weight, win, crit)
             mass = float(weight[y0:y0 + hh, x0:x0 + ww].sum()) / 255.0
@@ -159,7 +199,12 @@ def track_topdown(path: str, t_start: float, t_end: float, seed: Box, seed_t: Op
                 m[y0:y0 + hh, x0:x0 + ww] = 255
                 m = cv2.bitwise_and(m, fg)
                 if cv2.countNonZero(m) > 20:            # adapt slowly to turning / light
-                    own = 0.9 * own + 0.1 * _hist(hsv, m)
+                    own = 0.9 * own + 0.1 * _hist(lab, m)
+                    # whatever else is moving in the bay becomes a counter-example, so a second
+                    # person in similar clothing is actively learned against rather than ignored
+                    rest = cv2.bitwise_and(fg, cv2.bitwise_not(cv2.dilate(m, np.ones((9, 9), np.uint8))))
+                    if cv2.countNonZero(rest) > 40:
+                        others = 0.9 * others + 0.1 * (_hist(lab, rest) + 1e-4)
                     ratio = _ratio(own, others)
             else:                                       # hidden: coast, slowing down
                 cx, cy = px, py
@@ -182,8 +227,14 @@ def track_topdown(path: str, t_start: float, t_end: float, seed: Box, seed_t: Op
 
 
 def _ratio(own, others):
+    """How much more this colour belongs to the shooter than to anything else moving, 0..255."""
     r = np.clip(own / (own + others), 0, 1)
-    return (r / max(1e-6, r.max()) * 255).astype(np.float32)
+    return (r / max(1e-6, float(r.max())) * 255).astype(np.float32).ravel()
+
+
+def _backproject(lab: np.ndarray, ratio: np.ndarray) -> np.ndarray:
+    """Paint each pixel with how much its colour looks like the shooter's."""
+    return ratio[_bins(lab)].astype(np.uint8)
 
 
 def _smooth(pts, k: int = 2):

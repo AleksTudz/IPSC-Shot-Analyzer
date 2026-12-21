@@ -19,7 +19,8 @@ from PySide6.QtGui import (QColor, QFont, QFontDatabase, QFontMetricsF, QImage, 
                            QPolygonF, QRadialGradient)
 
 from . import scoring
-from .models import LAYOUT_GHOST, MODE_HUD, MODE_SBS, MODE_TOPDOWN, Project, Track
+from .models import (CAMERA_TOPDOWN, LAYOUT_GHOST, MODE_HUD, MODE_SBS, MODE_TOPDOWN, Project, Track,
+                     camera_of)
 from . import intro as intro_fx
 from .targets import draw_target, target_ratio, zone_legend
 from .theme import Element, Theme
@@ -758,9 +759,19 @@ def trace_point_at(trace, t) -> Optional[Tuple[float, float]]:
 def draw_trace(p: QPainter, sty: Style, frame_rect: QRectF, track: Track, src_t: float, color: QColor,
                opacity: float = 1.0, offset_t: float = 0.0, label_on=True, label_below=False):
     opt = sty.t.trace
-    pts = [(t + offset_t, x, y) for t, x, y in track.trace if t + offset_t <= src_t]
+    # tracking stops at the last shot: the path stops growing there and what was drawn stays on
+    # screen, faded back so it doesn't fight the result screen for attention
+    shots = track.sorted_shots()
+    stop_at = (shots[-1] + offset_t) if shots else None
+    upto = src_t if stop_at is None else min(src_t, stop_at)
+    pts = [(t + offset_t, x, y) for t, x, y in track.trace if t + offset_t <= upto]
     if len(pts) < 2:
         return
+    if stop_at is not None and src_t > stop_at:
+        after = float(opt.get("after_last", 35)) / 100.0
+        if after <= 0.004:
+            return
+        opacity *= max(0.0, min(1.0, after))
     s = max(0.35, frame_rect.height() / 1080.0)
     lw = float(opt.get("width", 1.0))
 
@@ -802,7 +813,7 @@ def draw_trace(p: QPainter, sty: Style, frame_rect: QRectF, track: Track, src_t:
     # goes beyond the edge of that box.
     cur = mp(pts[-1][1], pts[-1][2])
     if label_on and opt.get("label", True):
-        p.setOpacity(max(opacity, 0.9))
+        p.setOpacity(min(1.0, max(opacity, 0.9) if opacity > 0.95 else opacity))
         body = (track.trace_size or 0.12) * frame_rect.height()
         gap = 0.5 * body + 10 * s
         th = 34 * s
@@ -1371,10 +1382,16 @@ class Composer:
         full = QRectF(0, 0, W, H)
         clip_start = self.tau_range()[0]
         intro_prog = min(1.0, max(0.0, (tau - clip_start) / max(0.01, ex.intro_ms / 1000.0)))
+        # a movement trace belongs to a camera looking at the bay, not to a head-cam; side by side
+        # can mix the two, so it is decided per shooter
+        topdown = [camera_of(pr, t) == CAMERA_TOPDOWN for t in tracks]
         if pr.mode == MODE_TOPDOWN:
-            draw_trace(p, sty, full, tracks[0], self.src_time(0, tau), sty.shooter(0))
+            if topdown[0]:
+                draw_trace(p, sty, full, tracks[0], self.src_time(0, tau), sty.shooter(0))
         elif pr.mode == MODE_SBS and pr.layout == LAYOUT_GHOST:
             for i in (1, 0):
+                if not topdown[i]:
+                    continue
                 t = tracks[i] if i == 0 else self._ghost_track(tracks[1])
                 draw_trace(p, sty, full, t, self.src_time(i, tau), sty.shooter(i),
                            1.0 if i == 0 else max(ex.ghost_opacity, 0.3), label_below=(i == 1))
@@ -1383,17 +1400,21 @@ class Composer:
                 r = self.panels[i]
                 r = QRectF(r.left() * scale, r.top() * scale, r.width() * scale, r.height() * scale)
                 other = 1 - i
-                if pr.cross_trace and tracks[other].trace and tracks[other].beep_time is not None:
+                if (pr.cross_trace and topdown[other] and tracks[other].trace
+                        and tracks[other].beep_time is not None):
                     off = (t.beep_time or 0) - (tracks[other].beep_time or 0)
                     draw_trace(p, sty, r, tracks[other], self.src_time(i, tau), sty.shooter(other),
                                ex.ghost_opacity, off, label_on=False)
-                draw_trace(p, sty, r, t, self.src_time(i, tau), sty.shooter(i))
+                if topdown[i]:
+                    draw_trace(p, sty, r, t, self.src_time(i, tau), sty.shooter(i))
         els = pr.theme.elements
         # the shooter intro, over whoever is being tracked
         if ex.intro_marker != "none" and intro_prog < 1.0 and pr.mode != MODE_HUD:
             rects = ([full, full] if pr.layout == LAYOUT_GHOST else self.regions(W, H, scale)) \
                 if pr.mode == MODE_SBS else [full]
             for i, t in enumerate(tracks):
+                if not topdown[i]:                  # nothing to put a reticle on in a head-cam clip
+                    continue
                 reg = rects[min(i, len(rects) - 1)]
                 pt = self._shooter_point(t, self.src_time(i, tau), reg)
                 if pt is None:

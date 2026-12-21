@@ -389,7 +389,9 @@ class SettingsDialog(QDialog):
             self.b_teach.setEnabled(False)
             return
         from .. import learn
-        fam = learn.family(m.project.mode) if m.project else "hud"
+        from ..models import camera_of
+        tr0 = m.active_track() if m.project else None
+        fam = learn.family_for_camera(camera_of(m.project, tr0)) if tr0 else "hud"
         tr = m.active_track() if m.project else None
         self.ai_status.setText(m.brain.status(fam, learn.shooter_key(tr.shooter) if tr else ""))
         self.b_teach.setEnabled(bool(m.project))

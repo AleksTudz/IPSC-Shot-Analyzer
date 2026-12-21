@@ -698,6 +698,14 @@ class OverlayEditor(QDialog):
         self.tr_side.currentIndexChanged.connect(
             lambda _: (self.theme.trace.__setitem__("label_side", self.tr_side.currentData()), self.changed()))
         f.addRow("Name position", self.tr_side)
+        self.tr_after = QSpinBox()
+        self.tr_after.setRange(0, 100)
+        self.tr_after.setSuffix(" %")
+        self.tr_after.setToolTip("Tracking stops at the last shot. The path drawn so far stays on screen at\n"
+                                 "this strength – 100 % leaves it as it was, 0 % removes it altogether.")
+        self.tr_after.valueChanged.connect(
+            lambda v: (self.theme.trace.__setitem__("after_last", v), self.changed()))
+        f.addRow("Kept after the last shot", self.tr_after)
         v.addWidget(g)
         v.addStretch(1)
         sc = QScrollArea()
@@ -737,6 +745,7 @@ class OverlayEditor(QDialog):
             b.set(t.color(k))
         self.tr_w.setValue(t.trace.get("width", 1.0))
         self.tr_side.setCurrentIndex(max(0, self.tr_side.findData(t.trace.get("label_side", "auto"))))
+        self.tr_after.setValue(int(t.trace.get("after_last", 35)))
         for k, c in self.tr_checks.items():
             c.setChecked(t.trace.get(k, True))
         self._building = False

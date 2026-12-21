@@ -27,6 +27,10 @@ optional online feature is fetching your results from Shoot'n Score It).
   played from its own start beep, so the two beeps land on the same frame of the finished clip and the run-ups
   stay in step. The lead-in is cut to whichever video has the shorter run-up before its beep, so neither side
   ever runs out of picture.
+  **Each shooter also says what their camera was**: a head-cam or a drone / fixed camera. Side by side can
+  mix the two, and the choice decides what the detector and the AI look for on that side - gun recoil and
+  muzzle flash on a head-cam, movement across the bay from above - and whether that shooter gets a movement
+  trace and a shooter intro at all. Stages saved before this behave exactly as they did.
 
 ### Finding the shots
 * **Start beep** found automatically (the loudest sustained tone, so a neighbouring bay's timer doesn't win).
@@ -186,6 +190,25 @@ line under *Find beep + shots* shows which options are on; click *Settings…* t
    in side-by-side both audio tracks are mixed and synced on the beep). The end screen is appended.
 
 Projects (all timings, corrections and traces) can be saved with Ctrl+S and reopened later.
+
+## Following the shooter
+
+For top-down and fixed-camera video the app follows the shooter and draws their path.
+
+* **Colours are compared in Lab, not hue.** On a range almost everything is a muted grey, brown or olive, and
+  hue is meaningless once the colour is that washed out - two quite different muted colours can share a hue.
+  Lab separates them, and lightness is kept as a third axis so a dark shirt stands apart from pale gravel.
+  With the RO wearing a shirt eight units away from the shooter's in every channel, the tracker stays on the
+  shooter for the whole stage.
+* **Everything else moving is learned against.** Whatever else is moving in the bay is folded into a
+  counter-example as the run goes on, so a second person in similar clothing is actively ruled out rather
+  than merely not matched.
+* **Position is taken into account**, so a look-alike on the far side of the bay cannot take the track when
+  the shooter is briefly hidden.
+* **Tracking stops at the last shot.** Nothing after the last shot is part of the run, so the path stops
+  growing there. What was drawn stays on screen at a strength you choose - *Kept after the last shot* in the
+  overlay editor, 0-100 %. At 100 % it stays as it was; at 0 % it disappears once the shooter stops shooting.
+  The default is 35 %, which keeps the path readable without fighting the result screen.
 
 ## Trimming and the result screen
 

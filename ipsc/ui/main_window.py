@@ -19,7 +19,7 @@ from .. import detect, learn, media, people, register, scoring, topdown_track
 from .. import settings as app_settings
 from ..export import export_video
 from ..media import FrameReader, FrameStream, envelope_ms, is_file, load_audio, load_playback_audio, probe
-from ..models import MODE_HUD, MODE_SBS, Project
+from ..models import CAMERA_HUD, MODE_HUD, MODE_SBS, Project, camera_of
 from ..overlay import Composer, compose_edit_view
 from .audio import AudioPlayback
 from .grabber import FrameGrabber
@@ -390,8 +390,9 @@ class MainWindow(QMainWindow):
         has = self.project is not None
         for w in (self.btn_analyze, self.btn_redetect, self.btn_export, self.btn_overlay, self.btn_play, self.table):
             w.setEnabled(has)
-        self.move_group.setVisible(has and self.project.mode != MODE_HUD)
-        hud = has and self.project.mode == MODE_HUD
+        cam = camera_of(self.project, self.active_track()) if (has and self.active_track()) else None
+        self.move_group.setVisible(cam == "topdown")
+        hud = cam == CAMERA_HUD
         # the gun area only feeds the recoil check, which is off unless it's turned on in Settings
         self.gun_group.setVisible(hud and app_settings.get().recoil_check)
         self._update_ai_status()
@@ -698,13 +699,17 @@ class MainWindow(QMainWindow):
             if not t.learn_id:
                 import uuid
                 t.learn_id = uuid.uuid4().hex[:16]
-            jobs.append((copy.deepcopy(t), a))
+            jobs.append((copy.deepcopy(t), a, learn.family_for_camera(camera_of(self.project, t))))
         return jobs
 
-    def _learn_compute(self, fam, jobs, min_split, progress=lambda v, m="": None):
-        """Features of every bang (sound + gun movement in the video) labelled by your final shots."""
+    def _learn_compute(self, jobs, min_split, progress=lambda v, m="": None):
+        """Features of every bang (sound + gun movement in the video) labelled by your final shots.
+
+        Each shooter's video is learned under its own kind of footage, so a side-by-side stage that
+        mixes a head-cam with a drone clip teaches the right model on each side.
+        """
         out = []
-        for k, (t, a) in enumerate(jobs):
+        for k, (t, a, fam) in enumerate(jobs):
             end = t.stop_time
             if end is None and t.sorted_shots():
                 end = t.sorted_shots()[-1] + 0.6       # bangs well after your last shot aren't the stage
@@ -712,11 +717,11 @@ class MainWindow(QMainWindow):
             times, y = learn.label_stage(cand, t.sorted_shots())
             X = learn.stage_features(fam, a, t.video_path, times, t.beep_time, t.gun_roi,
                                      progress=lambda v, m="": progress((k + v) / len(jobs), "Learning: " + m))
-            out.append((t.learn_id, X, y, learn.shooter_key(t.shooter), t.hand_edited, t.shooter.name()))
+            out.append((t.learn_id, X, y, learn.shooter_key(t.shooter), t.hand_edited, t.shooter.name(), fam))
         return out
 
-    def _learn_store(self, fam, res):
-        for key, X, y, who, manual, _ in res:
+    def _learn_store(self, res):
+        for key, X, y, who, manual, _, fam in res:
             self.brain.add_stage(fam, key, X, y, shooter=who, manual=manual)
         self._update_ai_status()
 
@@ -731,15 +736,14 @@ class MainWindow(QMainWindow):
         jobs = self._learn_jobs(idxs)
         if not jobs:
             return
-        fam = learn.family(self.project.mode)
         min_split = self.min_split.value() / 1000
-        w = Worker(lambda progress, cancel: self._learn_compute(fam, jobs, min_split), self)
+        w = Worker(lambda progress, cancel: self._learn_compute(jobs, min_split), self)
         self._learn_worker = w
         self.workers.append(w)
         self.ai_status.setText("Learning from your corrections…")
 
         def done(res):
-            self._learn_store(fam, res)
+            self._learn_store(res)
             names = ", ".join(r[5] for r in res)
             self.statusBar().showMessage(f"AI learned from your corrections ({names}).", 5000)
 
@@ -762,11 +766,10 @@ class MainWindow(QMainWindow):
         idxs, self._learn_pending = sorted(self._learn_pending), set()
         jobs = self._learn_jobs(idxs)
         if jobs:
-            fam = learn.family(self.project.mode)
             try:
                 self.statusBar().showMessage("Learning from your corrections…")
                 QApplication.processEvents()
-                self._learn_store(fam, self._learn_compute(fam, jobs, self.min_split.value() / 1000))
+                self._learn_store(self._learn_compute(jobs, self.min_split.value() / 1000))
             except Exception:  # noqa: BLE001 – learning must never block closing
                 traceback.print_exc()
 
@@ -785,16 +788,18 @@ class MainWindow(QMainWindow):
             idxs = [self.view[1]]
         params = detect.ShotParams(sensitivity=self.sens.value() / 100, min_split=self.min_split.value() / 1000)
         st = app_settings.get()
-        req_visual = self.project.mode != MODE_HUD and st.require_visual
-        use_recoil = self.project.mode == MODE_HUD and st.recoil_check
         strictness = st.recoil_strictness / 100
-        fam = learn.family(self.project.mode)
         min_split = self.min_split.value() / 1000
-        margin = detect.gate_margin(fam, self.sens.value() / 100)
         tracks = [copy.deepcopy(self.project.tracks[i]) for i in idxs]
+        # each shooter's video can be a different kind, so the logic is chosen per shooter
+        cams = [camera_of(self.project, t) for t in tracks]
+        fams = [learn.family_for_camera(c) for c in cams]
+        fam = fams[0]
+        margins = [detect.gate_margin(f, self.sens.value() / 100) for f in fams]
+        margin = margins[0]
         # each shooter's personal model (their own corrected stages weigh more), else the general one
-        models = [self.brain.model(fam, learn.shooter_key(t.shooter)) if (self.brain and st.use_ai) else None
-                  for t in tracks]
+        models = [self.brain.model(f, learn.shooter_key(t.shooter)) if (self.brain and st.use_ai) else None
+                  for f, t in zip(fams, tracks)]
         audio = {t.video_path: self.audio.get(t.video_path) for t in tracks}
 
         a_of = audio
@@ -814,6 +819,11 @@ class MainWindow(QMainWindow):
             def analyse_one(k, t):
                 a = audio[t.video_path]
                 model = models[k]
+                cam = cams[k]
+                fam = fams[k]
+                margin = margins[k]
+                req_visual = cam != CAMERA_HUD and st.require_visual
+                use_recoil = cam == CAMERA_HUD and st.recoil_check
 
                 def prog(v, m=""):
                     share[k] = v
@@ -937,7 +947,8 @@ class MainWindow(QMainWindow):
             bits.append("AI learning unavailable")
         else:
             tr = self.active_track()
-            full = self.brain.status(learn.family(self.project.mode), learn.shooter_key(tr.shooter) if tr else "")
+            fam = learn.family_for_camera(camera_of(self.project, tr)) if tr else "hud"
+            full = self.brain.status(fam, learn.shooter_key(tr.shooter) if tr else "")
             bits.append("AI shot model active" if "active" in full.lower() else "AI shot model still learning")
             self.ai_status.setToolTip(full)
         if self.project.mode == MODE_HUD and st.recoil_check:
@@ -992,15 +1003,15 @@ class MainWindow(QMainWindow):
             if not silent:
                 QMessageBox.information(self, "Teach AI", "Set the beep and correct the shots first (at least 3 shots).")
             return
-        fam = learn.family(self.project.mode)
         min_split = self.min_split.value() / 1000
 
         def job(progress, cancel):
-            return self._learn_compute(fam, jobs, min_split, progress)
+            return self._learn_compute(jobs, min_split, progress)
 
         def done(res):
-            self._learn_store(fam, res)
+            self._learn_store(res)
             tr = self.active_track()
+            fam = jobs[0][2]
             msg = "Learned from this stage. " + self.brain.status(fam, learn.shooter_key(tr.shooter) if tr else "")
             if silent:
                 self.statusBar().showMessage(msg, 10000)
@@ -1025,8 +1036,9 @@ class MainWindow(QMainWindow):
 
     # =========================================================== AI tracking
     def _track_end(self, t, i, t0):
+        # stop at the last shot: nothing after it is part of the run
         end = (t.stop_time or (t.sorted_shots()[-1] if t.sorted_shots() else (t.beep_time or t0) + 30)) \
-            + self.project.export.postroll
+            + min(0.4, self.project.export.postroll)
         return min(end, self.infos[i].duration)
 
     def _ensure_alignment(self):

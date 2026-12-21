@@ -95,6 +95,7 @@ class Track:
     trace_size: float = 0.0               # shooter's typical size in the video, in frame heights
     rejected: List[float] = field(default_factory=list)   # loud bangs ignored: no gun recoil (HUD)
     gun_roi: Optional[Tuple[float, float, float, float]] = None   # where the gun is in a HUD frame
+    camera: str = ""                      # "hud" or "topdown"; "" = follow the stage's own type
     rejected_by: str = ""                 # "recoil" or "ai"
     rejected_why: List[str] = field(default_factory=list)   # per rejected bang: "quiet" / "recoil" / "ai"
     hand_edited: bool = False             # shots / beep corrected by hand -> the AI learns from this stage
@@ -183,6 +184,21 @@ class ExportSettings:
     def end_total(self) -> float:
         """Whole result screen: arriving + visible + leaving."""
         return self.end_in_ms / 1000.0 + max(0.0, self.end_hold) + self.end_out_ms / 1000.0
+
+
+CAMERA_HUD, CAMERA_TOPDOWN = "hud", "topdown"
+CAMERAS = [(CAMERA_HUD, "Head-cam / chest-cam (HUD)"), (CAMERA_TOPDOWN, "Drone / fixed camera (top-down)")]
+
+
+def camera_of(project, track) -> str:
+    """What kind of footage this shooter's video is.
+
+    Side-by-side can mix the two - a head-cam against a drone clip - so each shooter carries their
+    own answer. Left unset it follows the stage type, which is what older projects do.
+    """
+    if getattr(track, "camera", "") in (CAMERA_HUD, CAMERA_TOPDOWN):
+        return track.camera
+    return CAMERA_HUD if project.mode == MODE_HUD else CAMERA_TOPDOWN
 
 
 @dataclass
