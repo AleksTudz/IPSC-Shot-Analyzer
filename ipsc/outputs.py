@@ -30,6 +30,7 @@ class Preset:
     crf: int = 18
     target_mb: float = 24.0
     max_fps: int = 0      # 0 = keep the source frame rate
+    aspect: str = ""      # "" = as composed; "9:16" = vertical, for Reels and Stories
 
 
 PRESETS: List[Preset] = [
@@ -45,6 +46,12 @@ PRESETS: List[Preset] = [
            height=720, mode=MODE_SIZE, target_mb=24.0),
     Preset("small", "Small file – email, slow upload", "720p at 30 fps, aims at about 9 MB.",
            height=720, mode=MODE_SIZE, target_mb=9.0, max_fps=30),
+    # Instagram publishes: aspect 1.91:1 to 9:16, minimum 720 px, at least 30 fps. 1080x1920 is the
+    # recommended size for Reels and Stories; H.264 in MP4 with AAC. Reels run to 20 minutes but are
+    # not pushed to new viewers past 3, so the dialog warns beyond that rather than refusing.
+    Preset("instagram", "Instagram – Reels / Stories", "1080x1920 vertical (9:16) at 30 fps. The clip is "
+           "fitted across the full width over a blurred backdrop, so nothing is cropped away.",
+           height=1920, mode=MODE_QUALITY, crf=20, max_fps=30, aspect="9:16"),
     Preset("custom", "Custom", "Your own settings below.", height=1080, mode=MODE_QUALITY, crf=18),
 ]
 

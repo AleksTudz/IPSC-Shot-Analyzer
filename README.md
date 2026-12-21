@@ -244,6 +244,20 @@ For top-down and fixed-camera video the app follows the shooter and draws their 
   overlay editor, 0-100 %. At 100 % it stays as it was; at 0 % it disappears once the shooter stops shooting.
   The default is 35 %, which keeps the path readable without fighting the result screen.
 
+## Instagram export
+
+Pick **Instagram – Reels / Stories** in the export dialog and the output is **1080x1920, 9:16, at 30 fps**,
+which is what Instagram recommends and comfortably inside what it accepts (1.91:1 to 9:16, at least 720 px,
+at least 30 fps).
+
+The clip is **not cropped**. A stage is shot wide and the sides of the bay are where half the run happens, so
+the composed picture is fitted across the full width of the vertical frame and the space above and below is
+filled with a blurred, darkened blow-up of the same frame. Every pixel of the action survives, and the
+overlay keeps the layout it was designed with.
+
+Reels run to 20 minutes, but Instagram does not push one over 3 minutes to people who do not already follow
+you - worth keeping in mind when choosing the trim.
+
 ## DMR (SDSSF)
 
 Pick **DMR** as the sport and the app scores the Swedish Designated Marksman Rifle rules

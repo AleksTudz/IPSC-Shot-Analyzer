@@ -352,6 +352,9 @@ class ExportDialog(QDialog):
         ex.crf = self.quality.currentData()
         ex.target_mb = float(self.target.value())
         ex.preset = self.preset.currentData()
+        # aspect rides with the preset: it changes the shape of the output, not a quality knob, so
+        # there is no separate control for it
+        ex.aspect = next((p.aspect for p in outputs.PRESETS if p.key == ex.preset), "")
         ex.end_in = self.in_eff.currentData()
         ex.end_out = self.out_eff.currentData()
         ex.end_in_ms = int(self.in_ms.value())

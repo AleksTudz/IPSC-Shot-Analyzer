@@ -13,6 +13,15 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ---
 
+## [1.13.0] - 2026-12-22
+
+### Added
+- **Instagram export preset** - 1080x1920 (9:16) at 30 fps, H.264 in MP4, matching Instagram's published
+  requirements (1.91:1 to 9:16, minimum 720 px, minimum 30 fps).
+- **Vertical reframing that crops nothing.** Rather than cutting the sides off a wide stage video, the
+  composed picture is fitted across the full width of the vertical frame over a blurred, darkened blow-up of
+  itself. Verified end to end: a real export comes out 1080x1920 at 30 fps with the overlay intact.
+
 ## [1.12.0] - 2026-12-21
 
 ### Added

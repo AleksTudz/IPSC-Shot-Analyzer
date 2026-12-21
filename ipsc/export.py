@@ -5,7 +5,7 @@ import re
 import subprocess
 from typing import Callable, Optional
 
-from . import outputs
+from . import outputs, vertical
 from .media import FrameReader, _popen_kwargs, ffmpeg_exe, probe
 from .models import Project
 from .overlay import Composer, qimage_to_rgb
@@ -57,6 +57,11 @@ def export_video(project: Project, out_path: str, progress: Optional[Callable[[f
     out_fps = float(cap_fps) if cap_fps and cap_fps < fps else fps
     total = int((end_all - start) * fps)
     W, H = comp.W, comp.H
+    # a vertical output is a reframe of the composed picture, not a different composition: the
+    # overlay keeps its layout and the whole width survives, fitted over a blurred backdrop
+    vert = getattr(project.export, "aspect", "") == "9:16"
+    if vert:
+        W, H = vertical.REEL_W, vertical.REEL_H
 
     cmd = [ffmpeg_exe(), "-y", "-v", "error", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{W}x{H}",
            "-r", f"{fps:.6f}", "-i", "-"]
@@ -92,7 +97,10 @@ def export_video(project: Project, out_path: str, progress: Optional[Callable[[f
             ta = min(tau, end_action)
             frames = [rd.frame_at(comp.src_time(i, ta)) for i, rd in enumerate(readers)]
             img = comp.compose(tau, frames)
-            proc.stdin.write(qimage_to_rgb(img).tobytes())
+            rgb = qimage_to_rgb(img)
+            if vert:
+                rgb = vertical.to_vertical(rgb[:, :, ::-1])[:, :, ::-1]
+            proc.stdin.write(rgb.tobytes())
             if progress and k % 10 == 0:
                 progress(k / max(1, total), f"Rendering frame {k}/{total}")
         proc.stdin.close()
