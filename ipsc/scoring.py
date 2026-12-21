@@ -78,12 +78,13 @@ class Ctx:
 
 
 def fired_count(ctx) -> int:
-    """Rounds the shooter actually put downrange.
+    """The shots on the timeline - exactly what the shot counter already shows.
 
-    The hand-entered figure wins when there is one: detection still misses shots, and on this
-    number rests whether the run looks like it needed make-ups.
+    The stage minimum is a caption and nothing else: it must not change which count is displayed,
+    and it feeds no part of detection, scoring or timing. So this reads the same source the counter
+    reads, and the shots on the timeline are the ones the user has reviewed and corrected.
     """
-    return int(getattr(ctx.sh, "rounds_fired", 0) or 0) or len(ctx.st.rel)
+    return len(ctx.st.rel)
 
 
 def makeups(ctx):
@@ -145,7 +146,7 @@ METRICS: Dict[str, Metric] = {m.key: m for m in [
        lambda c: f"{len(c.st.fired) / c.st.clock:.2f}" if c.st.clock > 0.2 and c.st.fired else "-", True),
     # stage result – any sport
     _m("official_time", "OFFICIAL TIME", "Result", lambda c: f"{c.track.result_time():.2f}", unit="s"),
-    _m("shots_fired", "SHOTS FIRED", "Result", lambda c: str(fired_count(c))),
+    _m("shots_fired", "SHOTS FIRED", "Result", lambda c: str(len(c.st.rel))),
     _m("min_shots", "MINIMUM SHOTS", "Result",
        lambda c: str(c.min_shots) if getattr(c, "min_shots", 0) else "-"),
     _m("shots_of_min", "SHOTS / MINIMUM", "Result",

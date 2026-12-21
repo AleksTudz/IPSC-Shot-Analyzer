@@ -25,9 +25,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **Three new metrics** - `min_shots`, `shots_of_min` and `makeups` - usable anywhere metrics are, including
   HUD elements and the result-screen stat boxes.
 
-### Changed
-- **`shots_fired` prefers the hand-entered round count** over the detected one when a figure has been entered.
-  Detection still misses shots, and whether a run looks like it needed make-ups should not hang on that.
+### Notes
+- The minimum is **display only**. It feeds no part of detection, scoring or timing, and it does not change
+  which number the shot counter shows - that remains the count of shots on the timeline. A test asserts that
+  every other metric is identical with the minimum set and unset.
 
 ## [1.8.0] - 2026-12-21
 

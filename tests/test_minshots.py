@@ -37,12 +37,26 @@ assert scoring.value("makeups", ctx(15, 12)) == "+3"
 assert scoring.value("makeups", ctx(12, 12)) == "NONE"
 assert scoring.value("makeups", ctx(15, 0)) == "-"
 
-# the hand-entered round count wins over detection, which still misses shots
+# the counter counts the timeline, whatever is typed in the Rounds box: the minimum is a caption
+# and must not change which number is shown
 t = track(15)
-t.set_shots([0.8 + 0.25 * k for k in range(13)])      # detector only found 13
-assert scoring.fired_count(scoring.Ctx(t, HudState(t, 1e9), "IPSC", "", 12)) == 15
-t.shooter.rounds_fired = 0                             # nothing entered: fall back to detection
-assert scoring.fired_count(scoring.Ctx(t, HudState(t, 1e9), "IPSC", "", 12)) == 13
+t.set_shots([0.8 + 0.25 * k for k in range(13)])      # 13 shots on the timeline
+for entered in (0, 15, 99):
+    t.shooter.rounds_fired = entered
+    c = scoring.Ctx(t, HudState(t, 1e9), "IPSC", "", 12)
+    assert scoring.fired_count(c) == 13, "the timeline is the only source of the count"
+    assert scoring.value("shots_fired", c) == "13"
+
+# --- the minimum changes nothing but the caption -------------------------
+t = track(15)
+plain = scoring.Ctx(t, HudState(t, 1e9), "IPSC", "S4", 0)
+withmin = scoring.Ctx(t, HudState(t, 1e9), "IPSC", "S4", 12)
+for key in ("shots_fired", "official_time", "hit_factor", "points", "first_shot", "fastest_split",
+            "average_split", "longest_split", "hits"):
+    assert scoring.value(key, plain) == scoring.value(key, withmin), f"{key} must not move with a minimum set"
+assert scoring.final_score(t, "IPSC") == scoring.final_score(track(15), "IPSC")
+assert t.hit_factor() == track(15).hit_factor(), "the minimum is not part of scoring"
+assert t.result_time() == track(15).result_time(), "the minimum is not part of timing"
 
 # --- it reaches the result screen ----------------------------------------
 sty = Style(default_theme(), {})

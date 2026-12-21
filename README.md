@@ -260,9 +260,10 @@ needed make-up shots. Enter the stage minimum and the result screen says so.
 | 12 | `ON COUNT` | green |
 | 10 | `2 SHORT` | red |
 
-* **Which count is used** - the hand-entered *Rounds* figure when there is one, and the detected shot count
-  otherwise. Detection still misses shots, and whether a run looks like it needed make-ups should not depend
-  on that.
+* **It is a caption and nothing more.** The minimum feeds no part of detection, scoring or timing, and it does
+  not change which number the counter shows - that stays the count of shots on the timeline, the ones you have
+  reviewed and corrected. Set it, clear it or change it at any time and every other figure on the screen is
+  byte for byte what it was.
 * **As metrics** - `min_shots`, `shots_of_min` and `makeups` are available anywhere metrics are, so they can
   be put in a stat box or on the HUD through the overlay editor.
 
