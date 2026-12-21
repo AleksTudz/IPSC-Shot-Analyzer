@@ -13,6 +13,35 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ---
 
+## [1.1.0] – 2026-12-21
+
+### Added
+* **Configurable output size and resolution.** *Export video…* now asks where the video is going before
+  asking for a filename, with presets for the usual destinations: original size, YouTube/Vimeo 4K and 1080p,
+  a web page, chat apps (about 24 MB) and a small file for email (about 9 MB).
+* **Resolution** can be set to the source size, 2160p, 1440p, 1080p, 720p or 480p; videos are never enlarged.
+* **Frame rate** can be kept as the source or capped at 60 or 30 fps.
+* **Two ways to decide the file size**: a quality setting, where the file is as big as that quality needs, or
+  a target in megabytes, where the encoder works backwards to a bitrate that fits (and uses a slower, more
+  efficient encoder setting, since every bit counts at a fixed bitrate).
+* The dialog shows the output dimensions, the length and the expected file size, updating as settings change.
+  The quality estimate is shown as a range and is anchored to how much detail the source really holds, so a
+  soft clip isn't predicted to need a huge file; every measured encode of real head-cam footage landed inside
+  the range shown.
+* The exported filename gets the height appended, so exporting one stage for several destinations doesn't
+  overwrite the earlier file.
+* Defaults for all of this in **Settings ▸ Export**.
+
+### Changed
+* The bitrate ceiling for constant-quality encoding is now several times the usual upload recommendation and
+  scales with the frame rate. Previously it was tight enough to bind at ordinary quality settings, which made
+  the quality setting have almost no effect on demanding footage.
+* Target-size encoding uses a buffer the length of the clip, so the still result screen can't starve the rest
+  of the video of bitrate.
+* Audio is encoded at 128 kbit/s when aiming at a file size, 192 kbit/s otherwise.
+
+---
+
 ## [1.0.0] – 2026-12-21
 
 First version kept under version control. Everything listed under 0.1 – 0.13 is included.
@@ -228,4 +257,5 @@ First version kept under version control. Everything listed under 0.1 – 0.13 i
 * Top-down mode with a movement trace, and side-by-side mode with the second shooter at 70 % translucency.
 * MP4 export and PyInstaller packaging for Windows and macOS.
 
+[1.1.0]: https://github.com/Gahrlaag/IPSC-Shot-Analyzer/releases/tag/v1.1.0
 [1.0.0]: https://github.com/Gahrlaag/IPSC-Shot-Analyzer/releases/tag/v1.0.0

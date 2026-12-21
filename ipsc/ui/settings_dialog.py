@@ -216,21 +216,55 @@ class SettingsDialog(QDialog):
         f.addRow("Before the beep", self.pre)
         f.addRow("After the last shot", self.post)
         f.addRow("Result screen", self.end)
+        from .. import outputs
+        self.preset = QComboBox()
+        for p_ in outputs.PRESETS:
+            self.preset.addItem(p_.name, p_.key)
+        self.preset.setCurrentIndex(max(0, self.preset.findData(self.s.export_preset)))
+        self.preset.currentIndexChanged.connect(self._preset_default)
+        f.addRow("Default output", self.preset)
         self.height = QComboBox()
-        for h, lab in ((720, "720p"), (1080, "1080p (Full HD)"), (1440, "1440p"), (2160, "2160p (4K)")):
+        for h, lab in outputs.HEIGHTS:
             self.height.addItem(lab, h)
         self.height.setCurrentIndex(max(0, self.height.findData(self.s.max_height)))
-        f.addRow("Largest size", self.height)
+        f.addRow("Resolution", self.height)
+        self.fps_out = QComboBox()
+        for v, lab in outputs.FPS_CHOICES:
+            self.fps_out.addItem(lab, v)
+        self.fps_out.setCurrentIndex(max(0, self.fps_out.findData(self.s.max_fps)))
+        f.addRow("Frame rate", self.fps_out)
+        self.size_mode = QComboBox()
+        self.size_mode.addItem("Quality", outputs.MODE_QUALITY)
+        self.size_mode.addItem("File size", outputs.MODE_SIZE)
+        self.size_mode.setCurrentIndex(max(0, self.size_mode.findData(self.s.size_mode)))
+        f.addRow("Decide size by", self.size_mode)
         self.quality = QComboBox()
-        for crf, lab in ((14, "Best (big files)"), (18, "High"), (22, "Good"), (26, "Small files")):
+        for crf, lab in outputs.QUALITIES:
             self.quality.addItem(lab, crf)
         self.quality.setCurrentIndex(max(0, self.quality.findData(self.s.crf)))
         f.addRow("Quality", self.quality)
+        self.target_mb = QDoubleSpinBox()
+        self.target_mb.setRange(1.0, 4000.0)
+        self.target_mb.setDecimals(1)
+        self.target_mb.setSuffix(" MB")
+        self.target_mb.setValue(self.s.target_mb)
+        f.addRow("Target size", self.target_mb)
         self.ghost = _slider(10, 90, int(round(self.s.ghost_opacity * 100)), "Side-by-side ghost: shooter 2's visibility")
         f.addRow("Ghost visibility", self.ghost)
         lay.addLayout(f)
-        lay.addWidget(_note("Applies to the open stage and to new stages. Bigger sources (e.g. 4K) are scaled down "
-                            "to the largest size."))
+        lay.addWidget(_note("These are the defaults; you can change them for each export in the Export dialog. "
+                            "Videos are never enlarged, so a 1080p source stays 1080p whatever you pick here."))
+
+    def _preset_default(self, _):
+        from .. import outputs
+        p_ = outputs.by_key(self.preset.currentData())
+        if p_.key == outputs.CUSTOM:
+            return
+        self.height.setCurrentIndex(max(0, self.height.findData(p_.height)))
+        self.fps_out.setCurrentIndex(max(0, self.fps_out.findData(p_.max_fps)))
+        self.size_mode.setCurrentIndex(max(0, self.size_mode.findData(p_.mode)))
+        self.quality.setCurrentIndex(max(0, self.quality.findData(p_.crf)))
+        self.target_mb.setValue(p_.target_mb)
 
     def _overlay(self, lay):
         f = QFormLayout()
@@ -435,6 +469,10 @@ class SettingsDialog(QDialog):
         s.hq_playback = bool(self.quality_snd.currentData())
         s.preroll, s.postroll, s.end_screen = self.pre.value(), self.post.value(), self.end.value()
         s.max_height, s.crf = self.height.currentData(), self.quality.currentData()
+        s.max_fps = self.fps_out.currentData()
+        s.size_mode = self.size_mode.currentData()
+        s.target_mb = float(self.target_mb.value())
+        s.export_preset = self.preset.currentData()
         s.ghost_opacity = self.ghost.value() / 100
         s.default_theme = self.def_theme.currentData() or ""
         # SSI account

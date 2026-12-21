@@ -1934,13 +1934,22 @@ class MainWindow(QMainWindow):
         missing = [t.shooter.name() for t in self.project.tracks[:n] if t.beep_time is None]
         if missing:
             return QMessageBox.warning(self, "Beep missing", "Set the start beep for: " + ", ".join(missing))
+        self.stop_play()
+        from .export_dialog import ExportDialog
+        dlg = ExportDialog(self.project, self.infos[:n], self)
+        if not dlg.exec():
+            return
+        self._edit(lambda t: None, refresh=False, manual=False)      # undo point
+        self.project.export = dlg.ex                                 # remember the choice
         name = "_vs_".join(t.shooter.name().replace(".", "").replace(" ", "_") for t in self.project.tracks[:n])
         base = os.path.dirname(self.project.tracks[0].video_path)
-        f, _ = QFileDialog.getSaveFileName(self, "Export video", os.path.join(base, f"{name}_analysis.mp4"),
+        comp = Composer(self.project, self.infos[:n])
+        suffix = f"_{comp.H}p" if comp.H else ""
+        f, _ = QFileDialog.getSaveFileName(self, "Export video",
+                                           os.path.join(base, f"{name}_analysis{suffix}.mp4"),
                                            "MP4 video (*.mp4)")
         if not f:
             return
-        self.stop_play()
         pr = copy.deepcopy(self.project)
 
         def job(progress, cancel):
@@ -2000,5 +2009,7 @@ bang in the sound; P replays 0.5 s around the selected shot; − and + (or [ and
 8. Correct time… (T): enter the time you know is right; mark your last shot on the timeline if asked, and the
 app checks beep → last shot against it. The AI learns in the background from every stage you correct by hand,
 per shooter, from both the sound and the gun's movement.
-9. File ▸ Settings (Ctrl+,) holds everything else: detection defaults, the AI shot model, sound output,
+9. Export video (Ctrl+E) first asks where the video is going: a preset for YouTube, a web page, a chat app
+or email, or your own resolution, frame rate and either a quality setting or a target size in megabytes.
+10. File ▸ Settings (Ctrl+,) holds everything else: detection defaults, the AI shot model, sound output,
 export length and quality, the default overlay, saved shooters and your Shoot'n Score It account."""

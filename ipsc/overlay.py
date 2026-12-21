@@ -1058,9 +1058,9 @@ class Composer:
         pr, ex = self.pr, self.pr.export
         self.columns = []
         if pr.mode == MODE_SBS and len(self.infos) >= 2 and pr.layout != LAYOUT_GHOST:
-            H = ex.max_height
+            H = ex.max_height if ex.max_height > 0 else max(i.height for i in self.infos[:2])
             ws = [H * i.width / max(1, i.height) for i in self.infos[:2]]
-            maxw = 1920 * ex.max_height / 1080
+            maxw = 1920 * H / 1080
             k = min(1.0, maxw / sum(ws))
             Hk = H * k
             Hc = max(Hk, sum(w * k for w in ws) * 9 / 16)
@@ -1074,7 +1074,7 @@ class Composer:
             self.W, self.H = even(x), even(Hc)
         else:
             i = self.infos[0]
-            k = min(1.0, ex.max_height / max(1, min(i.height, i.width)))
+            k = min(1.0, ex.max_height / max(1, min(i.height, i.width))) if ex.max_height > 0 else 1.0
             self.W, self.H = even(i.width * k), even(i.height * k)
             self.panels = [QRectF(0, 0, self.W, self.H)]
 

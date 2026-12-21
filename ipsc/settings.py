@@ -43,9 +43,13 @@ class AppSettings:
     preroll: float = 2.0
     postroll: float = 1.5
     end_screen: float = 6.0
-    max_height: int = 1080
+    max_height: int = 1080               # 0 = keep the source resolution
     crf: int = 18
     ghost_opacity: float = 0.30
+    size_mode: str = "quality"           # "quality" or "size"
+    target_mb: float = 24.0
+    max_fps: int = 0                     # 0 = keep the source frame rate
+    export_preset: str = "youtube"       # which output preset new stages start from
 
     # ------------------------------------------------------------------------------------
     @classmethod
@@ -74,9 +78,12 @@ class AppSettings:
 
     def apply_export_defaults(self, export) -> None:
         """Fill a new project's export settings from these defaults."""
-        for k in ("preroll", "postroll", "end_screen", "max_height", "crf", "ghost_opacity"):
+        for k in ("preroll", "postroll", "end_screen", "max_height", "crf", "ghost_opacity",
+                  "size_mode", "target_mb", "max_fps"):
             if hasattr(export, k):
                 setattr(export, k, getattr(self, k))
+        if hasattr(export, "preset"):
+            export.preset = self.export_preset
 
 
 _current: Optional[AppSettings] = None

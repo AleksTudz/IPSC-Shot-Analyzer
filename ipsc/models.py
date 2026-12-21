@@ -154,9 +154,13 @@ class ExportSettings:
     postroll: float = 1.5         # seconds after the last shot
     end_screen: float = 6.0       # seconds the result card is shown
     pulse_ms: int = 250           # how long the "last shot" pulse lasts
-    max_height: int = 1080        # downscale bigger sources (e.g. 4K) for speed
+    max_height: int = 1080        # output height; 0 = keep the source resolution
     ghost_opacity: float = 0.30   # 70 % translucency for shooter 2
-    crf: int = 18
+    crf: int = 18                 # constant-quality setting (lower = better, bigger)
+    size_mode: str = "quality"    # "quality" (crf) or "size" (aim at target_mb)
+    target_mb: float = 24.0       # wanted file size when size_mode == "size"
+    max_fps: int = 0              # cap the output frame rate; 0 = keep the source rate
+    preset: str = "youtube"       # which output preset these settings came from
 
 
 @dataclass

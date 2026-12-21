@@ -62,7 +62,8 @@ optional online feature is fetching your results from Shoot'n Score It).
   factor and the correct division lists.
 * **Overlay editor** – your own logos, sponsor spots, which metrics are shown, and the end-screen target
   (IPSC, USPSA, IDPA, SRA), saved as reusable themes.
-* **Export** to MP4 with adjustable lead-in, lead-out, result-screen length, size and quality.
+* **Export** to MP4 with presets for where the video is going (YouTube, a web page, a chat app, email) and
+  full control over resolution, frame rate and either quality or a target file size in megabytes.
 
 ### Fitting into how you already work
 * **Shoot'n Score It** – paste a match link to pull in times, points and hits, with or without an API key.
@@ -143,7 +144,7 @@ only shows what you need while correcting shots:
 | Detection | Default sensitivity and shortest split, ask for the shot timer result, visual confirmation (top-down / side-by-side), recoil check (HUD, experimental) and its strictness |
 | AI shot model | On/off, learn from exported stages, status, learn now, reset |
 | Sound | Output (the list your system reports, e.g. speakers, headphones, HDMI), playback quality (Standard or High quality), volume, test sound |
-| Export | Time before the beep and after the last shot, result screen length, largest size, quality, ghost visibility |
+| Export | Default output preset, resolution, frame rate, quality or target file size, lead-in and lead-out, result screen length, ghost visibility |
 | Overlay | Overlay theme for new stages, save the open stage's overlay as a theme |
 | Saved shooters | Edit or delete saved shooters |
 | Shoot'n Score It | API key, email, log out |
@@ -178,6 +179,41 @@ line under *Find beep + shots* shows which options are on; click *Settings…* t
    in side-by-side both audio tracks are mixed and synced on the beep). The end screen is appended.
 
 Projects (all timings, corrections and traces) can be saved with Ctrl+S and reopened later.
+
+## Output size and resolution
+
+**Export video…** asks where the video is going before it asks for a filename. Pick a preset, or set the
+pieces yourself:
+
+| Preset | Resolution | Size |
+|---|---|---|
+| Original size, best quality | same as the source | as big as it needs to be |
+| YouTube / Vimeo - 4K | 2160p | high quality |
+| YouTube / Vimeo - 1080p | 1080p | high quality |
+| Web page / embedding | 1080p | noticeably smaller |
+| Messaging / chat apps | 720p | aims at about 24 MB |
+| Small file - email, slow upload | 720p at 30 fps | aims at about 9 MB |
+
+* **Resolution** - same as the source, 2160p, 1440p, 1080p, 720p or 480p. Videos are never enlarged: a 1080p
+  stage video stays 1080p even if you pick 4K.
+* **Frame rate** - keep the source rate, or cap it at 60 or 30 fps. Halving the frame rate roughly halves the
+  file.
+* **Decide size by** - either *Quality*, where the file ends up as big as that quality needs, or *File size*,
+  where you give a number of megabytes and the encoder works backwards to a bitrate that fits. Use the second
+  when something at the other end has a limit.
+* The dialog shows the output dimensions, the length, and what the file is likely to weigh, and updates as you
+  change the settings. Changing anything by hand switches the preset to *Custom*.
+* The filename gets the height appended (`..._analysis_1080p.mp4`), so exporting the same stage for YouTube
+  and for a chat app doesn't overwrite the first file.
+
+**How close the estimates are.** A target size is met or slightly undershot - measured at 83-100 % of the
+target, never over, because a still result screen uses fewer bits than the encoder budgeted for it. The
+quality estimate is a range, worked out from the resolution, the frame rate, the quality setting and how much
+detail the source actually holds; on real head-cam footage every measured encode landed inside the range it
+showed. Busy footage (dust, foliage, gun smoke) lands at the high end.
+
+Defaults for new stages live in **Settings - Export**; the export dialog starts from them and remembers what
+you chose for that stage.
 
 ## Overlay look
 

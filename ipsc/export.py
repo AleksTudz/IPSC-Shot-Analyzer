@@ -5,6 +5,7 @@ import re
 import subprocess
 from typing import Callable, Optional
 
+from . import outputs
 from .media import FrameReader, _popen_kwargs, ffmpeg_exe, probe
 from .models import Project
 from .overlay import Composer, qimage_to_rgb
@@ -14,6 +15,24 @@ def has_audio(path: str) -> bool:
     proc = subprocess.run([ffmpeg_exe(), "-hide_banner", "-i", path], stdout=subprocess.PIPE,
                           stderr=subprocess.PIPE, **_popen_kwargs())
     return bool(re.search(r"Stream #.*Audio", proc.stderr.decode("utf8", "ignore")))
+
+
+def encode_args(ex, width: int, height: int, fps: float, duration: float, with_audio: bool):
+    """ffmpeg's video options for the wanted quality or file size."""
+    if ex.size_mode == outputs.MODE_SIZE:
+        # aim at a number of megabytes: average bitrate, with a ceiling so busy moments can't blow
+        # the size, and a slower preset because every bit counts when the bitrate is fixed
+        kbps = outputs.size_to_video_kbps(ex.target_mb, duration,
+                                          outputs.audio_kbps_for(ex.size_mode) if with_audio else 0)
+        # no tight maxrate/bufsize here: the result card is several seconds of a still image, and a
+        # small buffer stops the encoder spending the budget elsewhere, so the file lands far under
+        # the target. A buffer the length of the clip lets it even the bitrate out over the whole file.
+        return ["-c:v", "libx264", "-preset", "medium", "-b:v", f"{kbps}k",
+                "-maxrate", f"{int(kbps * 3)}k", "-bufsize", f"{int(kbps * duration)}k",
+                "-pix_fmt", "yuv420p"]
+    cap = outputs.quality_cap_kbps(height, fps)
+    return ["-c:v", "libx264", "-preset", "veryfast", "-crf", str(ex.crf),
+            "-maxrate", f"{cap}k", "-bufsize", f"{int(cap * 2)}k", "-pix_fmt", "yuv420p"]
 
 
 def export_video(project: Project, out_path: str, progress: Optional[Callable[[float, str], None]] = None,
@@ -34,6 +53,8 @@ def export_video(project: Project, out_path: str, progress: Optional[Callable[[f
     comp = Composer(project, infos)
     start, end_action, end_all = comp.tau_range()
     fps = infos[0].fps
+    cap_fps = project.export.max_fps
+    out_fps = float(cap_fps) if cap_fps and cap_fps < fps else fps
     total = int((end_all - start) * fps)
     W, H = comp.W, comp.H
 
@@ -50,11 +71,16 @@ def export_video(project: Project, out_path: str, progress: Optional[Callable[[f
         ins = "".join(f"[{k}:a]" for k in audio_inputs)
         mix = f"amix=inputs={len(audio_inputs)}:duration=longest:normalize=0," if len(audio_inputs) > 1 else ""
         flt = f"{ins}{mix}afade=t=out:st={fade_st:.3f}:d=0.6,apad[a]"
-        cmd += ["-filter_complex", flt, "-map", "0:v", "-map", "[a]", "-c:a", "aac", "-b:a", "192k", "-shortest"]
+        a_kbps = outputs.audio_kbps_for(project.export.size_mode)
+        cmd += ["-filter_complex", flt, "-map", "0:v", "-map", "[a]", "-c:a", "aac",
+                "-b:a", f"{a_kbps}k", "-shortest"]
     else:
         cmd += ["-map", "0:v"]
-    cmd += ["-c:v", "libx264", "-preset", "veryfast", "-crf", str(project.export.crf), "-pix_fmt", "yuv420p",
-            "-movflags", "+faststart", out_path]
+    ex = project.export
+    cmd += encode_args(ex, W, H, out_fps, end_all - start, bool(audio_inputs))
+    if out_fps < fps - 0.01:                      # frame-rate cap: ffmpeg drops the extra frames
+        cmd += ["-r", f"{out_fps:.6f}"]
+    cmd += ["-movflags", "+faststart", out_path]
 
     proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stderr=subprocess.PIPE, **_popen_kwargs())
     readers = [FrameReader(t.video_path) for t in tracks]
