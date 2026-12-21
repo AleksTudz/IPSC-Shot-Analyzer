@@ -207,6 +207,7 @@ class Project:
     sport: str = "IPSC"
     layout: str = LAYOUT_PANELS   # side-by-side only
     stage_name: str = ""
+    min_shots: int = 0            # rounds the stage requires as a minimum (0 = not entered)
     cross_trace: bool = True      # side-by-side panels: also draw the other shooter's path (70 % translucent)
     tracks: List[Track] = field(default_factory=lambda: [Track()])
     export: ExportSettings = field(default_factory=ExportSettings)
@@ -235,6 +236,7 @@ class Project:
             mode=d.get("mode", MODE_HUD),
             layout=d.get("layout", LAYOUT_PANELS),
             stage_name=d.get("stage_name", ""),
+            min_shots=int(d.get("min_shots", 0) or 0),
             cross_trace=d.get("cross_trace", True),
             tracks=tracks or [Track()],
             export=ExportSettings(**d.get("export", {})),

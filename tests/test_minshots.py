@@ -1,0 +1,77 @@
+"""The stage minimum, and what the result screen says about make-up shots."""
+import os, sys
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+import numpy as np
+from PySide6.QtGui import QGuiApplication, QImage, QPainter
+app = QGuiApplication.instance() or QGuiApplication([])
+from ipsc import scoring
+from ipsc.overlay import Style, HudState, draw_end_screen
+from ipsc.models import Project, Track, Shooter
+from ipsc.theme import default_theme
+
+
+def track(fired):
+    sh = Shooter("Johan", "Andersson")
+    sh.alpha, sh.charlie, sh.delta, sh.mike = 7, 5, 1, 0
+    sh.rounds_fired, sh.official_time = fired, 10.52
+    t = Track(video_path="x", shooter=sh)
+    t.beep_time = 0.0
+    t.set_shots([0.8 + 0.25 * k for k in range(fired)])
+    return t
+
+
+def ctx(fired, low):
+    t = track(fired)
+    return scoring.Ctx(t, HudState(t, 1e9), "IPSC", "S4", low)
+
+
+# --- the arithmetic -------------------------------------------------------
+assert scoring.makeups(ctx(15, 12)) == (15, 12, 3), "three over the minimum is three make-ups"
+assert scoring.makeups(ctx(12, 12)) == (12, 12, 0), "exactly the minimum"
+assert scoring.makeups(ctx(10, 12)) == (10, 12, -2), "under the minimum"
+assert scoring.makeups(ctx(15, 0)) is None, "no minimum entered means no verdict"
+assert scoring.value("shots_of_min", ctx(15, 12)) == "15 / 12"
+assert scoring.value("shots_of_min", ctx(15, 0)) == "15", "falls back to the bare count"
+assert scoring.value("makeups", ctx(15, 12)) == "+3"
+assert scoring.value("makeups", ctx(12, 12)) == "NONE"
+assert scoring.value("makeups", ctx(15, 0)) == "-"
+
+# the hand-entered round count wins over detection, which still misses shots
+t = track(15)
+t.set_shots([0.8 + 0.25 * k for k in range(13)])      # detector only found 13
+assert scoring.fired_count(scoring.Ctx(t, HudState(t, 1e9), "IPSC", "", 12)) == 15
+t.shooter.rounds_fired = 0                             # nothing entered: fall back to detection
+assert scoring.fired_count(scoring.Ctx(t, HudState(t, 1e9), "IPSC", "", 12)) == 13
+
+# --- it reaches the result screen ----------------------------------------
+sty = Style(default_theme(), {})
+W, H = 1280, 720
+
+
+def render(low, fired):
+    img = QImage(W, H, QImage.Format.Format_RGB888)
+    img.fill(0)
+    p = QPainter(img)
+    p.setRenderHint(QPainter.Antialiasing)
+    draw_end_screen(p, sty, W, H, [track(fired)], "IPSC", "STAGE 4", 1.0, "none", min_shots=low)
+    p.end()
+    a = np.frombuffer(img.constBits(), np.uint8).reshape(H, img.bytesPerLine())[:, :W * 3]
+    return a.reshape(H, W, 3).copy()      # a view dies with the QImage
+
+
+def changed(a, b):
+    return int((np.abs(a.astype(int) - b.astype(int)) > 12).sum())
+
+
+none, on, over, short = render(0, 15), render(12, 12), render(12, 15), render(12, 10)
+assert changed(none, over) > 500, "the minimum must visibly change the shot counter"
+assert changed(on, over) > 300, "on count and make-ups must not look the same"
+assert changed(on, short) > 300, "short of the minimum must not look like on count"
+assert changed(none, render(0, 15)) == 0, "same inputs must render identically"
+
+# --- it survives a save and load -----------------------------------------
+pr = Project(min_shots=12, stage_name="S4")
+assert Project.from_json(pr.to_json()).min_shots == 12
+assert Project.from_json('{"tracks": []}').min_shots == 0, "older projects default to no minimum"
+print("OK")

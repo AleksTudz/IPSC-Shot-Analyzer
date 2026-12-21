@@ -244,6 +244,28 @@ For top-down and fixed-camera video the app follows the shooter and draws their 
   overlay editor, 0-100 %. At 100 % it stays as it was; at 0 % it disappears once the shooter stops shooting.
   The default is 35 %, which keeps the path readable without fighting the result screen.
 
+## Minimum shots and make-ups
+
+A stage has a minimum round count, and a shot counter on its own cannot say whether a run met it cleanly or
+needed make-up shots. Enter the stage minimum and the result screen says so.
+
+* **Where to enter it** - *Minimum shots (stage)* in stage setup, or *Min shots* in the scoring panel at the
+  bottom of the window. It belongs to the stage, so both shooters in a side-by-side share one value. Leave it
+  at `-` and nothing changes: the counter reads as it always did.
+* **What the result screen shows** - the SHOTS FIRED row reads `15 / 12` and carries a chip beside its label:
+
+| Shots fired against a minimum of 12 | Chip | Colour |
+|---|---|---|
+| 15 | `+3 MAKE-UP` | accent |
+| 12 | `ON COUNT` | green |
+| 10 | `2 SHORT` | red |
+
+* **Which count is used** - the hand-entered *Rounds* figure when there is one, and the detected shot count
+  otherwise. Detection still misses shots, and whether a run looks like it needed make-ups should not depend
+  on that.
+* **As metrics** - `min_shots`, `shots_of_min` and `makeups` are available anywhere metrics are, so they can
+  be put in a stat box or on the HUD through the overlay editor.
+
 ## The name tag
 
 The tag follows the shooter in top-down and side-by-side clips. Everything about it is in the overlay editor,

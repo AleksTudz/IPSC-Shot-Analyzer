@@ -502,6 +502,15 @@ class SetupDialog(QDialog):
         self.stage = QLineEdit(self.project.stage_name)
         self.stage.setPlaceholderText("e.g. Stage 4 – Swedish Open")
         top.addRow("Stage name (end screen title)", self.stage)
+        self.min_shots = QSpinBox()
+        self.min_shots.setRange(0, 999)
+        self.min_shots.setMaximumWidth(80)
+        self.min_shots.setSpecialValueText("not set")
+        self.min_shots.setValue(int(getattr(self.project, "min_shots", 0) or 0))
+        self.min_shots.setToolTip("Rounds this stage requires as a minimum.\n"
+                                  "The result screen then shows it beside the shots fired, so a run that "
+                                  "needed make-ups is obvious.")
+        top.addRow("Minimum shots (stage)", self.min_shots)
         lay.addLayout(top)
 
         self.f1 = ShooterForm("Shooter 1", self.project.tracks[0], self)
@@ -565,6 +574,7 @@ class SetupDialog(QDialog):
         pr.sport = self.sport.currentText()
         pr.layout = self.layout_box.currentData()
         pr.stage_name = self.stage.text().strip()
+        pr.min_shots = int(self.min_shots.value())
         self.f1.apply()
         self.f2.apply()
         n = 2 if pr.mode == MODE_SBS else 1

@@ -281,12 +281,12 @@ class RC:
     """Everything an element needs to draw itself."""
 
     def __init__(self, sty: Style, track: Track, idx: int, tau: float, sport: str, stage: str, pulse_ms: int,
-                 region: QRectF, tracks: Sequence[Track] = ()):
+                 region: QRectF, tracks: Sequence[Track] = (), min_shots: int = 0):
         self.sty, self.track, self.idx, self.tau = sty, track, idx, tau
         self.st = HudState(track, tau)
         self.sport, self.stage, self.pulse_ms, self.region = sport, stage, pulse_ms, region
         self.color = sty.shooter(idx)
-        self.ctx = scoring.Ctx(track, self.st, sport, stage)
+        self.ctx = scoring.Ctx(track, self.st, sport, stage, int(min_shots or 0))
         self.tracks = list(tracks)
         self.intro = ("none", 1.0)        # (effect, 0..1 progress) for the elements along the top
         self.split_anim = ("none", 1.0)   # ditto for a split that has just joined the list
@@ -961,12 +961,12 @@ def _target_kind(theme: Theme, sport: str) -> str:
 
 def draw_result_card(p: QPainter, sty: Style, r: QRectF, track: Track, idx: int, sport: str, title: str,
                      footer: str = "", footer_color: Optional[QColor] = None,
-                     holes: Optional[float] = None):
+                     holes: Optional[float] = None, min_shots: int = 0):
     sh, end = track.shooter, sty.t.end
     color = sty.shooter(idx)
     s = r.width() / 800.0
     st = HudState(track, 1e9)
-    rc = RC(sty, track, idx, 1e9, sport, title, 250, r)
+    rc = RC(sty, track, idx, 1e9, sport, title, 250, r, min_shots=min_shots)
     hf = scoring.is_hit_factor(sport)
     path = sty.path(r.left(), r.top(), r.width(), r.height(), 60 * s,
                     "rounded" if sty.t.shape == "pill" else None)
@@ -1017,8 +1017,21 @@ def draw_result_card(p: QPainter, sty: Style, r: QRectF, track: Track, idx: int,
         draw_text(p, xx + 34 * s, yy + 12 * s, scoring.label(key), sty.font(17 * s, "sb", spacing=1.2 * s),
                   sty.col("ink") if filled else sty.col("label"), max_w=ww - 40 * s)
         val = rc.value(key)
+        # On a shot count, say what the stage required and what that difference means. Without it the
+        # number alone cannot tell a clean run from one that needed make-ups.
+        note, note_col, note_w = "", None, 0.0
+        mk = scoring.makeups(rc.ctx) if key in ("shots_fired", "shots", "shots_of_min") else None
+        if mk:
+            fired, low, d = mk
+            note = f"MIN {low}"
+            note += "  ·  ON COUNT" if d == 0 else (f"  ·  +{d} MAKE-UP" if d > 0 else f"  ·  {-d} SHORT")
+            note_col = sty.col("fast") if d == 0 else (sty.col("shot") if d > 0 else sty.col("slow"))
+            fn2 = sty.font(18 * s, "sb", spacing=0.6 * s)
+            note_w = text_w(fn2, note) + 16 * s
+            draw_text(p, xx + ww - 14 * s, yy + hh - 28 * s, note, fn2,
+                      sty.col("ink") if filled else note_col, Qt.AlignRight)
         fv = sty.font(60 * s, "xb")
-        while text_w(fv, val) > ww - 50 * s and fv.pixelSize() > 12:
+        while text_w(fv, val) > ww - 50 * s - note_w * 0.35 and fv.pixelSize() > 12:
             fv.setPixelSize(fv.pixelSize() - 2)
         draw_text(p, xx + 34 * s, yy + 32 * s + (60 * s - fv.pixelSize()) * 0.75, val, fv,
                   sty.col("ink") if filled else sty.col("text"))
@@ -1069,8 +1082,22 @@ def draw_result_card(p: QPainter, sty: Style, r: QRectF, track: Track, idx: int,
             break
         c = colors.get(key, sty.col("text"))
         p.fillRect(QRectF(x0 + 2 * s, y + 6 * s, 6 * s, rh - 12 * s), c)
-        draw_text(p, x0 + 30 * s, y + 5 * s, scoring.label(key), sty.font(23 * s, "b", spacing=1 * s), sty.col("text"))
+        lw = draw_text(p, x0 + 30 * s, y + 5 * s, scoring.label(key), sty.font(23 * s, "b", spacing=1 * s),
+                       sty.col("text"))
         val = rc.value(key)
+        # A shot count on its own cannot say whether the run needed make-ups. With a stage minimum
+        # entered, the row reads "15 / 12" and carries the verdict beside its label.
+        mk = scoring.makeups(rc.ctx) if key in ("shots_fired", "shots", "shots_of_min") else None
+        if mk:
+            fired, low, d = mk
+            val = f"{fired} / {low}"
+            tag = "ON COUNT" if d == 0 else (f"+{d} MAKE-UP" if d > 0 else f"{-d} SHORT")
+            tc = sty.col("fast") if d == 0 else (sty.col("shot") if d > 0 else sty.col("slow"))
+            ftag = sty.font(18 * s, "sb", spacing=0.6 * s)
+            tx = x0 + 30 * s + lw + 16 * s
+            tagw = text_w(ftag, tag)
+            sty.fill(p, tx, y + 6 * s, tagw + 18 * s, rh - 14 * s, with_alpha(tc, 46), 6 * s)
+            draw_text(p, tx + 9 * s, y + 9 * s, tag, ftag, tc)
         unit = scoring.METRICS[key].unit if key in scoring.METRICS and val not in ("-", "") else ""
         uw = draw_text(p, x1, y + 13 * s, unit, sty.font(16 * s, "sb"), sty.col("label"), Qt.AlignRight) if unit else 0
         draw_text(p, x1 - uw - 6 * s, y + 1 * s, val, sty.font(31 * s, "xb"), c, Qt.AlignRight)
@@ -1204,7 +1231,7 @@ def effect_transform(effect: str, prog: float, leaving: bool, W: float, H: float
 
 def draw_end_screen(p: QPainter, sty: Style, W: int, H: int, tracks: List[Track], sport: str, title: str,
                     fade: float, effect: str = "fade", leaving: bool = False,
-                    holes: Optional[float] = None):
+                    holes: Optional[float] = None, min_shots: int = 0):
     fade = max(0.0, min(1.0, fade))
     alpha, xform, clip = effect_transform(effect, fade, leaving, W, H)
     if alpha <= 0.001 or clip <= 0.001:
@@ -1239,7 +1266,7 @@ def draw_end_screen(p: QPainter, sty: Style, W: int, H: int, tracks: List[Track]
     for i, t in enumerate(tracks):
         off = 0.0 if effect != "fade" else (1 - fade) * 40 * (1 if i == 0 else -1)
         draw_result_card(p, sty, QRectF(xs[i] + off, (H - ch) / 2, cw, ch), t, i, sport, title, *footers[i],
-                         holes=holes)
+                         holes=holes, min_shots=min_shots)
     p.restore()
 
 
@@ -1412,7 +1439,8 @@ class Composer:
         p.setRenderHint(QPainter.Antialiasing)
         p.setRenderHint(QPainter.TextAntialiasing)
         if in_end:
-            draw_end_screen(p, sty, W, H, tracks, pr.sport, pr.stage_name, prog, eff, leaving, hole_prog)
+            draw_end_screen(p, sty, W, H, tracks, pr.sport, pr.stage_name, prog, eff, leaving, hole_prog,
+                            min_shots=getattr(pr, "min_shots", 0))
         else:
             self._draw_action(p, sty, W, H, scale, tau_draw, tracks, hits, selected)
         p.end()
@@ -1473,7 +1501,8 @@ class Composer:
                                            t.shooter.name().upper(), sub, ex.intro_marker, intro_prog)
 
         for i, (t, reg) in enumerate(zip(tracks, self.regions(W, H, scale))):
-            rc = RC(sty, t, i, tau, pr.sport, pr.stage_name, ex.pulse_ms, reg, tracks)
+            rc = RC(sty, t, i, tau, pr.sport, pr.stage_name, ex.pulse_ms, reg, tracks,
+                    min_shots=getattr(pr, "min_shots", 0))
             rc.intro = (ex.intro_hud, intro_prog)
             if ex.splits_anim and rc.st.last is not None:
                 age = (tau - rc.st.last) * 1000
@@ -1481,7 +1510,8 @@ class Composer:
                     rc.split_anim = (ex.intro_hud, age / max(1, ex.pulse_ms))
             draw_elements(p, rc, els, hits, selected)
         if pr.mode == MODE_SBS and len(tracks) == 2:
-            rc = RC(sty, tracks[0], 0, tau, pr.sport, pr.stage_name, ex.pulse_ms, QRectF(0, 0, W, H), tracks)
+            rc = RC(sty, tracks[0], 0, tau, pr.sport, pr.stage_name, ex.pulse_ms, QRectF(0, 0, W, H), tracks,
+                    min_shots=getattr(pr, "min_shots", 0))
             rc.intro = (ex.intro_hud, intro_prog)
             draw_elements(p, rc, els, hits, selected, frame_level=True)
 
@@ -1501,7 +1531,8 @@ def compose_edit_view(track: Track, idx: int, frame: np.ndarray, src_t: float, p
     if show_trace and project.mode != MODE_HUD:
         draw_trace(p, sty, r, track, src_t, sty.shooter(idx))
     tau = src_t - track.beep_time if track.beep_time is not None else -1.0
-    rc = RC(sty, track, idx, tau, project.sport, project.stage_name, project.export.pulse_ms, r, [track])
+    rc = RC(sty, track, idx, tau, project.sport, project.stage_name, project.export.pulse_ms, r, [track],
+            min_shots=getattr(project, "min_shots", 0))
     draw_elements(p, rc, project.theme.elements, hits, selected)
     p.end()
     return img

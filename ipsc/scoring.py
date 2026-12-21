@@ -70,10 +70,37 @@ class Ctx:
     st: object            # overlay.HudState at the current moment
     sport: str
     stage: str = ""
+    min_shots: int = 0        # what the stage requires; 0 = not entered
 
     @property
     def sh(self):
         return self.track.shooter
+
+
+def fired_count(ctx) -> int:
+    """Rounds the shooter actually put downrange.
+
+    The hand-entered figure wins when there is one: detection still misses shots, and on this
+    number rests whether the run looks like it needed make-ups.
+    """
+    return int(getattr(ctx.sh, "rounds_fired", 0) or 0) or len(ctx.st.rel)
+
+
+def makeups(ctx):
+    """(fired, minimum, difference), or None when the stage has no minimum entered."""
+    low = int(getattr(ctx, "min_shots", 0) or 0)
+    if low <= 0:
+        return None
+    fired = fired_count(ctx)
+    return fired, low, fired - low
+
+
+def makeup_text(ctx) -> str:
+    m = makeups(ctx)
+    if m is None:
+        return "-"
+    _, _, d = m
+    return f"+{d}" if d > 0 else ("NONE" if d == 0 else f"{d}")
 
 
 def _t(v, d=2):
@@ -118,7 +145,12 @@ METRICS: Dict[str, Metric] = {m.key: m for m in [
        lambda c: f"{len(c.st.fired) / c.st.clock:.2f}" if c.st.clock > 0.2 and c.st.fired else "-", True),
     # stage result – any sport
     _m("official_time", "OFFICIAL TIME", "Result", lambda c: f"{c.track.result_time():.2f}", unit="s"),
-    _m("shots_fired", "SHOTS FIRED", "Result", lambda c: str(len(c.st.rel))),
+    _m("shots_fired", "SHOTS FIRED", "Result", lambda c: str(fired_count(c))),
+    _m("min_shots", "MINIMUM SHOTS", "Result",
+       lambda c: str(c.min_shots) if getattr(c, "min_shots", 0) else "-"),
+    _m("shots_of_min", "SHOTS / MINIMUM", "Result",
+       lambda c: f"{fired_count(c)} / {c.min_shots}" if getattr(c, "min_shots", 0) else str(fired_count(c))),
+    _m("makeups", "MAKE-UP SHOTS", "Result", makeup_text),
     _m("first_shot", "FIRST SHOT", "Result", lambda c: _t(c.st.all_splits[0] if c.st.all_splits else None), unit="s"),
     _m("fastest_split", "FASTEST SPLIT", "Result", lambda c: _t(min(_body(c, False)) if _body(c, False) else None),
        unit="s"),

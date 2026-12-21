@@ -1565,6 +1565,7 @@ class MainWindow(QMainWindow):
 
     def refresh(self, render=True):
         tr = self.active_track()
+        self.score_panel.set_project(self.project)
         if not tr:
             self.score_panel.set_tracks([], self.project.sport if self.project else "IPSC")
             return

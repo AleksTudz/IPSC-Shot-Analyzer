@@ -52,6 +52,7 @@ class ScorePanel(QGroupBox):
 
     def __init__(self, parent=None):
         super().__init__("Score", parent)
+        self.project = None
         self._loading = True
         self.track = None
         self.tracks = []
@@ -91,8 +92,17 @@ class ScorePanel(QGroupBox):
         self.rounds = QSpinBox()
         self.rounds.setRange(0, 999)
         self.rounds.setMaximumWidth(56)
-        self.rounds.setToolTip("Rounds actually fired. Helps the detector pick the right number of shots.")
+        self.rounds.setToolTip("Rounds actually fired. Helps the detector pick the right number of shots,\n"
+                               "and is what the result screen compares against the stage minimum.")
         self.rounds.valueChanged.connect(self._changed)
+        self.min_shots = QSpinBox()
+        self.min_shots.setRange(0, 999)
+        self.min_shots.setMaximumWidth(68)
+        self.min_shots.setSpecialValueText("-")
+        self.min_shots.setToolTip("Rounds this stage requires as a minimum - a property of the stage, so it\n"
+                                  "is the same for both shooters. The result screen shows it beside the shots\n"
+                                  "fired, so a run that needed make-ups is obvious.")
+        self.min_shots.valueChanged.connect(self._min_changed)
         self.pf = QComboBox()
         self.pf.addItems(["Minor", "Major"])
         self.pf.setMaximumWidth(84)
@@ -101,7 +111,7 @@ class ScorePanel(QGroupBox):
         self.dq = QCheckBox("DQ")
         self.dq.setToolTip("Disqualified – shown on the result screen")
         self.dq.toggled.connect(self._changed)
-        for lab, wdg in (("Time", self.time), ("Rounds", self.rounds)):
+        for lab, wdg in (("Time", self.time), ("Rounds", self.rounds), ("Min shots", self.min_shots)):
             l = QLabel(lab)
             l.setStyleSheet("color:#9ab")
             row.addWidget(l)
@@ -146,6 +156,21 @@ class ScorePanel(QGroupBox):
         if self._loading or not self.tracks or not (0 <= i < len(self.tracks)):
             return
         self.set_tracks(self.tracks, self.sport, i)
+
+    def set_project(self, project):
+        """The stage minimum lives on the project, not the shooter: both shooters share it."""
+        self.project = project
+        self._loading = True
+        self.min_shots.setValue(int(getattr(project, "min_shots", 0) or 0) if project else 0)
+        self.min_shots.setEnabled(project is not None)
+        self._loading = False
+
+    def _min_changed(self, v):
+        if self._loading or getattr(self, "project", None) is None:
+            return
+        self.project.min_shots = int(v)
+        self.update_result()
+        self.changed.emit()
 
     def set_tracks(self, tracks, sport: str, index=None):
         """Show the score of one of the stage's shooters.

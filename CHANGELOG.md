@@ -13,6 +13,22 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ---
 
+## [1.9.0] - 2026-12-21
+
+### Added
+- **Minimum shots for the stage.** A stage has a required round count, and the shot counter alone could not
+  say whether a run met it cleanly or needed make-ups. Enter it in stage setup (*Minimum shots (stage)*) or in
+  the scoring panel (*Min shots*); it belongs to the stage, so both shooters in a side-by-side share one value.
+- **The result screen says what it means.** The SHOTS FIRED row now reads `15 / 12` and carries a chip beside
+  its label: `+3 MAKE-UP`, `ON COUNT` in green, or `2 SHORT` in red. With no minimum entered the row reads
+  exactly as before.
+- **Three new metrics** - `min_shots`, `shots_of_min` and `makeups` - usable anywhere metrics are, including
+  HUD elements and the result-screen stat boxes.
+
+### Changed
+- **`shots_fired` prefers the hand-entered round count** over the detected one when a figure has been entered.
+  Detection still misses shots, and whether a run looks like it needed make-ups should not hang on that.
+
 ## [1.8.0] - 2026-12-21
 
 ### Changed
