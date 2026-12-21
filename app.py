@@ -2,10 +2,26 @@
 import os
 import sys
 
-from PySide6.QtGui import QColor, QPalette
+from PySide6.QtGui import QColor, QIcon, QPalette
 from PySide6.QtWidgets import QApplication
 
 from ipsc.ui.main_window import MainWindow
+
+
+def app_icon() -> QIcon:
+    """The window and taskbar icon, wherever the app is running from.
+
+    Frozen builds unpack their data beside the executable or into _MEIPASS; from a checkout it sits
+    next to this file. An empty QIcon is harmless if none of them is there.
+    """
+    roots = [getattr(sys, "_MEIPASS", ""), os.path.dirname(os.path.abspath(sys.argv[0])),
+             os.path.dirname(os.path.abspath(__file__))]
+    for root in [r for r in roots if r]:
+        for name in ("icon.ico", "icon.png"):
+            p = os.path.join(root, "assets", name)
+            if os.path.exists(p):
+                return QIcon(p)
+    return QIcon()
 
 
 def dark_palette(app: QApplication):
@@ -32,6 +48,7 @@ def selftest() -> int:
 
     from ipsc.media import ffmpeg_exe
     app = QApplication(sys.argv[:1])
+    app.setWindowIcon(app_icon())
     dark_palette(app)
     w = MainWindow()
     w.show()
@@ -68,6 +85,15 @@ def main():
         sys.exit(selftest())
     app = QApplication(sys.argv)
     app.setApplicationName("IPSC Shot Analyzer")
+    app.setWindowIcon(app_icon())
+    if sys.platform.startswith("win"):
+        # without its own AppUserModelID Windows groups the window under python.exe and shows that
+        # icon in the taskbar instead of ours
+        try:
+            import ctypes
+            ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("app.ipsc.shotanalyzer")
+        except Exception:
+            pass
     dark_palette(app)
     w = MainWindow()
     w.show()

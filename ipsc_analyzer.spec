@@ -18,7 +18,7 @@ APP = "IPSC Shot Analyzer"
 ONEFILE = os.environ.get("ONEFILE", "") not in ("", "0", "false", "False")
 WIN, MAC = sys.platform.startswith("win"), sys.platform == "darwin"
 
-datas = [("ipsc/fonts", "ipsc/fonts"), ("ipsc/ai_models", "ipsc/ai_models")]
+datas = [("ipsc/fonts", "ipsc/fonts"), ("ipsc/ai_models", "ipsc/ai_models"), ("assets", "assets")]
 binaries = []
 hiddenimports = ["ipsc.ui.main_window"]
 
@@ -76,8 +76,11 @@ a = Analysis(
 )
 pyz = PYZ(a.pure)
 
+# platform-specific icon: .ico for Windows, .icns for macOS, built by tools/make_icons.py
 icon = None
-for cand in ("ipsc/ai_models/app.ico", "app.ico", "app.icns"):
+want = ["assets/icon.icns", "assets/icon.ico"] if sys.platform == "darwin" else \
+       ["assets/icon.ico", "assets/icon.png"]
+for cand in want + ["app.ico", "app.icns"]:
     if os.path.exists(cand):
         icon = cand
         break
