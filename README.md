@@ -1,0 +1,432 @@
+# IPSC Shot Analyzer
+
+A desktop app (Windows / macOS / Linux) that turns a stage video into a timed overlay video:
+start-beep detection, shot-by-shot timing from the audio, visual confirmation from the image,
+manual correction, a live HUD, movement traces for top-down footage, a two-shooter comparison and an end screen
+with the score.
+
+Everything runs on your own computer: no account, no upload, no internet connection needed (the only
+optional online feature is fetching your results from Shoot'n Score It).
+
+![modes](https://img.shields.io/badge/modes-HUD%20%7C%20top--down%20%7C%20side--by--side-informational)
+![python](https://img.shields.io/badge/python-3.15-blue)
+![platform](https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-lightgrey)
+
+## Features
+
+### Three ways to show a stage
+* **HUD** – head-cam or chest-cam footage with a live overlay: run timer, shot timeline, shot counter, time of
+  the last shot and the split, the shooter's name as *J. Surname*, and a result screen at the end.
+* **Top-down** – drone or fixed-camera footage, with a movement trace showing where the shooter went and the
+  name tag following them.
+* **Side-by-side** – two shooters on the same stage, either as two panels or as a **ghost overlay** where the
+  second shooter is drawn at 70 % translucency over the first. The two bays are registered to each other so the
+  range stays perfectly still and only the people move.
+
+### Finding the shots
+* **Start beep** found automatically (the loudest sustained tone, so a neighbouring bay's timer doesn't win).
+* **Shots from the audio**, with an adjustable sensitivity and a shortest-split setting (100 ms by default).
+* **Loudness gate** – bangs much quieter than your own shots (other bays, brass, gear noise) are set aside
+  rather than counted, and shown so you can put any of them back.
+* **Echo handling** – two bangs closer than the shortest split are one shot plus its echo; the loudest is kept.
+* **Steel ringing** is recognised by its tone and doesn't become a shot.
+* **Shot timer result** – enter the official time and rounds fired, and the app looks only inside the run and
+  picks exactly that many shots.
+* **Recoil check (HUD, optional)** – a bang only counts if the gun flips up and comes back down.
+* **Visual confirmation (top-down / side-by-side, optional)** – a bang only counts if something moves or flashes.
+
+### An AI that learns your shooting
+* Learns from every stage **you** correct, in the background, a few seconds after you change something.
+* **Per shooter**: each shooter gets a personal model in which their own corrected stages count four times as
+  much, so it adapts to their splits, gun and camera.
+* Learns from the **sound** (sharpness, decay, spectrum, timing) and from the **gun's movement in the video**
+  (muzzle flip and return, sideways swing, movement before vs after the bang, muzzle flash, reaction time).
+* **Automatic shooter tracking** for top-down video using person detection (YOLOX-nano, Apache 2.0), with a
+  classic tracker as fallback for cameras pointing straight down.
+* Everything is trained and stored locally, in milliseconds, with no extra software.
+
+### Correcting by hand, quickly
+* **Seek bar** under the video showing the whole clip with its sound, beep and shots.
+* **Zoomable timeline**: click to seek, drag markers to adjust, double-click to add a shot, wheel to zoom.
+* **Bang stepping** (`.` / `,`) jumps to the next or previous bang in the sound, including ones the detector
+  skipped.
+* **Replay** (`P`) plays half a second either side of a shot and jumps back.
+* **Speed slider**, 5 % – 200 %, with the sound slowed down and deepened so fast pairs are easy to tell apart.
+* **Nudge** ±1 ms / ±10 ms, **snap to onset**, add, delete, clear all, and unlimited undo.
+* **Review bangs** – a filmstrip of every bang so you can accept or reject them one by one.
+* **Correct the time** (`T`) – enter the time you know is right, mark your last shot, and the app checks
+  beep → last shot against it and offers to move the beep or re-pick the last shot.
+
+### Scoring and overlay
+* **IPSC, USPSA, SRA** (hit factor) and **IDPA** (time plus penalties), with A/C/D/M/NS, procedurals, power
+  factor and the correct division lists.
+* **Overlay editor** – your own logos, sponsor spots, which metrics are shown, and the end-screen target
+  (IPSC, USPSA, IDPA, SRA), saved as reusable themes.
+* **Export** to MP4 with adjustable lead-in, lead-out, result-screen length, size and quality.
+
+### Fitting into how you already work
+* **Shoot'n Score It** – paste a match link to pull in times, points and hits, with or without an API key.
+* **Saved shooters** – name, club, division, class, power factor and logos remembered between stages.
+* **Settings** – one place for detection defaults, the AI, sound output and quality, export defaults, the
+  default overlay, saved shooters and your Shoot'n Score It account.
+* Projects are saved as a single file you can reopen and keep correcting.
+
+## Install
+
+**Option A: build a real app (recommended)**
+1. Install Python 3.15 from python.org (on Windows tick “Add python.exe to PATH”). If python.org gives you the
+   *Python install manager* instead of a classic installer, install it and then run `py install 3.15` in a Command Prompt.
+2. Windows: double-click `build_windows.bat`. macOS: run `./build_mac.sh` in Terminal.
+3. The app ends up in `dist/` (`IPSC Shot Analyzer.exe` / `IPSC Shot Analyzer.app`). The folder is self-contained:
+   ffmpeg is bundled, so nothing else needs to be installed. Copy the whole `dist/IPSC Shot Analyzer` folder
+   anywhere you like.
+
+**Option B: run from source:** `run_from_source.bat` (Windows) or
+`pip install -r requirements.txt && python app.py`.
+
+**Option C: GitHub:** push this folder to a GitHub repository. The included workflow
+(`.github/workflows/build.yml`) builds the Windows and macOS apps on every push. Download them under *Actions ▸ Artifacts*.
+
+### "Failed to load Python DLL … python315.dll"
+
+* Start the app from the Desktop shortcut that `build_windows.bat` creates, or from inside
+  `dist\IPSC Shot Analyzer\`. The .exe needs the `_internal` folder next to it, so never copy only the .exe.
+* If antivirus removed files (Windows Security ▸ Protection history), restore/allow them or add the folder as an
+  exclusion, then run `build_windows.bat` again. The script now checks for this and says so.
+* Python must be the normal 3.15 from python.org: not the Microsoft Store version, and not the free-threaded 3.15t.
+  The script checks this too.
+* `run_from_source.bat` starts the program without building an .exe at all.
+
+## Correcting the time
+
+If you know the right time (e.g. from your shot timer) and the app's differs, press **Correct time… [T]**
+(Shots panel) and enter it.
+1. The app needs to know where your last shot is. If you've set it (*Last shot here [L]*), that's used; if not,
+   the timeline jumps to where the last shot should be and asks you to **click on the timeline where your last
+   shot is** (or put the playhead there and press **L**; **Esc** cancels).
+2. It takes the bang nearest to that point (your shot marker if there is one) and measures beep → that bang.
+3. If it matches your time (within 15 ms), the course of fire is set: the last shot is marked as a shot and
+   nothing after it counts.
+4. If not, it shows both times and asks which is right:
+   * **Move the beep**, if the beep was found in the wrong place: the beep moves so that beep → last shot equals
+     your time.
+   * **Last shot is the bang at …**, offered if there is a bang right where your time ends: the timer may have
+     stopped on it (e.g. a neighbouring bay's shot).
+   * **Keep both – use my time as the result**: your last shot stays, and your time is used for the results.
+   * **Mark the last shot again**.
+
+Correcting the time counts as a manual correction, so the AI learns from the stage afterwards.
+
+## Checking shots quickly
+
+* **Seek bar** under the video: the whole clip with its sound, the beep (green) and shots (red). Click or drag
+  anywhere to move through the video; the shaded part is what the zoomed timeline shows.
+* **Bang ▶ / ◀ bang** (keys **.** and **,**): jump straight to the next / previous bang in the sound. Every
+  sharp noise counts, not only the shots the app found, and they show as small triangles above the timeline.
+  If the playhead lands on a found shot, that shot is selected; if not, press **S** to add it. On the test
+  head-cam clip, stepping from the beep reaches all 13 real shots in 29 steps.
+* **⟲ Replay** (key **P**): plays 0.5 s either side of the selected shot (or the playhead), then comes back.
+  Press it as often as you like.
+* **Speed** slider, 5 % – 200 % (finest at the slow end): slow motion with sound, played slower and deeper
+  like a slowed-down tape, so two fast shots are easy to hear apart. Keys **−** / **+** step through
+  5, 7.5, 10, 15, 20, 25, 33, 50, 75, 100, 125, 150, 200 %; **0** (or double-clicking the value) goes back to
+  100 %. **[ ]** and **\\** work too. Replay uses the chosen speed, and the speed can be changed while playing.
+
+## Settings
+
+**File ▸ Settings…** (Ctrl+,) holds everything that isn't about the video you're analysing, so the analysis page
+only shows what you need while correcting shots:
+
+| Page | What's there |
+|---|---|
+| General | Preview quality (smooth / balanced / sharp), graphics-card video decoding, start new stages like the last one, open the app data folder |
+| Detection | Default sensitivity and shortest split, ask for the shot timer result, visual confirmation (top-down / side-by-side), recoil check (HUD, experimental) and its strictness |
+| AI shot model | On/off, learn from exported stages, status, learn now, reset |
+| Sound | Output (the list your system reports, e.g. speakers, headphones, HDMI), playback quality (Standard or High quality), volume, test sound |
+| Export | Time before the beep and after the last shot, result screen length, largest size, quality, ghost visibility |
+| Overlay | Overlay theme for new stages, save the open stage's overlay as a theme |
+| Saved shooters | Edit or delete saved shooters |
+| Shoot'n Score It | API key, email, log out |
+
+Settings are kept in `settings.json` in the app data folder (`%APPDATA%\IPSC Shot Analyzer`). The sensitivity and
+shortest split on the analysis page start at the defaults from Settings and can still be changed per video. The grey
+line under *Find beep + shots* shows which options are on; click *Settings…* there to change them.
+
+## Workflow
+
+1. **File ▸ New stage**: choose the video type:
+   * **HUD**: head- or body-cam. Timer + shot timeline + counters overlaid on the video.
+   * **Top-down**: one shooter filmed from above. Same HUD plus a movement trace with a dot where each shot was fired.
+   * **Side-by-side**: two shooters filmed from above, synced on their start beeps. Layout:
+     *two panels* (each panel also shows the other shooter's path at 70 % translucency), or *ghost overlay*
+     (shooter 2's video and path blended over shooter 1's at 70 % translucency; needs the same camera position).
+   Then enter, for each shooter, the video, first/last name (the on-screen name becomes `J. Andersson` and
+   can be edited), club, discipline, points, and A / C / D / M / NS / DQ.
+2. The app asks whether to analyse now (or press **Find beep + shots** later). It finds the **start beep** (a sustained tone) and the **shots** (sharp, loud sound onsets after the beep),
+   then checks each shot against the video (sudden gun movement / recoil / muzzle flash).
+   * Timeline colours: green = beep, red = shot, orange = shot that the image didn't confirm, grey = ignored.
+   * The summary warns if fewer shots were found than A+C+D+M.
+3. **Correct anything**: click a shot, step frames with ← →, drag markers, Z/X = ±1 ms, Shift+Z/X = ±10 ms,
+   N = snap to the nearest bang, S = add shot at playhead, Delete = remove, **Clear all** = remove every shot (beep is kept), B = beep at playhead,
+   Ctrl+Z = undo.
+   Sensitivity and *Shortest split* + *Re-detect shots* rerun detection with the beep kept.
+4. **Last shot**: by default the run ends on the last detected shot. If noise after your last shot was picked up
+   (other bays, steel ringing), put the playhead after your real last shot and press **L**.
+5. **Movement (top-down / side-by-side)**: press *Find shooter (AI)*, or *Click shooter (AI)* / *Draw box & track*.
+   If the tracker loses the shooter, scrub there and draw a new box. The trace continues from that point.
+6. Pick **Final preview** in the view menu under the video, then **Export video** (MP4, H.264, original audio;
+   in side-by-side both audio tracks are mixed and synced on the beep). The end screen is appended.
+
+Projects (all timings, corrections and traces) can be saved with Ctrl+S and reopened later.
+
+## Overlay look
+
+Tactical plates with clipped corners, viewfinder corner brackets and hazard-stripe accents, with heavy condensed italic type (Barlow Condensed, bundled under the SIL Open Font
+License) in muted field colours: shooter 1 is sand gold, shooter 2 is slate blue; shots and slow transitions are brick red, faster splits sage green.
+
+* **Header**: the slanted name tag (`J. ANDERSSON`, always visible), discipline and club, and the run time in s.mmm
+  on the right (READY, then LIVE in red, then FINAL in green). Side-by-side shows both shooters with a live **GAP**
+  in the middle.
+* **Shot map** (directly under the header): every shot drops a tick, and the newest flashes red. Each split gets a
+  colour: green = faster than your usual split, white = normal, orange = slow, red = transition / reload,
+  grey = draw.
+* **Splits** (left): the latest splits, newest on top.
+* **Bottom bar**: SHOTS (fired / total; the box flashes red on each shot) · SHOT TIME (grows 30 % and flashes red on
+  every shot) · LAST SPLIT with ▼ quicker / ▲ slower.
+* **Trace** (top-down): a glowing path with 0.5 s dots, numbered red shot markers, a crosshair reticle and a name tag on
+  the shooter. In ghost mode shooter 2 is picked out of their video, tinted slate blue and outlined, at 70 % translucency.
+* **End screen**: a result card per shooter with official time, points, hit factor and hits, the IPSC target
+  (traced from the official outline) with the A / C / D counts in their zones, M / NS, and a "run breakdown". Side-by-side adds ★ STAGE WIN and the HF difference, and a DQ banner appears when DQ is ticked.
+
+Settings like pre-roll, end-screen length and pulse length are in `ExportSettings` in `ipsc/models.py`.
+
+## HUD: only real shots count
+
+This check is experimental and off by default; turn it on in **Settings ▸ Detection**. With it on, in HUD mode a loud bang only counts as a shot if **the gun recoils**: right after the bang the gun (and hands) must
+jump sharply upward and then come back down. The motion is measured relative to the camera, so head movement and
+camera shake don't count. Bangs from neighbouring bays, steel ringing or a dropped magazine, with the gun still or
+swinging sideways between targets, are ignored.
+
+* Ignored bangs show as dashed white lines marked "✕ no recoil" on the timeline. Double-click one to count it as a
+  shot after all.
+* *Recoil strictness* (Settings ▸ Detection) sets how clear the flip must be. Raise it if bangs still get through, lower it if real shots
+  are missed (e.g. a very soft-shooting gun).
+* Recoil is measured in the lower middle of the picture. If the gun sits elsewhere (chest cam, offset), use
+  *Draw gun area* and drag a box around the gun and hands.
+* Untick *HUD: only count bangs where the gun recoils* in Settings to go back to counting every bang.
+
+`python tests/test_recoil.py` checks this on synthetic head-cam clips (60 and 30 fps, strong and mild recoil,
+camera shake, fake bangs while the gun is still or swinging).
+
+## Sports, scoring and metrics
+
+Choose the sport in **Stage setup**. It sets the score fields, divisions, classes, the end-screen numbers and the
+default target.
+* **IPSC, USPSA, SRA** (hit factor): A, C, D, Mike, No-shoot, Procedural and Major/Minor. Points can be calculated
+  automatically: A 5, C 4/3, D 2/1, and −10 per Mike, No-shoot or Procedural. Hit factor = points / time.
+* **IDPA** (time plus): −0, −1, −3, misses, PE, HNT, FTDR. Final = raw time + 1 s per point down + 3 s per PE +
+  5 s per HNT + 20 s per FTDR. The lower score wins the side-by-side.
+* Metrics available to the overlay include: run time, shots, shot time, last split, draw, fastest/average split so far,
+  shots per second, official time, shots fired, first shot, fastest/average/longest split, hit factor, points,
+  points possible, points %, A/C/D/M/NS/procedurals, alpha %, hits, power factor, IDPA final score, raw time,
+  points down, penalties, −0/−1/−3/miss/PE/HNT/FTDR counts, plus name, club, division, class, sport and stage.
+
+## Customising the overlay
+
+**Customize overlay…** (Ctrl+K) opens the editor with a live preview of your own video.
+* **Elements**: name plate, run timer, shot timeline, splits list, stats bar (pick 2–4 metrics), single metric tiles,
+  text (with placeholders such as `{name} · {club}` or `{hit_factor}`), logos/images, sponsor spots, shapes/bars and
+  the side-by-side gap. Add as many as you like, tick to show or hide, and drag in the list to change what's on top.
+* **Placing**: click an element in the preview and drag it. Use the mouse wheel to resize, or type exact positions in
+  the settings panel. Positions are relative, so the layout works at any resolution and in side-by-side.
+* **Style**: panel shape (clipped, slanted, rounded, square, pill), corner size, corner brackets, warning stripes,
+  borders, any installed font or the built-in one, italic, overall size, every colour (with transparency), and the
+  movement-trace look.
+* **Logos and sponsors**: upload PNG/JPG/SVG/WebP images. Give each shooter their own logo, a club logo and any
+  number of sponsors. Logos can sit before the name, next to the club, or anywhere as their own element. Sponsor spots
+  show all logos at once or rotate through them, and the end screen can show them too. Images are stored inside the
+  project file, so it stays portable.
+* **End screen**: target (IPSC, IPSC Mini, USPSA, IDPA, SRA, steel, your own image, or none), title, background, the
+  four big numbers and the breakdown rows.
+* **Presets**: *Save theme…* / *Load theme…* (the logos travel with the theme, so it can be shared with teammates).
+  *Reset to default* goes back to the standard look.
+
+SRA uses the IPSC target outline. I couldn't find an official drawing of an SRA target with exact measurements, so
+for the exact SRA target, upload a picture of it and choose *Custom image*. The IDPA target is drawn to its
+proportions in simplified form.
+
+## AI features
+
+Both run entirely on your computer: offline, free, and with no extra software to install.
+
+**Shot detection that learns from you.** Every stage you correct teaches the app what *your* shots sound and look
+like compared with everything else on the range (neighbouring bays, steel ringing, wind, a dropped mag).
+* **It learns while you work.** A few seconds after you correct anything by hand (move, add or delete a shot, set
+  the beep or the last shot, review bangs), the app relearns that stage in the background. Each stage has one entry
+  in the AI's memory that is replaced every time, so what it keeps is your final, corrected version. Pending
+  corrections are also learned before you open another stage or quit. (Turn this off in **Settings ▸ AI shot
+  model**; **Learn from this stage now** and learning on export are still there.)
+* **Per shooter.** Every stage is stored with the shooter's name. Besides the general model, each shooter gets a
+  personal model in which their own corrected stages count four times as much, so it adapts to their style
+  (splits, gun, how the recoil looks on their camera). A new shooter starts with the general model and gets their
+  own as soon as they have a corrected stage.
+* **Gun movement from your corrections.** For HUD video, the AI learns from the gun's movement at every bang,
+  measured in the video: the up-flip and return, sideways movement (swinging between targets), movement just
+  before vs after the bang (a hand already moving), muzzle-flash brightness and how quickly the gun reacts. Because
+  it learns these from stages you corrected, it learns what a shot looks like on *your* footage instead of relying
+  on fixed rules. On the test head-cam clip, gun movement alone ranks real shots above other bangs 81 % of the time
+  (50 % = guessing); with the sound it does as well as sound alone there, and should help most where the sound is
+  ambiguous (a neighbouring bay firing at the same moment).
+* **With the shot timer.** When the time and rounds fired are known and the AI is active, it picks the rounds that
+  look most like the shooter's shots (sound + gun movement) instead of simply the loudest bangs.
+* The AI switches on once it has seen 2 stages with at least 20 shots and 5 non-shot bangs. Until then the rules
+  above are used. Its status is shown under *Detection*. HUD and top-down / side-by-side learn separately.
+* With the AI active, every bang gets a probability. Bangs it judges not to be yours show dashed on the timeline as
+  "✕ AI: not a shot"; double-click one to count it anyway, and teach the stage again so it learns from that.
+* What it looks at: how sharp and bright the bang is, how fast it dies away, whether it rings like steel, the timing
+  around it, and the gun's recoil (HUD) or the movement in the picture (other modes).
+* Stages learned by older versions still count; the newer gun-movement measurements are simply missing for them.
+* What it has learned is stored in `IPSC Shot Analyzer/shot_learning.json` in your user data folder
+  (`%APPDATA%` on Windows). **Reset AI…** (same page) forgets it.
+* `python tests/test_learning.py`: trained on 3 synthetic range stages, it found 34 of 35 real shots on two new
+  stages with no false shots, where the plain rules found 28 and counted 19 false ones.
+
+**Automatic shooter tracking (top-down / side-by-side).** A person-detection model (YOLOX-nano, Apache 2.0,
+`ipsc/ai_models/`) finds everyone in the picture. The tracker then follows the shooter by position, direction and
+clothing colour, and bridges short moments where they're hidden behind a wall, barrel or the RO.
+* **Find shooter (AI)**: picks the person who starts moving at the beep and tracks them to the end of the stage.
+* **Click shooter (AI)**: if it picked the wrong person (e.g. the RO), click the right one.
+* **Draw box & track** still works and uses the AI when there's a person in the box. Otherwise, e.g. a camera
+  pointing straight down where people don't look like people, it falls back to the classic tracker.
+
+## Speed
+
+Playback decodes the video in the background, already scaled to the preview size (all cores / GPU), so 4K and
+high-frame-rate clips play smoothly. Stepping frame by frame and scrubbing use direct access instead.
+
+Video analysis is decoded by ffmpeg straight to small frames, on all CPU cores and on the GPU where available,
+read ahead while the analysis runs. Tracking uses 30 positions per second at 640 px wide. Side-by-side analyses both
+videos at once. On a 1080p 60 fps test clip this made the gun-movement check about 2.5× faster and tracking about
+3× faster than the first version, with the same results.
+
+## Limits
+
+* Audio detection works best when the camera is on the shooter. Detection can be confused by very close
+  neighbouring bays, heavy wind noise, or cameras whose limiter flattens rapid strings. Use the orange markers and
+  the shot-count warning to find the shots to check.
+* Visual confirmation is a hint, not a verdict. Leave *Require visual confirmation* off unless the footage is steady.
+* Shot times are as precise as the audio (≈1 ms). The video can only show the nearest frame
+  (≈17 ms at 60 fps, 33 ms at 30 fps).
+
+## Best results at a busy range: shot timer + review
+
+Real head-cam footage taught us that **neighbouring bays can be exactly as loud as your own gun**,
+and at 24-30 fps the recoil is smeared over one frame. So:
+
+1. **Enter the shot timer result** in *Stage setup* → *Shot timer*: the time and the rounds fired.
+   The app then only looks between your beep and that time, merges echoes, and picks exactly that
+   many shots (the loudest). The summary tells you if the timer's time doesn't match your last
+   shot (timers sometimes stop on a neighbour's shot).
+2. **Review bangs… [R]** steps through your shots plus the next-loudest bangs, with a zoomed strip of
+   the gun: **S** = shot, **N** = not a shot. Look for the slide cycling (one blurred frame, often
+   brass) – a gun that only moves stays sharp.
+3. Your scores use the official time when it's entered.
+
+The start beep is the loudest timer tone in the video (beeps from other bays are much quieter).
+
+
+1. **Sound first.** Only sharp, loud bangs are considered. A bang must be about as loud as the other
+   shots of the stage (within ~10 dB on HUD, ~15 dB top-down/side-by-side; the Sensitivity slider moves
+   this ±5 dB). Holster and magazine clicks, hand slaps and gear noise are much quieter, so no amount of
+   gun or hand movement can turn them into shots. Near-misses show as dashed "✕ too quiet" markers.
+2. **Then the picture, as a filter only (experimental, off by default).** On HUD the gun-recoil check can
+   remove loud bangs where the gun didn't flip ("✕ no recoil"). It works on clean 60 fps footage but is
+   unreliable on typical 24-30 fps head-cam video, so it's off unless you tick it.
+3. The AI (when taught) judges the remaining loud bangs ("✕ AI: not a shot").
+
+Double-click any dashed marker to count it as a shot after all.
+
+## Results from Shoot'n Score It
+
+In *Stage setup*, **Fetch results from Shoot'n Score It…**: paste the match link
+(e.g. `https://shootnscoreit.com/event/22/27524/`), press *Fetch match*, pick the shooter and the stage.
+
+**Public results – no account needed.** For matches whose results are public, the app reads SSI's
+public results pages and fills in the stage **time, points, division, club and Major/Minor**, plus the
+stage name. The hit breakdown (A/C/D/M, no-shoots, procedurals) isn't on the public pages: type it in.
+
+**My SSI account – also the hits.** With your own API key (Account settings on shootnscoreit.com) and
+SSI login, everything is filled in, including A/C/D/M, no-shoots, procedurals and DQ. The password is used
+once to log in and never saved; the API key and login are kept in the system keyring.
+
+Either way the app reads only what you ask for, one page at a time, and remembers what it fetched.
+Rounds fired isn't in SSI's results (hits ≠ rounds), so enter that yourself. IPSC-style matches only.
+
+## Top-down / drone video
+
+Person detectors are trained on people seen from the side and don't see them from straight above,
+so top-down video uses its own tracker: it cancels the drone's drift, learns the empty bay, ignores
+shadows and follows the shooter's clothing colours (while avoiding everyone else's, like the RO's).
+
+1. Scrub to a moment where the shooter stands **clear of the RO and others**.
+2. **Draw box & track** around the shooter (or **Click shooter**). The app traces the whole stage from
+   there, forwards and backwards.
+3. Silent video (no start beep): the start signal is set from the shooter's **first movement** (the
+   draw), ~0.2 s before it. Check it and press **B** to correct.
+4. Enter the **shot timer** time (Stage setup, or from Shoot'n Score It): the run lasts until then.
+
+With an angled camera where people are seen from the side, the person detector is used as before.
+Individual shots can't be seen in typical drone footage (1080p/24 fps, shooter ~80 px tall: the gun
+is ~10-15 px and its movement is smaller than the video's compression flicker).
+
+## Ghost overlay: bays lined up
+
+Two runs are filmed separately, so the camera is never in quite the same place. For the ghost overlay
+the app lines the bays up automatically (in the background when the project opens, and before export):
+each video is steadied on its fixed ground points (moving people are ignored), an empty-bay picture is
+made for each, and the two bays are matched on fixed features (barricades, stones, edges). Video 2 and
+shooter 2's trace are then mapped onto video 1's bay every frame, including rotation, height and
+perspective differences and drift during the run. The status bar reports how well it matched; if the
+bays can't be matched (different bay, or a very different viewpoint) you're told and it stays unaligned.
+
+## Splits and echoes
+
+Bangs closer together than the **shortest split** (Detection panel, default 0.10 s) are treated as one
+shot plus its echo or a second noise: the loudest is kept, unless it's a ringing steel plate. Dropped
+bangs show as "✕ echo" on the timeline (double-click to restore). If a split faster than that remains,
+e.g. a shot you added by hand, the summary warns you. Lower the setting only for very fast Open/PCC shooters.
+
+## Sound quality
+
+Listening uses a separate full-quality copy of the sound (stereo, decoded at your sound card's own rate,
+played sample for sample). Shot detection uses its own lighter copy. If a camera's two microphone channels
+are out of step, the app uses the stronger channel instead of averaging them, which would cancel shots.
+Many action cameras filter their sound heavily (little above 5 kHz), so the recording itself can sound dull.
+
+## No sound?
+
+**Settings ▸ Sound ▸ Test sound** (also under Help ▸ Test sound) plays a short tone and shows which sound engine and output device were used, or
+why none could be opened. Details are written to `audio.log` in the app's data folder
+(`%APPDATA%\IPSC Shot Analyzer`). Sound is played with PortAudio (the `sounddevice` package), with
+Qt's audio output as a fallback. The same page lets you pick another output (headphones, HDMI) by the name your system gives it, and set the
+volume. *Playback quality* is Standard (the 24 kHz analysis copy) by default; High quality plays a full copy
+decoded at the sound card's own rate. It only affects listening in the app, not analysis or export.
+
+## Saved shooters
+
+Each shooter's name, club, division, classification, power factor, logos and sponsors are remembered
+when you press OK in *Stage setup* (untick **Remember this shooter** to skip). On the next stage:
+
+* **New stage** starts with the same shooter(s), video type and sport - just pick the video and enter the hits.
+* **Saved shooter** at the top of each shooter's section fills everything in for anyone on the list.
+* Division and class are remembered per sport (e.g. Production Optics in IPSC, Carry Optics in USPSA).
+* Change a detail and press OK to update the saved shooter; **Delete** removes them from the list.
+* Hits, points, penalties and DQ are never carried over.
+
+The list (with its logo images) is `shooters.json` in the app's data folder
+(`%APPDATA%\IPSC Shot Analyzer` on Windows), so you can back it up or copy it to another PC.
+
+## Tests
+
+`python tests/test_detect.py` generates a synthetic stage video with a known beep and known shots and checks the
+detection (expected error < 5 ms). `python tests/test_export.py` renders all four layouts.

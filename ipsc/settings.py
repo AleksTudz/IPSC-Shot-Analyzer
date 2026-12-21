@@ -1,0 +1,94 @@
+"""App-wide settings (File ▸ Settings…), kept in settings.json in the app's data folder.
+
+Everything that isn't about the video being analysed lives here: detection defaults, the AI shot
+model, sound, export defaults, the default overlay, and a few general options. Per-stage things
+(beep, shots, gun area, trace, shooter results) stay in the project file.
+"""
+from __future__ import annotations
+
+import json
+import os
+from dataclasses import asdict, dataclass, fields
+from typing import Optional
+
+from .learn import data_dir
+
+FILE_NAME = "settings.json"
+
+
+@dataclass
+class AppSettings:
+    # detection
+    sensitivity: int = 50                # 0..100
+    min_split_ms: int = 100              # shortest split
+    require_visual: bool = False         # top-down / side-by-side: bang must show movement or flash
+    recoil_check: bool = False           # HUD: only bangs where the gun recoils (experimental)
+    recoil_strictness: int = 50          # 0..100
+    ask_timer: bool = True               # ask for the shot timer result when analysing
+    # AI shot model
+    use_ai: bool = True
+    auto_teach: bool = True              # learn from each exported stage
+    learn_while_editing: bool = True     # learn in the background whenever you correct shots by hand
+    # sound
+    sound_device: str = ""               # "" = the system's default output
+    volume: int = 100                    # 0..100
+    hq_playback: bool = False            # True: full-quality copy at the sound card's rate; False: standard
+    # video
+    preview_max_w: int = 1280            # preview decoding width cap (lower = smoother on slow PCs)
+    hwaccel: bool = True                 # use the graphics card to decode video
+    # new stages
+    start_like_last: bool = True         # new stage starts with the last stage's shooters / type / sport
+    default_theme: str = ""              # saved overlay theme file for new stages ("" = built-in look)
+    # export defaults for new stages
+    preroll: float = 2.0
+    postroll: float = 1.5
+    end_screen: float = 6.0
+    max_height: int = 1080
+    crf: int = 18
+    ghost_opacity: float = 0.30
+
+    # ------------------------------------------------------------------------------------
+    @classmethod
+    def load(cls, path=None) -> "AppSettings":
+        path = path or data_dir() / FILE_NAME
+        try:
+            d = json.loads(open(path, encoding="utf-8").read())
+        except (OSError, ValueError):
+            return cls()
+        known = {f.name: f.type for f in fields(cls)}
+        s = cls()
+        for k, v in d.items():
+            if k in known:
+                try:
+                    setattr(s, k, type(getattr(s, k))(v))
+                except (TypeError, ValueError):
+                    pass
+        return s
+
+    def save(self, path=None):
+        path = path or data_dir() / FILE_NAME
+        tmp = str(path) + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as fh:
+            json.dump(asdict(self), fh, indent=1)
+        os.replace(tmp, path)
+
+    def apply_export_defaults(self, export) -> None:
+        """Fill a new project's export settings from these defaults."""
+        for k in ("preroll", "postroll", "end_screen", "max_height", "crf", "ghost_opacity"):
+            if hasattr(export, k):
+                setattr(export, k, getattr(self, k))
+
+
+_current: Optional[AppSettings] = None
+
+
+def get() -> AppSettings:
+    global _current
+    if _current is None:
+        _current = AppSettings.load()
+    return _current
+
+
+def set_current(s: AppSettings):
+    global _current
+    _current = s

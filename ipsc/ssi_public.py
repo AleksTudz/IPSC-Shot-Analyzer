@@ -1,0 +1,316 @@
+"""Public Shoot'n Score It results – no account or API key needed.
+
+Uses the results pages that SSI shows to anyone for matches with public results:
+  /ipsc/results/match/{id}/selection/        list of stages and their result pages
+  /ipsc/results/stage/{stage}/…/             per-stage table: time, points, hit factor, name, division, club
+
+These pages have the stage time, points and hit factor, but NOT the hit breakdown
+(A/C/D/M, no-shoots, procedurals) – that needs the API (your own SSI account + API key).
+
+Pages are read politely: on request only, one at a time, each page fetched once per session.
+Columns are found by their header text, not by position, so small layout changes don't break it.
+"""
+from __future__ import annotations
+
+import re
+import ssl
+import threading
+import unicodedata
+import urllib.error
+import urllib.request
+from dataclasses import dataclass, field
+from html.parser import HTMLParser
+from typing import Dict, List, Optional, Tuple
+
+from .ssi import SSIError, parse_match_url
+
+BASE = "https://shootnscoreit.com"
+TIMEOUT = 25.0
+USER_AGENT = "IPSC-Shot-Analyzer (desktop; reads public results on request)"
+
+
+@dataclass
+class PublicStage:
+    id: str
+    number: int
+    name: str
+    result_urls: List[Tuple[str, str]] = field(default_factory=list)   # (label, url), divisions first
+    combined_url: str = ""
+
+
+@dataclass
+class PublicRow:
+    first_name: str
+    last_name: str
+    division: str = ""
+    power_factor: str = ""        # "Major"/"Minor" when the division carries a +/- marker
+    category: str = ""
+    club: str = ""
+    points: Optional[float] = None
+    time: Optional[float] = None
+    hit_factor: Optional[float] = None
+    stage_pct: Optional[float] = None
+    place: str = ""
+
+    @property
+    def label(self) -> str:
+        return " · ".join(x for x in (f"{self.first_name} {self.last_name}".strip(), self.division, self.club) if x)
+
+
+@dataclass
+class PublicMatch:
+    id: str
+    name: str
+    stages: List[PublicStage]
+
+
+def _norm(s: str) -> str:
+    """Case-, accent- and space-insensitive form for matching names and headers."""
+    s = unicodedata.normalize("NFKD", s or "")
+    s = "".join(ch for ch in s if not unicodedata.combining(ch))
+    return re.sub(r"[\s_.]+", "", s).casefold()
+
+
+def _num(s: str) -> Optional[float]:
+    s = (s or "").strip().replace(",", ".").rstrip("s%").strip()
+    try:
+        return float(s)
+    except ValueError:
+        return None
+
+
+# ------------------------------------------------------------------------------------------
+# tiny HTML readers (stdlib only)
+# ------------------------------------------------------------------------------------------
+class _Links(HTMLParser):
+    def __init__(self):
+        super().__init__()
+        self.links: List[Tuple[str, str]] = []
+        self._href, self._text = None, []
+        self.title, self._in_title = "", False
+        self.h: List[str] = []
+        self._in_h = False
+
+    def handle_starttag(self, tag, attrs):
+        if tag == "a":
+            self._href, self._text = dict(attrs).get("href"), []
+        elif tag == "title":
+            self._in_title = True
+        elif tag in ("h1", "h2"):
+            self._in_h, self._htext = True, []
+
+    def handle_endtag(self, tag):
+        if tag == "a" and self._href is not None:
+            self.links.append((self._href, " ".join("".join(self._text).split())))
+            self._href = None
+        elif tag == "title":
+            self._in_title = False
+        elif tag in ("h1", "h2") and self._in_h:
+            self._in_h = False
+            self.h.append(" ".join("".join(self._htext).split()))
+
+    def handle_data(self, data):
+        if self._href is not None:
+            self._text.append(data)
+        if self._in_title:
+            self.title += data
+        if self._in_h:
+            self._htext.append(data)
+
+
+class _Tables(HTMLParser):
+    """All tables as lists of rows of cell texts (<br> becomes a space)."""
+
+    def __init__(self):
+        super().__init__()
+        self.tables: List[List[List[str]]] = []
+        self._depth = 0
+        self._row: Optional[List[str]] = None
+        self._cell: Optional[List[str]] = None
+
+    def handle_starttag(self, tag, attrs):
+        if tag == "table":
+            self._depth += 1
+            self.tables.append([])
+        elif tag == "tr" and self._depth:
+            self._row = []
+        elif tag in ("td", "th") and self._row is not None:
+            self._cell = []
+        elif tag == "br" and self._cell is not None:
+            self._cell.append(" ")
+
+    def handle_endtag(self, tag):
+        if tag in ("td", "th") and self._cell is not None and self._row is not None:
+            self._row.append(" ".join("".join(self._cell).split()))
+            self._cell = None
+        elif tag == "tr" and self._row is not None:
+            if self._row and self.tables:
+                self.tables[-1].append(self._row)
+            self._row = None
+        elif tag == "table" and self._depth:
+            self._depth -= 1
+
+    def handle_data(self, data):
+        if self._cell is not None:
+            self._cell.append(data)
+
+
+# header text -> field; matched after _norm()
+COLUMNS = {
+    "stage%": "stage_pct", "stagepct": "stage_pct", "hitfactor": "hit_factor", "hf": "hit_factor",
+    "pts": "points", "points": "points", "time": "time", "firstname": "first_name", "lastname": "last_name",
+    "div": "division", "division": "division", "cat": "category", "category": "category", "club": "club",
+}
+
+
+def parse_stage_table(html: str) -> List[PublicRow]:
+    p = _Tables()
+    p.feed(html)
+    for table in p.tables:
+        if not table:
+            continue
+        cols = {}
+        for k, h in enumerate(table[0]):
+            key = COLUMNS.get(_norm(h))
+            if key and key not in cols:        # 'STAGE PTS' isn't 'PTS'; first exact match wins
+                cols[key] = k
+        if not {"time", "first_name", "last_name"} <= set(cols):
+            continue
+        rows = []
+        for r in table[1:]:
+            if len(r) < len(table[0]) - 1:
+                continue
+            g = lambda f: r[cols[f]] if f in cols and cols[f] < len(r) else ""   # noqa: E731
+            div = g("division")
+            pf = ""
+            m = re.match(r"^(.*?)\s*([+-])$", div)
+            if m:                              # e.g. 'Production-' / 'Open+': minor / major marker
+                div, pf = m.group(1).strip(), "Major" if m.group(2) == "+" else "Minor"
+            cat = g("category")
+            rows.append(PublicRow(first_name=g("first_name"), last_name=g("last_name"), division=div,
+                                  power_factor=pf, category="" if cat.startswith("-") else cat, club=g("club").strip("-"),
+                                  points=_num(g("points")), time=_num(g("time")), hit_factor=_num(g("hit_factor")),
+                                  stage_pct=_num(g("stage_pct")), place=r[0] if r else ""))
+        if rows:
+            return rows
+    raise SSIError("Couldn't read the results table on Shoot'n Score It – the page layout may have changed.")
+
+
+def parse_selection(html: str) -> Tuple[str, List[PublicStage]]:
+    p = _Links()
+    p.feed(html)
+    stages: Dict[str, PublicStage] = {}
+    order: List[str] = []
+    current: Optional[PublicStage] = None
+    for href, text in p.links:
+        if not href:
+            continue
+        m = re.search(r"/event/stage/\d+/(\d+)/?", href)
+        if m:
+            sid = m.group(1)
+            if sid not in stages:
+                mm = re.match(r"^\s*(\d+)\s*[.:)-]?\s*(.*)$", text)
+                num, name = (int(mm.group(1)), mm.group(2).strip()) if mm else (len(order) + 1, text)
+                stages[sid] = PublicStage(id=sid, number=num, name=name)
+                order.append(sid)
+            current = stages[sid]
+            continue
+        m = re.search(r"/ipsc/results/stage/(\d+)/(.*)", href)
+        if m:
+            sid, rest = m.group(1), m.group(2)
+            st = stages.get(sid) or current
+            if st is None:
+                continue
+            url = href if href.startswith("http") else BASE + href
+            if "combined" in rest or _norm(text) == "combined":
+                st.combined_url = st.combined_url or url
+            elif "/cat/" not in rest:
+                st.result_urls.append((text, url))
+    title = " ".join(p.title.split())
+    name = next((h for h in p.h if h and "result" not in h.lower()), "") or title
+    return name, [stages[s] for s in order]
+
+
+# ------------------------------------------------------------------------------------------
+# fetching
+# ------------------------------------------------------------------------------------------
+class PublicClient:
+    _lock = threading.Lock()
+
+    def __init__(self, base: str = BASE):
+        self.base = base.rstrip("/")
+        self._pages: Dict[str, str] = {}
+
+    def _get(self, url: str) -> str:
+        if url.startswith(BASE) and self.base != BASE:
+            url = self.base + url[len(BASE):]
+        if url in self._pages:
+            return self._pages[url]
+        req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT, "Accept": "text/html"})
+        with PublicClient._lock:                     # one page at a time
+            try:
+                with urllib.request.urlopen(req, timeout=TIMEOUT, context=ssl.create_default_context()) as r:
+                    html = r.read().decode("utf-8", "replace")
+            except urllib.error.HTTPError as e:
+                if e.code in (401, 403):
+                    raise SSIError("These results aren't public – use your SSI account and API key instead.") from e
+                if e.code == 404:
+                    raise SSIError("Shoot'n Score It has no public results at that link.") from e
+                if e.code in (429, 503):
+                    raise SSIError("Shoot'n Score It is busy – try again in a minute.") from e
+                raise SSIError(f"Shoot'n Score It answered HTTP {e.code}.") from e
+            except (urllib.error.URLError, TimeoutError, OSError) as e:
+                raise SSIError(f"Couldn't reach shootnscoreit.com ({getattr(e, 'reason', e)}).") from e
+        self._pages[url] = html
+        return html
+
+    def match(self, url: str) -> PublicMatch:
+        ct, mid = parse_match_url(url)
+        name, stages = parse_selection(self._get(f"{self.base}/ipsc/results/match/{mid}/selection/"))
+        if not stages:
+            raise SSIError("No public stage results for this match (yet).")
+        return PublicMatch(id=mid, name=name, stages=sorted(stages, key=lambda s: s.number))
+
+    def stage_rows(self, stage: PublicStage) -> List[PublicRow]:
+        """Everyone's result on this stage: the combined list, else every division list."""
+        urls = [stage.combined_url] if stage.combined_url else [u for _, u in stage.result_urls]
+        rows: List[PublicRow] = []
+        seen = set()
+        for u in urls:
+            try:
+                got = parse_stage_table(self._get(u))
+            except SSIError:
+                if stage.combined_url:
+                    urls.extend(u2 for _, u2 in stage.result_urls)   # combined failed: try divisions
+                    stage.combined_url = ""
+                continue
+            for r in got:
+                k = (_norm(r.first_name), _norm(r.last_name), r.division)
+                if k not in seen:
+                    seen.add(k)
+                    rows.append(r)
+        if not rows:
+            raise SSIError(f"No public results for stage {stage.number}.")
+        return rows
+
+    @staticmethod
+    def find(rows: List[PublicRow], first: str, last: str) -> Optional[PublicRow]:
+        f, l_ = _norm(first), _norm(last)
+        exact = [r for r in rows if _norm(r.first_name) == f and _norm(r.last_name) == l_]
+        if exact:
+            return exact[0]
+        return next((r for r in rows if _norm(r.last_name) == l_ and _norm(r.first_name).startswith(f[:1])), None)
+
+
+def apply_row(sh, row: PublicRow):
+    """Time, points, division, club and power factor into a stage's Shooter (hits aren't public)."""
+    if row.points is not None:
+        sh.score = row.points
+    if row.time is not None:
+        sh.official_time = row.time
+    if row.division:
+        sh.discipline = row.division
+    if row.power_factor:
+        sh.power_factor = row.power_factor
+    if row.club:
+        sh.club = row.club

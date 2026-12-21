@@ -1,0 +1,564 @@
+"""Start-of-session dialog: mode, sport, video(s), shooter info, score, logos and sponsors."""
+from __future__ import annotations
+
+import copy
+
+from PySide6.QtCore import QSize, Qt
+from PySide6.QtGui import QIcon, QImage, QPixmap
+from PySide6.QtWidgets import (QCheckBox, QComboBox, QDialog, QDialogButtonBox, QDoubleSpinBox, QFileDialog,
+                               QFormLayout, QGridLayout, QGroupBox, QHBoxLayout, QLabel, QLineEdit,
+                               QListWidget, QListWidgetItem, QMessageBox, QPushButton, QScrollArea, QSpinBox,
+                               QVBoxLayout, QWidget)
+
+from .. import scoring
+from ..media import is_file
+from ..models import LAYOUT_GHOST, LAYOUT_PANELS, MODE_SBS, MODES, Project, Shooter, Track
+from ..roster import Profile, Roster, profile_from_shooter
+from ..theme import Asset
+
+VIDEO_FILTER = "Video (*.mp4 *.mov *.m4v *.avi *.mkv *.MP4 *.MOV);;All files (*)"
+IMAGE_FILTER = "Images (*.png *.jpg *.jpeg *.svg *.webp *.bmp)"
+
+
+def _icon(a: Asset) -> QIcon:
+    img = QImage.fromData(a.bytes())
+    return QIcon(QPixmap.fromImage(img.scaled(60, 30, Qt.KeepAspectRatio, Qt.SmoothTransformation))) \
+        if not img.isNull() else QIcon()
+
+
+class ShooterForm(QGroupBox):
+    def __init__(self, title: str, track: Track, dlg: "SetupDialog", parent=None):
+        super().__init__(title, parent)
+        self.track, self.dlg = track, dlg
+        self.profile: Profile | None = None
+        sh = track.shooter
+        lay = QFormLayout(self)
+
+        # saved shooters
+        row = QHBoxLayout()
+        self.saved = QComboBox()
+        self.saved.setToolTip("Fills in name, club, division, class, power factor, logos and sponsors.\n"
+                              "Hits and points are always per stage.")
+        self.saved.activated.connect(self._pick_saved)
+        self.del_saved = QPushButton("Delete")
+        self.del_saved.setToolTip("Remove the chosen shooter from the saved list")
+        self.del_saved.clicked.connect(self._delete_saved)
+        row.addWidget(self.saved, 1)
+        row.addWidget(self.del_saved)
+        lay.addRow("Saved shooter", row)
+        ssi_btn = QPushButton("Fetch results from Shoot'n Score It…")
+        ssi_btn.setToolTip("Paste the match link, pick the shooter and stage: hits, points, time and DQ "
+                           "are filled in for you.")
+        ssi_btn.clicked.connect(self._fetch_ssi)
+        lay.addRow("Match results", ssi_btn)
+        self.ssi_note = QLabel("")
+        self.ssi_note.setStyleSheet("color:#7c7")
+        self.ssi_note.setWordWrap(True)
+        self.ssi_note.setVisible(False)
+        lay.addRow("", self.ssi_note)
+        self.remember = QCheckBox("Remember this shooter for later stages (name, club, division, class, "
+                                  "logos, sponsors)")
+        self.remember.setChecked(True)
+        lay.addRow(self.remember)
+
+        row = QHBoxLayout()
+        self.video = QLineEdit(track.video_path)
+        btn = QPushButton("Browse…")
+        btn.clicked.connect(self._browse)
+        row.addWidget(self.video, 1)
+        row.addWidget(btn)
+        lay.addRow("Video file", row)
+
+        self.first = QLineEdit(sh.first_name)
+        self.last = QLineEdit(sh.last_name)
+        self.display = QLineEdit(sh.display_name or sh.auto_display_name())
+        self.display.setPlaceholderText("Shown on screen, e.g. J. Andersson")
+        self._display_touched = bool(sh.display_name) and sh.display_name != sh.auto_display_name()
+        self.display.textEdited.connect(lambda _: setattr(self, "_display_touched", True))
+        self.first.textChanged.connect(self._auto_name)
+        self.last.textChanged.connect(self._auto_name)
+        lay.addRow("First name", self.first)
+        lay.addRow("Last name", self.last)
+        lay.addRow("Name on screen", self.display)
+        self.club = QLineEdit(sh.club)
+        lay.addRow("Club", self.club)
+        self.disc = QComboBox()
+        self.disc.setEditable(True)
+        lay.addRow("Division", self.disc)
+        self.cls = QComboBox()
+        self.cls.setEditable(True)
+        lay.addRow("Classification", self.cls)
+
+        # hit-factor scoring (IPSC / USPSA / SRA)
+        self.hf_box = QWidget()
+        g = QGridLayout(self.hf_box)
+        g.setContentsMargins(0, 0, 0, 0)
+        self.spins = {}
+        for col, (lab, attr) in enumerate([("Alpha", "alpha"), ("Charlie", "charlie"), ("Delta", "delta"),
+                                           ("Mike", "mike"), ("No-shoot", "no_shoot"), ("Procedural", "procedurals")]):
+            g.addWidget(QLabel(lab), 0, col)
+            sp = QSpinBox()
+            sp.setRange(0, 999)
+            sp.setValue(getattr(sh, attr))
+            sp.valueChanged.connect(self._auto_points)
+            g.addWidget(sp, 1, col)
+            self.spins[attr] = sp
+        self.pf = QComboBox()
+        self.pf.addItems(["Minor", "Major"])
+        self.pf.setCurrentText(sh.power_factor or "Minor")
+        self.pf.currentIndexChanged.connect(self._auto_points)
+        g.addWidget(QLabel("Power factor"), 2, 0, 1, 2)
+        g.addWidget(self.pf, 2, 2, 1, 2)
+        lay.addRow("Hits", self.hf_box)
+        prow = QHBoxLayout()
+        self.score = QDoubleSpinBox()
+        self.score.setRange(-999, 9999)
+        self.score.setDecimals(1)
+        self.score.setValue(sh.score)
+        self.auto = QCheckBox("Calculate from hits")
+        self.auto.setChecked(sh.score == 0 or abs(sh.score - scoring.ipsc_points(sh)) < 1e-6)
+        self.auto.toggled.connect(self._auto_points)
+        prow.addWidget(self.score)
+        prow.addWidget(self.auto)
+        self.points_row = QWidget()
+        self.points_row.setLayout(prow)
+        lay.addRow("Points", self.points_row)
+        self.points_label = lay.labelForField(self.points_row)
+        self.hf_label = lay.labelForField(self.hf_box)
+
+        # IDPA
+        self.idpa_box = QWidget()
+        g = QGridLayout(self.idpa_box)
+        g.setContentsMargins(0, 0, 0, 0)
+        self.idpa = {}
+        for col, (lab, attr) in enumerate([("−0", "idpa_down0"), ("−1", "idpa_down1"), ("−3", "idpa_down3"),
+                                           ("Miss", "idpa_miss"), ("PE", "idpa_pe"), ("HNT", "idpa_hnt"),
+                                           ("FTDR", "idpa_ftdr")]):
+            g.addWidget(QLabel(lab), 0, col)
+            sp = QSpinBox()
+            sp.setRange(0, 999)
+            sp.setValue(getattr(sh, attr))
+            g.addWidget(sp, 1, col)
+            self.idpa[attr] = sp
+        lay.addRow("IDPA hits / penalties", self.idpa_box)
+        self.idpa_label = lay.labelForField(self.idpa_box)
+        # result from the RO's shot timer: the app then only looks between the beep and that
+        # time, and picks exactly this many shots (neighbouring bays can't add any)
+        trow = QHBoxLayout()
+        self.otime = QDoubleSpinBox()
+        self.otime.setRange(0, 999.99)
+        self.otime.setDecimals(2)
+        self.otime.setSuffix(" s")
+        self.otime.setSpecialValueText("not entered")
+        self.otime.setValue(sh.official_time)
+        self.rounds = QSpinBox()
+        self.rounds.setRange(0, 999)
+        self.rounds.setSpecialValueText("not entered")
+        self.rounds.setValue(sh.rounds_fired)
+        trow.addWidget(QLabel("Time"))
+        trow.addWidget(self.otime)
+        trow.addWidget(QLabel("Rounds fired"))
+        trow.addWidget(self.rounds)
+        trow.addStretch(1)
+        tw = QWidget()
+        tw.setLayout(trow)
+        tw.setToolTip("From the RO's shot timer / score sheet. Strongly recommended at busy ranges:\n"
+                      "bangs after the official time are ignored, and the app picks exactly\n"
+                      "this many shots - so shots from neighbouring bays can't be counted.")
+        lay.addRow("Shot timer", tw)
+        self.dq = QCheckBox("Disqualified (DQ)")
+        self.dq.setChecked(sh.dq)
+        lay.addRow(self.dq)
+
+        # logos + sponsors
+        self.logo_cb, self.club_logo_cb = QComboBox(), QComboBox()
+        for cb, attr, lab in ((self.logo_cb, "logo_id", "Own / team logo"), (self.club_logo_cb, "club_logo_id",
+                                                                             "Club logo")):
+            r = QHBoxLayout()
+            r.addWidget(cb, 1)
+            b = QPushButton("Upload…")
+            b.clicked.connect(lambda _, cb=cb: self._upload_into(cb))
+            r.addWidget(b)
+            lay.addRow(lab, r)
+        self.sponsors = QListWidget()
+        self.sponsors.setIconSize(QSize(60, 30))
+        self.sponsors.setMaximumHeight(110)
+        r = QVBoxLayout()
+        r.addWidget(self.sponsors)
+        b = QPushButton("Upload sponsor logos…")
+        b.clicked.connect(self._upload_sponsors)
+        r.addWidget(b)
+        lay.addRow("Sponsors", r)
+        self.refresh_assets()
+
+    # -- saved shooters -----------------------------------------------------------
+    def refresh_saved(self):
+        key = self.profile.key if self.profile else Profile(first_name=self.first.text(),
+                                                            last_name=self.last.text()).key
+        self.saved.clear()
+        self.saved.addItem("— choose a saved shooter —" if self.dlg.roster.profiles
+                           else "(no saved shooters yet – they're saved when you press OK)", "")
+        for p in self.dlg.roster.sorted():
+            self.saved.addItem(p.label, p.key)
+        self.saved.setCurrentIndex(max(0, self.saved.findData(key)))
+        self.del_saved.setEnabled(self.saved.currentIndex() > 0)
+
+    def _pick_saved(self, *_):
+        prof = self.dlg.roster.find(self.saved.currentData() or "")
+        self.del_saved.setEnabled(prof is not None)
+        if prof:
+            self.load_profile(prof)
+
+    def load_profile(self, prof: Profile):
+        """Fill the shooter's details from a saved profile. Hits/points are left alone."""
+        self.profile = prof
+        tmp = Shooter()
+        self.dlg.roster.apply_to(prof, tmp, self.dlg.sport.currentText(), self.dlg.project.assets)
+        for w, v in ((self.first, tmp.first_name), (self.last, tmp.last_name), (self.club, tmp.club)):
+            w.blockSignals(True)
+            w.setText(v)
+            w.blockSignals(False)
+        self.display.setText(tmp.display_name)
+        self._display_touched = bool(prof.display_name)
+        sport = self.dlg.sport.currentText()
+        if sport in prof.divisions:
+            self.disc.setCurrentText(prof.divisions[sport])
+        self.cls.setCurrentText(prof.classifications.get(sport, ""))
+        self.pf.setCurrentText(tmp.power_factor)
+        self.dlg.refresh_assets()
+        self.logo_cb.setCurrentIndex(max(0, self.logo_cb.findData(tmp.logo_id)))
+        self.club_logo_cb.setCurrentIndex(max(0, self.club_logo_cb.findData(tmp.club_logo_id)))
+        for i in range(self.sponsors.count()):
+            it = self.sponsors.item(i)
+            it.setCheckState(Qt.Checked if it.data(Qt.UserRole) in tmp.sponsor_ids else Qt.Unchecked)
+        self.saved.setCurrentIndex(max(0, self.saved.findData(prof.key)))
+        self.del_saved.setEnabled(True)
+
+    def _fetch_ssi(self):
+        from .ssi_dialog import SSIImportDialog
+        dlg = SSIImportDialog(self.first.text(), self.last.text(), self)
+        if not dlg.exec():
+            return
+        if dlg.public_row is not None:
+            self.apply_ssi_public(dlg.match, dlg.stage, dlg.public_row)
+        elif dlg.card is not None:
+            self.apply_ssi(dlg.match, dlg.stage, dlg.competitor, dlg.card)
+
+    def apply_ssi_public(self, match, stage, row):
+        """Public results: time, points, division, club, power factor. Hits stay as they are."""
+        if not scoring.is_hit_factor(self.dlg.sport.currentText()):
+            self.dlg.sport.setCurrentText("IPSC")
+        for w, v in ((self.first, row.first_name), (self.last, row.last_name)):
+            w.blockSignals(True)
+            w.setText(v)
+            w.blockSignals(False)
+        if not self._display_touched:
+            self._auto_name()
+        if row.club:
+            self.club.setText(row.club)
+        if row.division:
+            self.disc.setCurrentText(row.division)
+        if row.power_factor:
+            self.pf.setCurrentText(row.power_factor)
+        if row.points is not None:
+            self.auto.setChecked(False)
+            self.score.setValue(row.points)
+        if row.time is not None:
+            self.otime.setValue(row.time)
+        if not self.dlg.stage.text().strip():
+            self.dlg.stage.setText(f"Stage {stage.number}" + (f" – {stage.name}" if stage.name else ""))
+        hf = f" · HF {row.hit_factor:.4f}" if row.hit_factor else ""
+        self.ssi_note.setText(f"✓ Public results from Shoot'n Score It: stage {stage.number} – {row.points or 0:g} pts, "
+                              f"{row.time or 0:.2f} s{hf}. Hits (A/C/D/M) aren't public: enter them, or use "
+                              "your SSI account. Enter rounds fired yourself.")
+        self.ssi_note.setVisible(True)
+
+    def apply_ssi(self, match, stage, comp, card):
+        """Fill the form from a Shoot'n Score It scorecard."""
+        from .. import ssi
+        if not scoring.is_hit_factor(self.dlg.sport.currentText()):
+            self.dlg.sport.setCurrentText("IPSC")
+        tmp = Shooter()
+        ssi.apply_scorecard(tmp, comp, card)
+        for w, v in ((self.first, tmp.first_name), (self.last, tmp.last_name)):
+            w.blockSignals(True)
+            w.setText(v)
+            w.blockSignals(False)
+        self.display.setText(tmp.display_name)
+        self._display_touched = False
+        if comp.club:
+            self.club.setText(comp.club)
+        if comp.division:
+            self.disc.setCurrentText(comp.division)
+        self.pf.setCurrentText(tmp.power_factor)
+        for attr in ("alpha", "charlie", "delta", "mike", "no_shoot", "procedurals"):
+            self.spins[attr].setValue(getattr(tmp, attr))
+        if card.points is not None:
+            self.auto.setChecked(False)
+            self.score.setValue(card.points)
+        if card.time is not None:
+            self.otime.setValue(card.time)
+        self.dq.setChecked(card.dq)
+        if not self.dlg.stage.text().strip():
+            self.dlg.stage.setText(f"Stage {stage.number}" + (f" – {stage.name}" if stage.name else ""))
+        hf = f" · HF {card.hit_factor:.4f}" if card.hit_factor else ""
+        self.ssi_note.setText(f"✓ From Shoot'n Score It: {match.name}, stage {stage.number} – "
+                              f"{card.a}A {card.c}C {card.d}D {card.miss}M, {card.time or 0:.2f} s{hf}. "
+                              "Enter rounds fired yourself (SSI only has hits).")
+        self.ssi_note.setVisible(True)
+
+    def _delete_saved(self):
+        prof = self.dlg.roster.find(self.saved.currentData() or "")
+        if not prof:
+            return
+        if QMessageBox.question(self, "Delete saved shooter",
+                                f"Remove {prof.label} from the saved shooters?\n"
+                                "This stage keeps the details that are filled in now.") != QMessageBox.Yes:
+            return
+        self.dlg.roster.remove(prof.key)
+        self.dlg.save_roster()
+        self.profile = None
+        self.remember.setChecked(False)
+        self.dlg.refresh_saved()
+
+    # -- sport-dependent fields --------------------------------------------------
+    def set_sport(self, sport: str):
+        sh = self.track.shooter
+        cur = self.disc.currentText() or sh.discipline
+        if self.profile and sport in self.profile.divisions:
+            cur = self.profile.divisions[sport]
+        self.disc.clear()
+        self.disc.addItems(scoring.DIVISIONS.get(sport, []))
+        self.disc.setCurrentText(cur)
+        cur = self.cls.currentText() or sh.classification
+        if self.profile and sport in self.profile.classifications:
+            cur = self.profile.classifications[sport]
+        self.cls.clear()
+        self.cls.addItems(scoring.CLASSES.get(sport, [""]))
+        self.cls.setCurrentText(cur)
+        hf = scoring.is_hit_factor(sport)
+        for w in (self.hf_box, self.points_row, self.points_label, self.hf_label):
+            w.setVisible(hf)
+        for w in (self.idpa_box, self.idpa_label):
+            w.setVisible(not hf)
+
+    def _auto_points(self, *_):
+        self.score.setEnabled(not self.auto.isChecked())
+        if self.auto.isChecked():
+            tmp = Shooter(**{k: s.value() for k, s in self.spins.items()}, power_factor=self.pf.currentText())
+            self.score.setValue(scoring.ipsc_points(tmp))
+
+    # -- assets -------------------------------------------------------------------
+    def refresh_assets(self):
+        sh = self.track.shooter
+        assets = self.dlg.project.assets
+        for cb, cur in ((self.logo_cb, self.logo_cb.currentData() if self.logo_cb.count() else sh.logo_id),
+                        (self.club_logo_cb, self.club_logo_cb.currentData() if self.club_logo_cb.count()
+                         else sh.club_logo_id)):
+            cb.clear()
+            cb.addItem("(none)", "")
+            for a in assets.values():
+                cb.addItem(_icon(a), a.name, a.id)
+            cb.setCurrentIndex(max(0, cb.findData(cur)))
+        checked = {self.sponsors.item(i).data(Qt.UserRole) for i in range(self.sponsors.count())
+                   if self.sponsors.item(i).checkState() == Qt.Checked} if self.sponsors.count() else set(sh.sponsor_ids)
+        self.sponsors.clear()
+        for a in assets.values():
+            it = QListWidgetItem(_icon(a), a.name)
+            it.setData(Qt.UserRole, a.id)
+            it.setFlags(it.flags() | Qt.ItemIsUserCheckable)
+            it.setCheckState(Qt.Checked if a.id in checked else Qt.Unchecked)
+            self.sponsors.addItem(it)
+
+    def _add_files(self, files):
+        ids = []
+        for f in files:
+            a = Asset.from_file(f)
+            if QImage.fromData(a.bytes()).isNull():
+                QMessageBox.warning(self, "Image", f"Couldn't read {f} as an image.")
+                continue
+            self.dlg.project.assets[a.id] = a
+            ids.append(a.id)
+        self.dlg.refresh_assets()
+        return ids
+
+    def _upload_into(self, cb):
+        f, _ = QFileDialog.getOpenFileName(self, "Choose logo", "", IMAGE_FILTER)
+        if f:
+            ids = self._add_files([f])
+            if ids:
+                cb.setCurrentIndex(cb.findData(ids[0]))
+
+    def _upload_sponsors(self):
+        files, _ = QFileDialog.getOpenFileNames(self, "Choose sponsor logos", "", IMAGE_FILTER)
+        ids = self._add_files(files)
+        for i in range(self.sponsors.count()):
+            if self.sponsors.item(i).data(Qt.UserRole) in ids:
+                self.sponsors.item(i).setCheckState(Qt.Checked)
+
+    # -- misc ----------------------------------------------------------------------
+    def _auto_name(self):
+        if not self._display_touched:
+            s = Shooter(first_name=self.first.text(), last_name=self.last.text())
+            self.display.setText(s.auto_display_name())
+
+    def _browse(self):
+        f, _ = QFileDialog.getOpenFileName(self, "Choose video", "", VIDEO_FILTER)
+        if f:
+            self.video.setText(f)
+
+    def apply(self):
+        t = self.track
+        new_path = self.video.text().strip()
+        if new_path != t.video_path:
+            t.video_path = new_path
+            t.beep_time, t.shots, t.shot_conf, t.stop_time, t.trace, t.rejected = None, [], [], None, [], []
+            t.rejected_why = []
+        sh = t.shooter
+        sh.first_name, sh.last_name = self.first.text().strip(), self.last.text().strip()
+        sh.display_name = self.display.text().strip()
+        sh.club, sh.discipline = self.club.text().strip(), self.disc.currentText().strip()
+        sh.classification = self.cls.currentText().strip()
+        for attr, sp in list(self.spins.items()) + list(self.idpa.items()):
+            setattr(sh, attr, sp.value())
+        sh.power_factor = self.pf.currentText()
+        self._auto_points()
+        sh.score = self.score.value()
+        sh.dq = self.dq.isChecked()
+        sh.official_time = self.otime.value()
+        sh.rounds_fired = self.rounds.value()
+        sh.logo_id = self.logo_cb.currentData() or ""
+        sh.club_logo_id = self.club_logo_cb.currentData() or ""
+        sh.sponsor_ids = [self.sponsors.item(i).data(Qt.UserRole) for i in range(self.sponsors.count())
+                          if self.sponsors.item(i).checkState() == Qt.Checked]
+
+
+class SetupDialog(QDialog):
+    def __init__(self, project: Project | None = None, parent=None):
+        super().__init__(parent)
+        self.setWindowTitle("Stage setup")
+        self.setMinimumWidth(700)
+        self.roster = Roster()
+        new = project is None
+        self.project = copy.deepcopy(project) if project else Project()
+        from .. import settings as app_settings
+        like_last = app_settings.get().start_like_last
+        if new:   # new stages: export defaults and default overlay from Settings
+            st = app_settings.get()
+            st.apply_export_defaults(self.project.export)
+            if st.default_theme:
+                from .settings_dialog import load_theme_file
+                load_theme_file(st.default_theme, self.project)
+        if new and like_last:   # a new stage starts with the last stage's type, sport and layout
+            ls = self.roster.last_setup
+            if ls.get("mode") in MODES:
+                self.project.mode = ls["mode"]
+            if ls.get("sport") in scoring.SPORTS:
+                self.project.sport = ls["sport"]
+            if ls.get("layout") in (LAYOUT_PANELS, LAYOUT_GHOST):
+                self.project.layout = ls["layout"]
+        while len(self.project.tracks) < 2:
+            self.project.tracks.append(Track())
+        outer = QVBoxLayout(self)
+        body = QWidget()
+        lay = QVBoxLayout(body)
+
+        top = QFormLayout()
+        self.mode = QComboBox()
+        for k, v in MODES.items():
+            self.mode.addItem(v, k)
+        self.mode.setCurrentIndex(list(MODES).index(self.project.mode))
+        top.addRow("Video type", self.mode)
+        self.sport = QComboBox()
+        self.sport.addItems(scoring.SPORTS)
+        self.sport.setCurrentText(self.project.sport)
+        top.addRow("Sport / rules", self.sport)
+        self.layout_box = QComboBox()
+        self.layout_box.addItem("Two panels next to each other", LAYOUT_PANELS)
+        self.layout_box.addItem("Ghost overlay – shooter 2 at 70 % translucency (same camera position)", LAYOUT_GHOST)
+        self.layout_box.setCurrentIndex(0 if self.project.layout == LAYOUT_PANELS else 1)
+        top.addRow("Side-by-side layout", self.layout_box)
+        self.stage = QLineEdit(self.project.stage_name)
+        self.stage.setPlaceholderText("e.g. Stage 4 – Swedish Open")
+        top.addRow("Stage name (end screen title)", self.stage)
+        lay.addLayout(top)
+
+        self.f1 = ShooterForm("Shooter 1", self.project.tracks[0], self)
+        self.f2 = ShooterForm("Shooter 2", self.project.tracks[1], self)
+        lay.addWidget(self.f1)
+        lay.addWidget(self.f2)
+        sc = QScrollArea()
+        sc.setWidgetResizable(True)
+        sc.setWidget(body)
+        outer.addWidget(sc, 1)
+
+        bb = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
+        bb.accepted.connect(self._ok)
+        bb.rejected.connect(self.reject)
+        outer.addWidget(bb)
+        self.mode.currentIndexChanged.connect(self._mode_changed)
+        self.sport.currentTextChanged.connect(self._sport_changed)
+        self._sport_changed(self.project.sport)
+        self._mode_changed()
+        self.refresh_saved()
+        if new and like_last:   # ...and with the same shooters, ready for this stage's hits
+            for form, key in zip((self.f1, self.f2), self.roster.last):
+                prof = self.roster.find(key)
+                if prof:
+                    form.load_profile(prof)
+        self.resize(760, 900)
+
+    def refresh_saved(self):
+        self.f1.refresh_saved()
+        self.f2.refresh_saved()
+
+    def save_roster(self) -> bool:
+        try:
+            self.roster.save()
+            return True
+        except OSError as e:
+            QMessageBox.warning(self, "Saved shooters", f"Couldn't save the shooter list:\n{e}")
+            return False
+
+    def refresh_assets(self):
+        self.f1.refresh_assets()
+        self.f2.refresh_assets()
+
+    def _sport_changed(self, sport):
+        self.f1.set_sport(sport)
+        self.f2.set_sport(sport)
+
+    def _mode_changed(self):
+        sbs = self.mode.currentData() == MODE_SBS
+        self.f2.setVisible(sbs)
+        self.layout_box.setEnabled(sbs)
+
+    def _ok(self):
+        pr = self.project
+        pr.mode = self.mode.currentData()
+        pr.sport = self.sport.currentText()
+        pr.layout = self.layout_box.currentData()
+        pr.stage_name = self.stage.text().strip()
+        self.f1.apply()
+        self.f2.apply()
+        n = 2 if pr.mode == MODE_SBS else 1
+        for i in range(n):
+            if not is_file(pr.tracks[i].video_path):
+                QMessageBox.warning(self, "Video missing", f"Choose a video file for shooter {i + 1}.")
+                return
+        if pr.mode != MODE_SBS:
+            pr.tracks = pr.tracks[:1] + [t for t in pr.tracks[1:] if t.video_path]
+        # remember the shooters (details only - never this stage's hits) and this stage's setup
+        keys = []
+        for form in (self.f1, self.f2)[:n]:
+            sh = form.track.shooter
+            if form.remember.isChecked():
+                prof = self.roster.upsert(profile_from_shooter(sh, pr.sport), pr.assets)
+                if prof:
+                    keys.append(prof.key)
+            else:
+                keys.append(Profile(first_name=sh.first_name, last_name=sh.last_name).key)
+        self.roster.last = keys
+        self.roster.last_setup = {"mode": pr.mode, "sport": pr.sport, "layout": pr.layout}
+        self.save_roster()
+        self.accept()

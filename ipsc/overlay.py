@@ -1,0 +1,1229 @@
+"""Overlay renderer shared by the live preview, the overlay editor and the video export.
+
+Everything that's drawn comes from the project's Theme: colours, shape style, font, and a list of
+freely placed elements (name plate, timer, shot timeline, splits, stats bar, metric tiles, text,
+logos, sponsor spots, shapes, gap). Element positions are fractions of the shooter's area, and
+sizes scale with the frame, so the small preview and the full-HD export look the same.
+"""
+from __future__ import annotations
+
+import math
+from pathlib import Path
+from statistics import median
+from typing import Dict, List, Optional, Sequence, Tuple
+
+import cv2
+import numpy as np
+from PySide6.QtCore import QByteArray, QPointF, QRectF, Qt
+from PySide6.QtGui import (QColor, QFont, QFontDatabase, QFontMetricsF, QImage, QPainter, QPainterPath, QPen,
+                           QPolygonF, QRadialGradient)
+
+from . import scoring
+from .models import LAYOUT_GHOST, MODE_HUD, MODE_SBS, MODE_TOPDOWN, Project, Track
+from .targets import draw_target, target_ratio, zone_legend
+from .theme import Element, Theme
+
+FONT_DIR = Path(__file__).resolve().parent / "fonts"
+_bundled_family: Optional[str] = None
+
+
+# ---------------------------------------------------------------------------
+# numpy <-> QImage
+# ---------------------------------------------------------------------------
+def bgr_to_qimage(frame: np.ndarray) -> QImage:
+    rgb = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
+    h, w = rgb.shape[:2]
+    img = QImage(rgb.data, w, h, 3 * w, QImage.Format_RGB888).copy()
+    return img.convertToFormat(QImage.Format_RGB32)
+
+
+def qimage_to_rgb(img: QImage) -> np.ndarray:
+    img = img.convertToFormat(QImage.Format_RGB888)
+    w, h = img.width(), img.height()
+    arr = np.frombuffer(img.constBits(), np.uint8, count=img.bytesPerLine() * h).reshape(h, img.bytesPerLine())
+    return arr[:, : w * 3].reshape(h, w, 3).copy()
+
+
+def even(v: float) -> int:
+    v = int(round(v))
+    return v - (v % 2)
+
+
+def bundled_family() -> str:
+    global _bundled_family
+    if _bundled_family is None:
+        _bundled_family = "Arial Narrow"
+        for f in sorted(FONT_DIR.glob("*.ttf")):
+            fid = QFontDatabase.addApplicationFont(str(f))
+            fams = QFontDatabase.applicationFontFamilies(fid) if fid >= 0 else []
+            if fams:
+                _bundled_family = fams[0]
+    return _bundled_family
+
+
+# ---------------------------------------------------------------------------
+# text helpers
+# ---------------------------------------------------------------------------
+def text_w(f: QFont, s: str) -> float:
+    return QFontMetricsF(f).horizontalAdvance(s)
+
+
+def text_box_h(f: QFont) -> float:
+    fm = QFontMetricsF(f)
+    return fm.ascent() + fm.descent()
+
+
+def draw_text(p: QPainter, x: float, y: float, s: str, f: QFont, color: QColor, align=Qt.AlignLeft,
+              max_w: Optional[float] = None) -> float:
+    """y = top of the text box. Returns drawn width."""
+    fm = QFontMetricsF(f)
+    if max_w is not None and fm.horizontalAdvance(s) > max_w:
+        s = fm.elidedText(s, Qt.ElideRight, max_w)
+    w = fm.horizontalAdvance(s)
+    if align == Qt.AlignRight:
+        x -= w
+    elif align == Qt.AlignHCenter:
+        x -= w / 2
+    p.setFont(f)
+    p.setPen(color)
+    p.drawText(QPointF(x, y + fm.ascent()), s)
+    return w
+
+
+def lerp_color(a: QColor, b: QColor, k: float) -> QColor:
+    k = max(0.0, min(1.0, k))
+    return QColor(int(a.red() + (b.red() - a.red()) * k), int(a.green() + (b.green() - a.green()) * k),
+                  int(a.blue() + (b.blue() - a.blue()) * k), int(a.alpha() + (b.alpha() - a.alpha()) * k))
+
+
+def with_alpha(c: QColor, a: int) -> QColor:
+    c = QColor(c)
+    c.setAlpha(max(0, min(255, int(a))))
+    return c
+
+
+# ---------------------------------------------------------------------------
+# Style: the theme turned into colours, fonts and shapes
+# ---------------------------------------------------------------------------
+class Style:
+    def __init__(self, theme: Theme, assets: Optional[dict] = None):
+        self.t = theme
+        self.assets = assets or {}
+        self._img: Dict[str, QImage] = {}
+        self.family = theme.font_family or bundled_family()
+
+    def col(self, key: str) -> QColor:
+        if key and key.startswith("#"):
+            return QColor(key)
+        return QColor(self.t.color(key))
+
+    def shooter(self, i: int) -> QColor:
+        return self.col("shooter1" if i % 2 == 0 else "shooter2")
+
+    def font(self, px: float, w: str = "b", italic: Optional[bool] = None, spacing: float = 0.0) -> QFont:
+        f = QFont(self.family)
+        f.setPixelSize(max(6, int(px)))
+        f.setWeight({"xb": QFont.ExtraBold, "b": QFont.Bold, "sb": QFont.DemiBold}.get(w, QFont.Bold))
+        f.setItalic(self.t.italic if italic is None else italic)
+        try:
+            f.setFeature(QFont.Tag("tnum"), 1)
+        except Exception:
+            pass
+        if spacing:
+            f.setLetterSpacing(QFont.AbsoluteSpacing, spacing)
+        return f
+
+    def image(self, ref: str) -> Optional[QImage]:
+        """ref = asset id."""
+        if not ref or ref not in self.assets:
+            return None
+        if ref not in self._img:
+            img = QImage.fromData(QByteArray(self.assets[ref].bytes()))
+            self._img[ref] = img if not img.isNull() else None
+        return self._img[ref]
+
+    # -- shapes ---------------------------------------------------------------
+    def path(self, x, y, w, h, c=None, style: Optional[str] = None) -> QPainterPath:
+        style = style or self.t.shape
+        c = (min(h * 0.32, w * 0.3) if c is None else c) * self.t.corner
+        path = QPainterPath()
+        if style == "rounded":
+            path.addRoundedRect(QRectF(x, y, w, h), min(c, h / 2), min(c, h / 2))
+        elif style == "pill":
+            path.addRoundedRect(QRectF(x, y, w, h), h / 2, h / 2)
+        elif style == "slanted":
+            sk = min(c * 1.4, w * 0.3)
+            path.addPolygon(QPolygonF([QPointF(x, y + h), QPointF(x + sk, y), QPointF(x + w, y),
+                                       QPointF(x + w - sk, y + h)]))
+            path.closeSubpath()
+        elif style == "square":
+            path.addRect(QRectF(x, y, w, h))
+        else:  # clipped
+            c = max(0.0, min(c, h * 0.45, w * 0.3))
+            path.addPolygon(QPolygonF([QPointF(x + c, y), QPointF(x + w, y), QPointF(x + w, y + h - c),
+                                       QPointF(x + w - c, y + h), QPointF(x, y + h), QPointF(x, y + c)]))
+            path.closeSubpath()
+        return path
+
+    def fill(self, p: QPainter, x, y, w, h, color: QColor, c=None, style=None, border=None):
+        path = self.path(x, y, w, h, c, style)
+        p.fillPath(path, color)
+        if border if border is not None else self.t.border:
+            p.setPen(QPen(with_alpha(self.col("text"), 60), 1.2))
+            p.setBrush(Qt.NoBrush)
+            p.drawPath(path)
+
+    def brackets(self, p: QPainter, r: QRectF, color: QColor, L: float, width: float, pad: float = 0.0):
+        if not self.t.brackets:
+            return
+        x0, y0, x1, y1 = r.left() - pad, r.top() - pad, r.right() + pad, r.bottom() + pad
+        p.setPen(QPen(color, width, Qt.SolidLine, Qt.SquareCap))
+        for cx, cy, dx, dy in ((x0, y0, 1, 1), (x1, y0, -1, 1), (x0, y1, 1, -1), (x1, y1, -1, -1)):
+            p.drawLine(QPointF(cx, cy), QPointF(cx + dx * L, cy))
+            p.drawLine(QPointF(cx, cy), QPointF(cx, cy + dy * L))
+
+    def stripes(self, p: QPainter, r: QRectF, color: QColor, step: float):
+        if not self.t.hazard:
+            return
+        p.save()
+        p.setClipRect(r)
+        p.fillRect(r, color)
+        p.setPen(Qt.NoPen)
+        p.setBrush(self.col("ink"))
+        x = r.left() - r.height()
+        while x < r.right():
+            p.drawPolygon(QPolygonF([QPointF(x, r.bottom()), QPointF(x + r.height(), r.top()),
+                                     QPointF(x + r.height() + step / 2, r.top()), QPointF(x + step / 2, r.bottom())]))
+            x += step
+        p.restore()
+
+    def tag(self, p: QPainter, x, y, h, txt, bg: QColor, fg: QColor, px, align=Qt.AlignLeft) -> float:
+        f = self.font(px, "xb")
+        w = text_w(f, txt) + h * 0.9
+        if align == Qt.AlignRight:
+            x -= w
+        self.fill(p, x, y, w, h, bg, h * 0.35)
+        draw_text(p, x + w / 2, y + (h - text_box_h(f)) / 2 + 0.5, txt, f, fg, Qt.AlignHCenter)
+        return w
+
+    def draw_image(self, p: QPainter, img: QImage, x, y, h, max_w=None, opacity=1.0) -> float:
+        if img is None or img.isNull():
+            return 0.0
+        w = h * img.width() / max(1, img.height())
+        if max_w and w > max_w:
+            w = max_w
+            h = w * img.height() / max(1, img.width())
+        p.save()
+        p.setOpacity(p.opacity() * opacity)
+        p.setRenderHint(QPainter.SmoothPixmapTransform)
+        p.drawImage(QRectF(x, y, w, h), img)
+        p.restore()
+        return w
+
+
+# ---------------------------------------------------------------------------
+# timing state
+# ---------------------------------------------------------------------------
+class HudState:
+    def __init__(self, track: Track, tau: float):
+        self.rel = track.rel_shots()
+        end = track.final_time()
+        self.final = self.rel[-1] if self.rel else (end if end > 0 else None)
+        self.fired = [s for s in self.rel if s <= tau + 1e-9]
+        if tau < 0 or track.beep_time is None:
+            self.clock = 0.0
+        elif self.final is not None and tau >= self.final:
+            self.clock = self.final
+        else:
+            self.clock = tau
+        self.finished = self.final is not None and tau >= self.final
+        self.last = self.fired[-1] if self.fired else None
+        self.splits = [b - a for a, b in zip([0.0] + self.fired[:-1], self.fired)]  # first = draw
+        self.split = self.splits[-1] if self.splits else None
+        self.all_splits = [b - a for a, b in zip([0.0] + self.rel[:-1], self.rel)]
+        body = self.all_splits[1:]
+        self.median = median(body) if body else None
+        self.tau = tau
+
+
+def split_color(sty: Style, i: int, value: float, med: Optional[float]) -> QColor:
+    if i == 0:
+        return sty.col("draw")
+    if not med:
+        return sty.col("normal")
+    r = value / med
+    if r < 0.85:
+        return sty.col("fast")
+    if r < 1.2:
+        return sty.col("normal")
+    if r < 2.2:
+        return sty.col("slow")
+    return sty.col("transition")
+
+
+def pulse_k(st: HudState, pulse_ms: int) -> float:
+    if st.last is None:
+        return 0.0
+    age = (st.tau - st.last) * 1000
+    if 0 <= age < pulse_ms:
+        ph = age / max(1, pulse_ms)
+        return 1 - ph * ph
+    return 0.0
+
+
+def scale_for(rect: QRectF) -> float:
+    return max(0.3, min(rect.width() / 1280.0, rect.height() / 1080.0))
+
+
+class RC:
+    """Everything an element needs to draw itself."""
+
+    def __init__(self, sty: Style, track: Track, idx: int, tau: float, sport: str, stage: str, pulse_ms: int,
+                 region: QRectF, tracks: Sequence[Track] = ()):
+        self.sty, self.track, self.idx, self.tau = sty, track, idx, tau
+        self.st = HudState(track, tau)
+        self.sport, self.stage, self.pulse_ms, self.region = sport, stage, pulse_ms, region
+        self.color = sty.shooter(idx)
+        self.ctx = scoring.Ctx(track, self.st, sport, stage)
+        self.tracks = list(tracks)
+
+    def value(self, key: str) -> str:
+        return scoring.value(key, self.ctx)
+
+
+# ---------------------------------------------------------------------------
+# elements: each returns its (w, h); draws when x/y are given
+# ---------------------------------------------------------------------------
+def _logo_ref(rc: RC, src: str) -> str:
+    sh = rc.track.shooter
+    if src == "shooter_logo":
+        return sh.logo_id
+    if src == "club_logo":
+        return sh.club_logo_id
+    if src and src.startswith("asset:"):
+        return src[6:]
+    return ""
+
+
+def el_name_plate(p, rc: RC, el: Element, s: float, x=None, y=None):
+    sty, sh, pr = rc.sty, rc.track.shooter, el.params
+    H = 78 * s
+    tag_h = H - 26 * s
+    name = sh.name().upper()
+    fname = sty.font(42 * s, "xb")
+    tag_w = text_w(fname, name) + tag_h * 0.9
+    logo = sty.image(_logo_ref(rc, pr.get("logo", "")))
+    logo_w = (tag_h * logo.width() / max(1, logo.height()) + 10 * s) if logo else 0
+    lines = []
+    if pr.get("show_division", True) and sh.discipline:
+        lines.append((sh.discipline.upper(), sty.font(25 * s, "b", spacing=0.8 * s), sty.col("text"), None))
+    if pr.get("show_club", True) and sh.club:
+        clogo = sty.image(sh.club_logo_id) if pr.get("club_logo", True) else None
+        lines.append((sh.club.upper(), sty.font(20 * s, "sb", spacing=0.8 * s), sty.col("label"), clogo))
+    info_w = 0.0
+    for txt, f, _, im in lines:
+        info_w = max(info_w, text_w(f, txt) + (22 * s if im else 0))
+    w = 12 * s + logo_w + tag_w + (16 * s + info_w if lines else 0) + 16 * s
+    if x is None:
+        return w, H
+    if pr.get("background", True):
+        sty.fill(p, x, y, w, H, sty.col("panel"))
+        p.fillRect(QRectF(x, y + H - 4 * s, w * 0.6, 4 * s), rc.color)
+    cx = x + 12 * s
+    if logo:
+        cx += sty.draw_image(p, logo, cx, y + 10 * s, tag_h) + 10 * s
+    sty.fill(p, cx, y + 10 * s, tag_w, tag_h, rc.color, tag_h * 0.35)
+    draw_text(p, cx + tag_w / 2, y + 10 * s + (tag_h - text_box_h(fname)) / 2, name, fname, sty.col("ink"),
+              Qt.AlignHCenter)
+    ix = cx + tag_w + 16 * s
+    ly = y + 11 * s
+    for txt, f, col, im in lines:
+        tx = ix
+        if im:
+            tx += sty.draw_image(p, im, ix, ly + 2 * s, text_box_h(f) - 4 * s) + 6 * s
+        draw_text(p, tx, ly, txt, f, col)
+        ly += 30 * s
+    return w, H
+
+
+def el_clock(p, rc: RC, el: Element, s: float, x=None, y=None):
+    sty, st, pr = rc.sty, rc.st, el.params
+    d = int(pr.get("decimals", 3))
+    fc = sty.font(66 * s, "xb")
+    cw = text_w(fc, "88." + "8" * d)
+    lab_w = 110 * s
+    w, H = cw + lab_w + 30 * s, 78 * s
+    if x is None:
+        return w, H
+    if pr.get("background", True):
+        sty.fill(p, x, y, w, H, sty.col("panel"))
+    fin = st.finished
+    ccol = sty.col("final") if fin else sty.col("text")
+    right = x + w - 14 * s
+    draw_text(p, right, y + (H - 4 * s - text_box_h(fc)) / 2, f"{st.clock:.{d}f}", fc, ccol, Qt.AlignRight)
+    lx = right - cw - 14 * s
+    draw_text(p, lx, y + 14 * s, pr.get("label", "RUN TIME"), sty.font(17 * s, "sb", spacing=1.3 * s),
+              sty.col("label"), Qt.AlignRight)
+    if pr.get("status", True):
+        if st.tau < 0 or st.final is None:
+            stt, sc = "READY", sty.col("label")
+        elif fin:
+            stt, sc = "FINAL", sty.col("final")
+        else:
+            stt, sc = "LIVE", sty.col("shot")
+        draw_text(p, lx, y + 36 * s, stt, sty.font(19 * s, "xb", spacing=1.3 * s), sc, Qt.AlignRight)
+    return w, H
+
+
+def el_shot_timeline(p, rc: RC, el: Element, s: float, x=None, y=None):
+    sty, st, pr = rc.sty, rc.st, el.params
+    w = pr.get("w", 0.972) * rc.region.width() * el.scale / max(el.scale, 1e-6)
+    h = 28 * s
+    if x is None:
+        return w, h
+    sty.fill(p, x, y, w, h, sty.col("panel"), h * 0.5)
+    cap = pr.get("caption", "SHOTS")
+    if pr.get("caption_name"):
+        cap = rc.track.shooter.name().upper()
+    fcap = sty.font(h * 0.62, "xb")
+    x0 = x + h * 0.7
+    if cap:
+        cw = max(pr.get("cap_w", 0) * s, text_w(fcap, cap) + h * 1.4)
+        sty.fill(p, x, y, cw, h, rc.color, h * 0.5)
+        draw_text(p, x + cw / 2, y + (h - text_box_h(fcap)) / 2, cap, fcap, sty.col("ink"), Qt.AlignHCenter)
+        x0 = x + cw + 6 * s
+    x1 = x + w - h * 0.7
+    span = max(st.final or 0.0, st.clock, 1.0) * 1.02
+
+    def tx(v):
+        return x0 + (x1 - x0) * max(0.0, min(1.0, v / span))
+    bh, by = h * 0.42, y + h * 0.29
+    p.fillRect(QRectF(x0, by, x1 - x0, bh), QColor(255, 255, 255, 22))
+    start = st.fired[-1] if st.fired else 0.0
+    if st.tau > 0 and not st.finished:
+        p.fillRect(QRectF(tx(start), by, max(0.0, tx(st.clock) - tx(start)), bh), with_alpha(rc.color, 150))
+    prev = 0.0
+    for i, (shot, sp) in enumerate(zip(st.fired, st.splits)):
+        p.fillRect(QRectF(tx(prev), by, max(1.0, tx(shot) - tx(prev) - 1.5 * s), bh),
+                   split_color(sty, i, sp, st.median))
+        prev = shot
+    p.setPen(QPen(QColor(255, 255, 255, 70), max(1.0, 1.2 * s)))
+    sec = 1
+    while sec < span:
+        p.drawLine(QPointF(tx(sec), y + h * 0.12), QPointF(tx(sec), y + h * 0.26))
+        sec += 1
+    k = pulse_k(st, rc.pulse_ms)
+    for i, shot in enumerate(st.fired):
+        kk = k if i == len(st.fired) - 1 else 0.0
+        ext = h * (0.66 + 0.5 * kk)
+        p.setPen(QPen(lerp_color(sty.col("text"), sty.col("shot"), kk), max(1.5, (2.4 + 2 * kk) * s),
+                      Qt.SolidLine, Qt.FlatCap))
+        p.drawLine(QPointF(tx(shot), y + h / 2 - ext / 2), QPointF(tx(shot), y + h / 2 + ext / 2))
+    if st.tau >= 0:
+        px_ = tx(st.clock)
+        p.setPen(Qt.NoPen)
+        p.setBrush(sty.col("final") if st.finished else rc.color)
+        p.drawPolygon(QPolygonF([QPointF(px_ - 6 * s, y - 7 * s), QPointF(px_ + 6 * s, y - 7 * s),
+                                 QPointF(px_, y + 1 * s)]))
+    return w, h
+
+
+def el_splits_list(p, rc: RC, el: Element, s: float, x=None, y=None):
+    sty, st = rc.sty, rc.st
+    rows = int(el.params.get("rows", 10))
+    rh, w = 31 * s, 156 * s
+    items = list(enumerate(st.splits))[::-1][:rows]
+    h = 34 * s + rh * max(1, len(items)) + 10 * s
+    if x is None:
+        return w, h
+    if not items:
+        return w, h
+    sty.tag(p, x, y, 28 * s, "SPLITS", rc.color, sty.col("ink"), 19 * s)
+    y2 = y + 34 * s
+    sty.fill(p, x, y2, w, rh * len(items) + 10 * s, sty.col("panel"), 8 * s)
+    sty.brackets(p, QRectF(x, y2, w, rh * len(items) + 10 * s), rc.color, 10 * s, 2 * s, 3 * s)
+    k = pulse_k(st, rc.pulse_ms)
+    fi, fv = sty.font(18 * s, "sb"), sty.font(25 * s, "xb")
+    for r, (i, sp) in enumerate(items):
+        yy = y2 + 5 * s + r * rh
+        if r == 0 and k > 0:
+            p.fillRect(QRectF(x + 6 * s, yy, w - 12 * s, rh), with_alpha(sty.col("shot"), int(140 * k)))
+        draw_text(p, x + 12 * s, yy + 5 * s, f"{i + 1}", fi, sty.col("label"))
+        c = split_color(sty, i, sp, st.median)
+        draw_text(p, x + w - 34 * s, yy + 2 * s, f"{sp:.2f}", fv, c, Qt.AlignRight)
+        p.fillRect(QRectF(x + w - 26 * s, yy + 6 * s, 6 * s, rh - 12 * s), c)
+    return w, h
+
+
+def _slot(p, rc: RC, key: str, x, y, w, h, s, pulse: bool):
+    """One cell of the stats bar."""
+    sty, st = rc.sty, rc.st
+    fl = sty.font(17 * s, "sb", spacing=1.4 * s)
+    label = scoring.label(key)
+    if key == "split" and len(st.fired) == 1:
+        label = "DRAW"
+    draw_text(p, x, y + 14 * s, label, fl, sty.col("label"), max_w=w - 10 * s)
+    k = pulse_k(st, rc.pulse_ms) if pulse else 0.0
+    fv = sty.font(74 * s, "xb")
+    ty = y + 36 * s
+    val = rc.value(key)
+    if key in ("shots", "shots_of_total"):
+        num = str(len(st.fired))
+        fv2 = sty.font(62 * s, "xb")
+        boxw = max(88 * s, text_w(fv2, num) + 40 * s)
+        kk = pulse_k(st, rc.pulse_ms)
+        sty.fill(p, x, y + 44 * s, boxw, 66 * s, sty.col("shot") if kk > 0 else sty.col("text"), 12 * s)
+        draw_text(p, x + boxw / 2, y + 44 * s + (66 * s - text_box_h(fv2)) / 2, num, fv2,
+                  sty.col("text") if kk > 0 else sty.col("ink"), Qt.AlignHCenter)
+        if key == "shots_of_total" and st.rel:
+            draw_text(p, x + boxw + 10 * s, y + 76 * s, f"/ {len(st.rel)}", sty.font(24 * s, "b"), sty.col("label"))
+        return
+    color = sty.col("text")
+    if key == "split" and st.split is not None:
+        color = split_color(sty, len(st.fired) - 1, st.split, st.median)
+    if val in ("-", ""):
+        color = with_alpha(sty.col("text"), 90)
+    while text_w(fv, val) * (1.3 if pulse else 1.0) > w - 20 * s and fv.pixelSize() > 12:
+        fv.setPixelSize(fv.pixelSize() - 2)
+    fm = QFontMetricsF(fv)
+    p.save()
+    p.translate(x, ty + fm.height() / 2)
+    sc = 1 + 0.3 * k
+    p.scale(sc, sc)
+    vw = draw_text(p, 0, -fm.height() / 2, val, fv, lerp_color(color, sty.col("shot"), k))
+    p.restore()
+    if key == "split" and len(st.splits) >= 3:
+        d = st.split - st.splits[-2]
+        arrow, word, dc = ("▼", "QUICKER", sty.col("fast")) if d < 0 else ("▲", "SLOWER", sty.col("shot"))
+        draw_text(p, x + vw + 10 * s, ty + 14 * s, f"{arrow}{abs(d):.2f}", sty.font(24 * s, "xb"), dc)
+        draw_text(p, x + vw + 10 * s, ty + 42 * s, word, sty.font(15 * s, "sb", spacing=1.2 * s), dc)
+    else:
+        unit = scoring.METRICS.get(key).unit if key in scoring.METRICS else ""
+        if unit and val not in ("-", ""):
+            draw_text(p, x + vw * sc + 6 * s, ty + fm.ascent() - 26 * s, unit, sty.font(24 * s, "sb"),
+                      sty.col("label"))
+
+
+def el_stats_bar(p, rc: RC, el: Element, s: float, x=None, y=None):
+    sty = rc.sty
+    slots = el.params.get("slots", ["shots_of_total", "shot_time", "split"]) or ["shot_time"]
+    w = min(rc.region.width() - 36 * s, 330 * s * len(slots))
+    h = 126 * s
+    if x is None:
+        return w, h
+    sty.fill(p, x, y, w, h, sty.col("panel"), 22 * s)
+    p.fillRect(QRectF(x + 20 * s, y, w - 20 * s, 4 * s), rc.color)
+    sty.brackets(p, QRectF(x, y, w, h), rc.color, 16 * s, 3 * s, 5 * s)
+    cw = (w - 22 * s) / len(slots)
+    for i, key in enumerate(slots):
+        cx = x + 22 * s + cw * i
+        if i:
+            p.setPen(QPen(QColor(255, 255, 255, 50), max(1.0, 2 * s)))
+            p.drawLine(QPointF(cx - 8 * s, y + 18 * s), QPointF(cx - 8 * s, y + h - 16 * s))
+        _slot(p, rc, key, cx + 6 * s, y, cw - 14 * s, h, s, key == el.params.get("pulse", "shot_time"))
+    return w, h
+
+
+def el_metric(p, rc: RC, el: Element, s: float, x=None, y=None):
+    sty, pr = rc.sty, el.params
+    key = pr.get("metric", "hit_factor")
+    lab = pr.get("label") or scoring.label(key)
+    show = not pr.get("final_only", not scoring.METRICS.get(key, scoring.METRICS["run_time"]).live) \
+        or rc.st.finished
+    val = rc.value(key) if show else "–"
+    fl = sty.font(17 * s, "sb", spacing=1.3 * s)
+    fv = sty.font(pr.get("size", 54) * s, "xb")
+    w = max(text_w(fl, lab), text_w(fv, "8888.8888" if key == "hit_factor" else max(val, "88.88", key=len))) + 44 * s
+    h = 28 * s + text_box_h(fv) + 10 * s
+    if x is None:
+        return w, h
+    accent = rc.color if pr.get("accent", "shooter") == "shooter" else sty.col(pr.get("accent"))
+    sty.fill(p, x, y, w, h, sty.col("panel"))
+    p.fillRect(QRectF(x + 10 * s, y + 12 * s, 5 * s, h - 24 * s), accent)
+    draw_text(p, x + 26 * s, y + 10 * s, lab, fl, sty.col("label"))
+    draw_text(p, x + 26 * s, y + 30 * s, val, fv, sty.col("text"), max_w=w - 32 * s)
+    return w, h
+
+
+def el_text(p, rc: RC, el: Element, s: float, x=None, y=None):
+    sty, pr = rc.sty, el.params
+    txt = scoring.fill_placeholders(pr.get("text", "{name}"), rc.ctx)
+    f = sty.font(pr.get("size", 28) * s, "xb" if pr.get("bold", True) else "sb", spacing=pr.get("spacing", 1) * s)
+    pad = 12 * s if pr.get("background", False) else 0
+    w, h = text_w(f, txt) + 2 * pad, text_box_h(f) + pad
+    if x is None:
+        return w, h
+    if pr.get("background", False):
+        bg = rc.color if pr.get("bg", "panel") == "shooter" else sty.col(pr.get("bg", "panel"))
+        sty.fill(p, x, y, w, h, bg)
+    col = rc.color if pr.get("color", "text") == "shooter" else sty.col(pr.get("color", "text"))
+    draw_text(p, x + pad, y + pad / 2, txt, f, col)
+    return w, h
+
+
+def el_logo(p, rc: RC, el: Element, s: float, x=None, y=None):
+    sty, pr = rc.sty, el.params
+    img = sty.image(_logo_ref(rc, pr.get("source", "shooter_logo")))
+    h = pr.get("height", 90) * s
+    w = h * img.width() / max(1, img.height()) if img else h
+    if x is None:
+        return w, h
+    if img:
+        if pr.get("background", False):
+            sty.fill(p, x - 8 * s, y - 8 * s, w + 16 * s, h + 16 * s, sty.col("panel"))
+        sty.draw_image(p, img, x, y, h, opacity=pr.get("opacity", 1.0))
+    return w, h
+
+
+def _sponsor_ids(rc: RC, pr) -> List[str]:
+    if pr.get("source", "shooter") == "shooter":
+        return [i for i in rc.track.shooter.sponsor_ids if i in rc.sty.assets]
+    return [i for i in pr.get("ids", []) if i in rc.sty.assets]
+
+
+def el_sponsors(p, rc: RC, el: Element, s: float, x=None, y=None):
+    sty, pr = rc.sty, el.params
+    ids = _sponsor_ids(rc, pr)
+    imgs = [sty.image(i) for i in ids]
+    imgs = [im for im in imgs if im is not None]
+    cycle = float(pr.get("cycle", 0) or 0)
+    if cycle > 0 and imgs:
+        imgs = [imgs[int(max(0.0, rc.tau) // cycle) % len(imgs)]]
+    lh = pr.get("height", 70) * s
+    gap = 12 * s
+    title = pr.get("title", "")
+    ft = sty.font(15 * s, "sb", spacing=1.5 * s)
+    th = (text_box_h(ft) + 6 * s) if title else 0
+    widths = [lh * im.width() / max(1, im.height()) for im in imgs] or [lh * 2]
+    if pr.get("layout", "column") == "row":
+        w = sum(widths) + gap * (len(widths) - 1) + 24 * s
+        h = lh + th + 24 * s
+    else:
+        w = max(widths + [text_w(ft, title)]) + 24 * s
+        h = lh * len(widths) + gap * (len(widths) - 1) + th + 24 * s
+    if x is None:
+        return w, h
+    if not imgs:
+        return w, h
+    if pr.get("background", True):
+        sty.fill(p, x, y, w, h, with_alpha(sty.col("panel"), 200))
+    cy = y + 12 * s
+    if title:
+        draw_text(p, x + w / 2, cy, title, ft, sty.col("label"), Qt.AlignHCenter)
+        cy += th
+    if pr.get("layout", "column") == "row":
+        cx = x + 12 * s
+        for im, iw in zip(imgs, widths):
+            sty.draw_image(p, im, cx, cy, lh)
+            cx += iw + gap
+    else:
+        for im, iw in zip(imgs, widths):
+            sty.draw_image(p, im, x + (w - iw) / 2, cy, lh)
+            cy += lh + gap
+    return w, h
+
+
+def el_shape(p, rc: RC, el: Element, s: float, x=None, y=None):
+    sty, pr = rc.sty, el.params
+    w = pr.get("w", 0.3) * rc.region.width() * el.scale
+    h = pr.get("h", 0.07) * rc.region.height() * el.scale
+    if x is None:
+        return w, h
+    fill = rc.color if pr.get("fill") == "shooter" else sty.col(pr.get("fill", "panel"))
+    if "opacity" in pr:
+        fill = with_alpha(fill, int(255 * pr["opacity"]))
+    sty.fill(p, x, y, w, h, fill, min(16 * s, h * 0.3), pr.get("style") or None)
+    if pr.get("underline") == "shooter":
+        p.fillRect(QRectF(x + 8 * s, y + h - 4 * s, w * 0.6, 4 * s), rc.color)
+    if pr.get("stripes"):
+        sty.stripes(p, QRectF(x + w - 70 * s, y, 70 * s, min(7 * s, h)), rc.color, 12 * s)
+    if pr.get("brackets", True):
+        sty.brackets(p, QRectF(x, y, w, h), rc.color, 16 * s, 3 * s, 5 * s)
+    return w, h
+
+
+def el_gap(p, rc: RC, el: Element, s: float, x=None, y=None):
+    sty = rc.sty
+    w, h = 210 * s, 78 * s
+    if x is None:
+        return w, h
+    if len(rc.tracks) < 2:
+        return w, h
+    sty.fill(p, x, y, w, h, sty.col("panel"))
+    sts = [HudState(t, rc.tau) for t in rc.tracks]
+    draw_text(p, x + w / 2, y + 8 * s, "GAP", sty.font(17 * s, "sb", spacing=1.3 * s), sty.col("label"),
+              Qt.AlignHCenter)
+    f1, f2 = sts[0].final, sts[1].final
+    txt, col, who = "–", sty.col("label"), ""
+    if f1 is not None and f2 is not None and rc.tau >= 0:
+        first = 0 if f1 <= f2 else 1
+        fa, fb = sorted((f1, f2))
+        if rc.tau >= fa:
+            txt, col = f"+{min(rc.tau, fb) - fa:.2f}", sty.shooter(first)
+            who = rc.tracks[first].shooter.name().upper() + (" AHEAD" if rc.tau < fb else " FASTER")
+    draw_text(p, x + w / 2, y + 22 * s, txt, sty.font(40 * s, "xb"), col, Qt.AlignHCenter)
+    if who:
+        draw_text(p, x + w / 2, y + 60 * s, who, sty.font(13 * s, "sb", spacing=1 * s), col, Qt.AlignHCenter,
+                  max_w=w - 12 * s)
+    return w, h
+
+
+RENDERERS = {"name_plate": el_name_plate, "clock": el_clock, "shot_timeline": el_shot_timeline,
+             "splits_list": el_splits_list, "stats_bar": el_stats_bar, "metric": el_metric, "text": el_text,
+             "logo": el_logo, "sponsors": el_sponsors, "shape": el_shape, "gap": el_gap}
+
+
+def element_rect(rc: RC, el: Element, s: float) -> QRectF:
+    w, h = RENDERERS[el.kind](None, rc, el, s)
+    r = rc.region
+    x = r.left() + el.x * r.width() - {"left": 0, "center": w / 2, "right": w}.get(el.align, 0)
+    y = r.top() + el.y * r.height() - (h if el.valign == "bottom" else 0)
+    return QRectF(x, y, w, h)
+
+
+def draw_elements(p: QPainter, rc: RC, elements: List[Element], hits=None, selected=None, frame_level=False):
+    base = scale_for(rc.region) * rc.sty.t.scale
+    for el in elements:
+        if not el.enabled or el.kind not in RENDERERS:
+            continue
+        if (el.kind == "gap") != frame_level:
+            continue
+        s = base * (el.scale if el.kind not in ("shape",) else 1.0)
+        r = element_rect(rc, el, s)
+        RENDERERS[el.kind](p, rc, el, s, r.left(), r.top())
+        if hits is not None:
+            hits.append((el.id, rc.idx, r))
+        if selected == el.id:
+            p.save()
+            p.setBrush(Qt.NoBrush)
+            p.setPen(QPen(QColor(255, 255, 255), 2, Qt.DashLine))
+            p.drawRect(r.adjusted(-3, -3, 3, 3))
+            p.restore()
+
+
+# ---------------------------------------------------------------------------
+# movement trace
+# ---------------------------------------------------------------------------
+def trace_point_at(trace, t) -> Optional[Tuple[float, float]]:
+    if not trace or t < trace[0][0]:
+        return None
+    ts = [q[0] for q in trace]
+    i = int(np.searchsorted(ts, t))
+    if i >= len(trace):
+        return trace[-1][1], trace[-1][2]
+    a, b = trace[max(0, i - 1)], trace[i]
+    if b[0] == a[0]:
+        return b[1], b[2]
+    k = (t - a[0]) / (b[0] - a[0])
+    return a[1] + (b[1] - a[1]) * k, a[2] + (b[2] - a[2]) * k
+
+
+def draw_trace(p: QPainter, sty: Style, frame_rect: QRectF, track: Track, src_t: float, color: QColor,
+               opacity: float = 1.0, offset_t: float = 0.0, label_on=True, label_below=False):
+    opt = sty.t.trace
+    pts = [(t + offset_t, x, y) for t, x, y in track.trace if t + offset_t <= src_t]
+    if len(pts) < 2:
+        return
+    s = max(0.35, frame_rect.height() / 1080.0)
+    lw = float(opt.get("width", 1.0))
+
+    def mp(x, y):
+        return QPointF(frame_rect.left() + x * frame_rect.width(), frame_rect.top() + y * frame_rect.height())
+    path = QPainterPath(mp(pts[0][1], pts[0][2]))
+    for _, x, y in pts[1:]:
+        path.lineTo(mp(x, y))
+    p.save()
+    p.setOpacity(opacity)
+    p.setBrush(Qt.NoBrush)
+    for col, wd in ((QColor(0, 0, 0, 160), 16), (with_alpha(color, 110), 20), (color, 9),
+                    (QColor(255, 255, 255, 170), 2)):
+        p.setPen(QPen(col, wd * s * lw, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
+        p.drawPath(path)
+    if opt.get("beads", True):
+        nxt = pts[0][0] + 0.5
+        p.setPen(QPen(color.darker(170), 2 * s))
+        p.setBrush(QColor(255, 255, 255))
+        for t, x, y in pts:
+            if t >= nxt:
+                p.drawEllipse(mp(x, y), 4.5 * s, 4.5 * s)
+                nxt += 0.5
+    if opt.get("markers", True):
+        fsh = sty.font(15 * s, "xb", italic=False)
+        for n, st in enumerate(track.sorted_shots()):
+            if st + offset_t > src_t:
+                break
+            q = trace_point_at(pts, st + offset_t)
+            if not q:
+                continue
+            c = mp(*q)
+            p.setPen(QPen(QColor(255, 255, 255), 1.5 * s))
+            p.setBrush(sty.col("shot"))
+            p.drawRoundedRect(QRectF(c.x() - 10 * s, c.y() - 10 * s, 20 * s, 20 * s), 3 * s, 3 * s)
+            draw_text(p, c.x(), c.y() - text_box_h(fsh) / 2, str(n + 1), fsh, QColor(255, 255, 255), Qt.AlignHCenter)
+    # no crosshair on the shooter: only the name, kept clear of the shooter and the gun. The tracked
+    # point is the middle of the shooter's box (which includes extended arms and the gun), so the tag
+    # goes beyond the edge of that box.
+    cur = mp(pts[-1][1], pts[-1][2])
+    if label_on and opt.get("label", True):
+        p.setOpacity(max(opacity, 0.9))
+        body = (track.trace_size or 0.12) * frame_rect.height()
+        gap = 0.5 * body + 10 * s
+        th = 34 * s
+        name = track.shooter.name().upper()
+        tw = text_w(sty.font(24 * s, "xb"), name) + th * 0.9
+        side = opt.get("label_side", "auto")
+        if side == "auto":
+            side = "below" if label_below else "above"
+        if side == "above":
+            x, y = cur.x() - tw / 2, cur.y() - gap - th
+        elif side == "below":
+            x, y = cur.x() - tw / 2, cur.y() + gap
+        elif side == "left":
+            x, y = cur.x() - gap - tw, cur.y() - th / 2
+        else:
+            x, y = cur.x() + gap, cur.y() - th / 2
+        # keep it on screen
+        x = min(max(x, frame_rect.left() + 4 * s), frame_rect.right() - tw - 4 * s)
+        y = min(max(y, frame_rect.top() + 4 * s), frame_rect.bottom() - th - 4 * s)
+        sty.tag(p, x, y, th, name, color, sty.col("ink"), 24 * s)
+    p.restore()
+
+
+# ---------------------------------------------------------------------------
+# ghost: shooter 2 blended onto shooter 1, only where shooter 2 differs from the background
+# ---------------------------------------------------------------------------
+def ghost_blend(base: np.ndarray, ghost: np.ndarray, color: QColor, opacity: float) -> np.ndarray:
+    h, w = base.shape[:2]
+    sw, sh = max(8, w // 4), max(8, h // 4)
+    a = cv2.GaussianBlur(cv2.resize(base, (sw, sh), interpolation=cv2.INTER_AREA), (5, 5), 0)
+    b = cv2.GaussianBlur(cv2.resize(ghost, (sw, sh), interpolation=cv2.INTER_AREA), (5, 5), 0)
+    d = cv2.cvtColor(cv2.absdiff(a, b), cv2.COLOR_BGR2GRAY)
+    _, mb = cv2.threshold(d, 26, 255, cv2.THRESH_BINARY)
+    mb = cv2.morphologyEx(mb, cv2.MORPH_OPEN, np.ones((3, 3), np.uint8))
+    mb = cv2.dilate(mb, np.ones((5, 5), np.uint8))
+    edge = cv2.subtract(cv2.dilate(mb, np.ones((3, 3), np.uint8)), cv2.erode(mb, np.ones((3, 3), np.uint8)))
+    body = cv2.resize(cv2.GaussianBlur(mb, (0, 0), 1.5), (w, h), interpolation=cv2.INTER_LINEAR)
+    edge = cv2.resize(cv2.GaussianBlur(edge, (0, 0), 1.2), (w, h), interpolation=cv2.INTER_LINEAR)
+    solid = np.empty_like(base)
+    solid[:] = (color.blue(), color.green(), color.red())
+    tinted = cv2.addWeighted(ghost, 0.55, solid, 0.45, 0)
+    wa = body.astype(np.float32) * (opacity / 255.0)
+    out = cv2.blendLinear(base, tinted, 1.0 - wa, wa)
+    we = edge.astype(np.float32) * (0.9 / 255.0)
+    return cv2.blendLinear(out, solid, 1.0 - we, we)
+
+
+# ---------------------------------------------------------------------------
+# end screen
+# ---------------------------------------------------------------------------
+CARD_ASPECT = 1.2
+_grid_cache: Dict[Tuple[int, int], QImage] = {}
+
+AUTO_STATS = {"hf": ["official_time", "points", "hit_factor", "hits"],
+              "idpa": ["raw_time", "points_down", "idpa_penalties", "idpa_final"]}
+AUTO_ROWS = {"hf": ["official_time", "shots_fired", "first_shot", "fastest_split", "average_split", "longest_split"],
+             "idpa": ["idpa_final", "shots_fired", "first_shot", "fastest_split", "average_split", "longest_split"]}
+
+
+def grid_backdrop(sty: Style, W: int, H: int) -> QImage:
+    key = (W, H, sty.t.color("shooter1"), sty.t.color("shooter2"))
+    if key in _grid_cache:
+        return _grid_cache[key]
+    img = QImage(W, H, QImage.Format_ARGB32_Premultiplied)
+    img.fill(Qt.transparent)
+    p = QPainter(img)
+    p.setRenderHint(QPainter.Antialiasing)
+    s = min(W / 1920, H / 1080)
+    step = 48 * s
+    p.setPen(QPen(QColor(255, 255, 255, 12), max(1.0, 1 * s)))
+    x = 0.0
+    while x < W:
+        p.drawLine(QPointF(x, 0), QPointF(x, H))
+        x += step
+    y = 0.0
+    while y < H:
+        p.drawLine(QPointF(0, y), QPointF(W, y))
+        y += step
+    for c, cx in ((sty.shooter(0), 0.0), (sty.shooter(1), W)):
+        g = QRadialGradient(QPointF(cx, H * 0.55), W * 0.45)
+        g.setColorAt(0, with_alpha(c, 60))
+        g.setColorAt(1, with_alpha(c, 0))
+        p.setPen(Qt.NoPen)
+        p.setBrush(g)
+        p.drawRect(QRectF(0, 0, W, H))
+    p.end()
+    _grid_cache[key] = img
+    return img
+
+
+def _target_kind(theme: Theme, sport: str) -> str:
+    k = theme.end.target
+    if k == "auto":
+        return {"IDPA": "idpa", "USPSA": "uspsa", "SRA": "sra"}.get(sport, "ipsc")
+    return k
+
+
+def draw_result_card(p: QPainter, sty: Style, r: QRectF, track: Track, idx: int, sport: str, title: str,
+                     footer: str = "", footer_color: Optional[QColor] = None):
+    sh, end = track.shooter, sty.t.end
+    color = sty.shooter(idx)
+    s = r.width() / 800.0
+    st = HudState(track, 1e9)
+    rc = RC(sty, track, idx, 1e9, sport, title, 250, r)
+    hf = scoring.is_hit_factor(sport)
+    path = sty.path(r.left(), r.top(), r.width(), r.height(), 60 * s,
+                    "rounded" if sty.t.shape == "pill" else None)
+    p.fillPath(path, sty.col("card"))
+    p.setPen(QPen(with_alpha(color, 110), 2 * s))
+    p.setBrush(Qt.NoBrush)
+    p.drawPath(path)
+    sty.brackets(p, r, color, 34 * s, 5 * s, 8 * s)
+    x0, x1 = r.left() + 34 * s, r.right() - 34 * s
+    y = r.top() + 24 * s
+    draw_text(p, r.center().x(), y, (end.title or title or "STAGE RESULT").upper(), sty.font(38 * s, "xb"),
+              sty.col("text"), Qt.AlignHCenter, max_w=r.width() - 60 * s)
+    y += 62 * s
+    # name banner (+ logo)
+    bh = 72 * s
+    sty.fill(p, x0, y, x1 - x0, bh, color, 18 * s)
+    sty.stripes(p, QRectF(x1 - 64 * s, y, 52 * s, bh), color.darker(115), 16 * s)
+    nx = x0 + 30 * s
+    logo = sty.image(sh.logo_id) if end.show_logo else None
+    if logo:
+        nx += sty.draw_image(p, logo, nx, y + 8 * s, bh - 16 * s) + 14 * s
+    fn = sty.font(54 * s, "xb")
+    draw_text(p, nx, y + (bh - text_box_h(fn)) / 2, sh.name().upper(), fn, sty.col("ink"), max_w=(x1 - nx) * 0.62)
+    full = " ".join(v for v in (sh.first_name, sh.last_name) if v).upper()
+    draw_text(p, x1 - 80 * s, y + 24 * s, full, sty.font(24 * s, "b"), sty.col("ink"), Qt.AlignRight,
+              max_w=(x1 - x0) * 0.3)
+    y += bh + 12 * s
+    info = " · ".join(v for v in (sh.discipline, sh.classification, sh.club) if v).upper()
+    ix = x0 + 8 * s
+    clogo = sty.image(sh.club_logo_id) if end.show_logo else None
+    if clogo:
+        ix += sty.draw_image(p, clogo, ix, y, 28 * s) + 10 * s
+    draw_text(p, ix, y, info, sty.font(23 * s, "b", spacing=0.8 * s), sty.col("text"), max_w=(x1 - x0) * 0.62)
+    draw_text(p, x1, y + 3 * s, f"{sport} STAGE SCORE", sty.font(17 * s, "sb", spacing=1.3 * s), sty.col("label"),
+              Qt.AlignRight)
+    y += 48 * s
+
+    # 4 stat boxes around the target
+    stats = (end.stats or AUTO_STATS["hf" if hf else "idpa"])[:4]
+    while len(stats) < 4:
+        stats.append("shots_fired")
+
+    def stat(xx, yy, ww, key, filled=False, accent=None):
+        hh = 106 * s
+        sty.fill(p, xx, yy, ww, hh, color if filled else QColor(0, 0, 0, 165), 14 * s)
+        if not filled:
+            p.fillRect(QRectF(xx + 14 * s, yy + 12 * s, 6 * s, hh - 24 * s), accent or sty.col("text"))
+        draw_text(p, xx + 34 * s, yy + 12 * s, scoring.label(key), sty.font(17 * s, "sb", spacing=1.2 * s),
+                  sty.col("ink") if filled else sty.col("label"), max_w=ww - 40 * s)
+        val = rc.value(key)
+        fv = sty.font(60 * s, "xb")
+        while text_w(fv, val) > ww - 50 * s and fv.pixelSize() > 12:
+            fv.setPixelSize(fv.pixelSize() - 2)
+        draw_text(p, xx + 34 * s, yy + 32 * s + (60 * s - fv.pixelSize()) * 0.75, val, fv,
+                  sty.col("ink") if filled else sty.col("text"))
+    colw = 236 * s
+    stat(x0, y, colw, stats[0])
+    stat(x0, y + 124 * s, colw, stats[1], accent=sty.col("fast"))
+    stat(x1 - colw, y, colw, stats[2], filled=True)
+    stat(x1 - colw, y + 124 * s, colw, stats[3], accent=sty.col("zone_a"))
+    kind = _target_kind(sty.t, sport)
+    tw = 206 * s
+    custom = sty.image(end.custom_target) if kind == "custom" else None
+    if kind != "none":
+        ratio = target_ratio(kind, custom)
+        tw = min(tw, 236 * s / ratio)
+        tb = draw_target(p, sty, kind, r.center().x(), y - 2 * s, tw, sh, s, custom)
+    else:
+        tb = y + 230 * s
+    # zone legend chips
+    chips = zone_legend(sport, sh)
+    cw_ = (x1 - x0) / len(chips)
+    cy = max(tb + 10 * s, y + 250 * s)
+    for i, (lab, v, ck) in enumerate(chips):
+        cx_ = x0 + i * cw_
+        c = sty.col(ck)
+        sty.fill(p, cx_ + 4 * s, cy, cw_ - 8 * s, 40 * s, with_alpha(c, 200) if v and ck == "shot" else
+                 QColor(0, 0, 0, 150), 8 * s)
+        p.fillRect(QRectF(cx_ + 10 * s, cy + 8 * s, 6 * s, 24 * s), c)
+        draw_text(p, cx_ + 24 * s, cy + 9 * s, lab, sty.font(18 * s, "sb"), sty.col("label"))
+        draw_text(p, cx_ + cw_ - 14 * s, cy + 4 * s, str(v), sty.font(28 * s, "xb"), sty.col("text"), Qt.AlignRight)
+    y = cy + 58 * s
+
+    # breakdown rows
+    p.fillRect(QRectF(x0, y, 14 * s, 26 * s), color)
+    draw_text(p, x0 + 24 * s, y + 1 * s, "RUN BREAKDOWN", sty.font(20 * s, "xb", spacing=1 * s), sty.col("text"))
+    p.setPen(QPen(with_alpha(color, 180), 2 * s))
+    p.drawLine(QPointF(x0 + 190 * s, y + 14 * s), QPointF(x1, y + 14 * s))
+    y += 40 * s
+    rows = end.rows or AUTO_ROWS["hf" if hf else "idpa"]
+    rh = 37 * s
+    spons = [sty.image(i) for i in sh.sponsor_ids] if end.show_sponsors else []
+    spons = [im for im in spons if im is not None]
+    bottom_limit = r.bottom() - (74 if footer else 20) * s - (66 * s if spons else 0)
+    colors = {"fastest_split": sty.col("best"), "longest_split": sty.col("transition"),
+              "official_time": color, "idpa_final": color, "hit_factor": color}
+    for key in rows:
+        if y + rh > bottom_limit:
+            break
+        c = colors.get(key, sty.col("text"))
+        p.fillRect(QRectF(x0 + 2 * s, y + 6 * s, 6 * s, rh - 12 * s), c)
+        draw_text(p, x0 + 30 * s, y + 5 * s, scoring.label(key), sty.font(23 * s, "b", spacing=1 * s), sty.col("text"))
+        val = rc.value(key)
+        unit = scoring.METRICS[key].unit if key in scoring.METRICS and val not in ("-", "") else ""
+        uw = draw_text(p, x1, y + 13 * s, unit, sty.font(16 * s, "sb"), sty.col("label"), Qt.AlignRight) if unit else 0
+        draw_text(p, x1 - uw - 6 * s, y + 1 * s, val, sty.font(31 * s, "xb"), c, Qt.AlignRight)
+        p.setPen(QPen(QColor(255, 255, 255, 22), 1 * s))
+        p.drawLine(QPointF(x0 + 30 * s, y + rh), QPointF(x1, y + rh))
+        y += rh
+    if spons:
+        sy = r.bottom() - (74 if footer else 20) * s - 56 * s
+        widths = [46 * s * im.width() / max(1, im.height()) for im in spons]
+        total = sum(widths) + 20 * s * (len(widths) - 1)
+        k = min(1.0, (x1 - x0) / max(1.0, total))
+        sx = r.center().x() - total * k / 2
+        for im, iw in zip(spons, widths):
+            sty.draw_image(p, im, sx, sy, 46 * s * k)
+            sx += (iw + 20 * s) * k
+    if footer:
+        fy = r.bottom() - 64 * s
+        f = sty.font(40 * s, "xb", spacing=1 * s)
+        fw = text_w(f, footer) + 50 * s
+        if footer_color is None:
+            sty.fill(p, r.center().x() - fw / 2, fy, fw, 50 * s, color, 12 * s)
+            draw_text(p, r.center().x(), fy + (50 * s - text_box_h(f)) / 2, footer, f, sty.col("ink"), Qt.AlignHCenter)
+        else:
+            draw_text(p, r.center().x(), fy + 4 * s, footer, f, footer_color, Qt.AlignHCenter)
+    if sh.dq:
+        p.save()
+        p.translate(r.center())
+        p.rotate(-12)
+        bw = r.width()
+        sty.fill(p, -bw / 2, -60 * s, bw, 120 * s, with_alpha(sty.col("shot"), 240), 30 * s)
+        draw_text(p, 0, -48 * s, "DQ · DISQUALIFIED", sty.font(80 * s, "xb"), QColor(255, 255, 255), Qt.AlignHCenter)
+        p.restore()
+
+
+def draw_end_screen(p: QPainter, sty: Style, W: int, H: int, tracks: List[Track], sport: str, title: str,
+                    fade: float):
+    fade = max(0.0, min(1.0, fade))
+    p.save()
+    p.setOpacity(fade)
+    if sty.t.end.background == "grid":
+        p.drawImage(0, 0, grid_backdrop(sty, W, H))
+    elif sty.t.end.background == "solid":
+        p.fillRect(QRectF(0, 0, W, H), sty.col("card"))
+    n = len(tracks)
+    margin = min(W, H) * 0.04
+    footers = [("", None)] * n
+    if n == 2:
+        sc = [scoring.final_score(t, sport) for t in tracks]
+        if sc[0] != sc[1] and max(sc) > 0:
+            win = 0 if scoring.better(sc[0], sc[1], sport) else 1
+            lose = 1 - win
+            diff = (f"HF −{sc[win] - sc[lose]:.4f}" if scoring.is_hit_factor(sport)
+                    else f"+{sc[lose] - sc[win]:.2f} s")
+            footers = [("★ STAGE WIN", None) if i == win else (diff, sty.col("label")) for i in range(2)]
+    if n == 2:
+        cw = min((W - 3 * margin) / 2, (H - 2 * margin) / CARD_ASPECT)
+        xs = [W / 2 - cw - margin / 2, W / 2 + margin / 2]
+    else:
+        cw = min((H - 2 * margin) / CARD_ASPECT, W - 2 * margin)
+        xs = [(W - cw) / 2]
+    ch = cw * CARD_ASPECT
+    for i, t in enumerate(tracks):
+        off = (1 - fade) * 40 * (1 if i == 0 else -1)
+        draw_result_card(p, sty, QRectF(xs[i] + off, (H - ch) / 2, cw, ch), t, i, sport, title, *footers[i])
+    p.restore()
+
+
+# ---------------------------------------------------------------------------
+# Composition
+# ---------------------------------------------------------------------------
+class Composer:
+    """Turns (tau, source frames) into a finished output frame for the chosen mode."""
+
+    def __init__(self, project: Project, infos: Sequence):
+        self.pr = project
+        self.infos = list(infos)
+        self._layout()
+
+    def style(self) -> Style:
+        return Style(self.pr.theme, self.pr.assets)
+
+    def _layout(self):
+        pr, ex = self.pr, self.pr.export
+        self.columns = []
+        if pr.mode == MODE_SBS and len(self.infos) >= 2 and pr.layout != LAYOUT_GHOST:
+            H = ex.max_height
+            ws = [H * i.width / max(1, i.height) for i in self.infos[:2]]
+            maxw = 1920 * ex.max_height / 1080
+            k = min(1.0, maxw / sum(ws))
+            Hk = H * k
+            Hc = max(Hk, sum(w * k for w in ws) * 9 / 16)
+            y0 = (Hc - Hk) / 2
+            self.panels = []
+            x = 0.0
+            for w in ws:
+                self.panels.append(QRectF(x, y0, w * k, Hk))
+                self.columns.append(QRectF(x, 0, w * k, Hc))
+                x += w * k
+            self.W, self.H = even(x), even(Hc)
+        else:
+            i = self.infos[0]
+            k = min(1.0, ex.max_height / max(1, min(i.height, i.width)))
+            self.W, self.H = even(i.width * k), even(i.height * k)
+            self.panels = [QRectF(0, 0, self.W, self.H)]
+
+    def tracks(self) -> List[Track]:
+        return self.pr.tracks[:2 if self.pr.mode == MODE_SBS else 1]
+
+    def tau_range(self) -> Tuple[float, float, float]:
+        ex = self.pr.export
+        start = -ex.preroll
+        for t in self.tracks():
+            if t.beep_time is not None:
+                start = max(start, -t.beep_time)
+        end = max([t.final_time() for t in self.tracks()] + [0.5]) + ex.postroll
+        for t, info in zip(self.tracks(), self.infos):
+            if t.beep_time is not None:
+                end = min(end, info.duration - t.beep_time - 0.05)
+        return start, end, end + ex.end_screen
+
+    def src_time(self, i: int, tau: float) -> float:
+        return (self.pr.tracks[i].beep_time or 0.0) + tau
+
+    @staticmethod
+    def _fit(frame: np.ndarray, w: int, h: int) -> np.ndarray:
+        if frame.shape[1] == w and frame.shape[0] == h:
+            return frame
+        return cv2.resize(frame, (w, h), interpolation=cv2.INTER_AREA)
+
+    def alignment(self):
+        """Bay alignment of video 2 onto video 1 (ghost overlay), if it has been worked out."""
+        if len(self.pr.tracks) < 2:
+            return None
+        from .register import cached
+        return cached(self.pr.tracks[0].video_path, self.pr.tracks[1].video_path)
+
+    def _ghost_track(self, t2: Track) -> Track:
+        """Shooter 2's trace mapped onto video 1's bay (same moment of the run in both videos)."""
+        al = self.alignment()
+        t1 = self.pr.tracks[0]
+        if al is None or not t2.trace or t1.beep_time is None or t2.beep_time is None:
+            return t2
+        key = (id(al), len(t2.trace), t2.trace[0], t2.trace[-1], t1.beep_time, t2.beep_time)
+        if getattr(self, "_ghost_key", None) != key:
+            import copy as _copy
+            m = _copy.copy(t2)
+            m.trace = [(tt, *al.map_point(x, y, t1.beep_time + (tt - t2.beep_time), tt)) for tt, x, y in t2.trace]
+            self._ghost_key, self._ghost_mapped = key, m
+        return self._ghost_mapped
+
+    def regions(self, W, H, scale) -> List[QRectF]:
+        pr = self.pr
+        if pr.mode != MODE_SBS:
+            return [QRectF(0, 0, W, H)]
+        if pr.layout == LAYOUT_GHOST:
+            return [QRectF(0, 0, W / 2, H), QRectF(W / 2, 0, W / 2, H)]
+        return [QRectF(c.left() * scale, c.top() * scale, c.width() * scale, c.height() * scale)
+                for c in self.columns]
+
+    def compose(self, tau: float, frames: List[np.ndarray], scale: float = 1.0, hits=None, selected=None,
+                force_end: Optional[bool] = None) -> QImage:
+        pr, ex = self.pr, self.pr.export
+        sty = self.style()
+        W, H = even(self.W * scale), even(self.H * scale)
+        _, end_action, _ = self.tau_range()
+        in_end = tau > end_action if force_end is None else force_end
+        tau_draw = min(tau, end_action)
+        tracks = self.tracks()
+
+        if pr.mode == MODE_SBS and pr.layout == LAYOUT_GHOST and len(frames) >= 2:
+            al = self.alignment()
+            if al is not None:          # video 2 warped so its bay lies exactly on video 1's
+                f2 = al.warp(frames[1], self.src_time(0, tau_draw), self.src_time(1, tau_draw), (W, H))
+            else:
+                f2 = self._fit(frames[1], W, H)
+            canvas = ghost_blend(self._fit(frames[0], W, H), f2, sty.shooter(1), ex.ghost_opacity)
+        elif pr.mode == MODE_SBS and len(frames) >= 2:
+            canvas = np.zeros((H, W, 3), np.uint8)
+            canvas[:] = (12, 10, 8)
+            for r, f in zip(self.panels, frames):
+                x0, y0 = int(r.left() * scale), int(r.top() * scale)
+                pw, ph = min(int(r.width() * scale), W - x0), min(int(r.height() * scale), H - y0)
+                canvas[y0:y0 + ph, x0:x0 + pw] = self._fit(f, pw, ph)
+        else:
+            canvas = self._fit(frames[0], W, H)
+
+        if in_end:
+            k = 1.0 if force_end else min(1.0, (tau - end_action) / 0.6)
+            small = cv2.resize(canvas, (max(2, W // 4), max(2, H // 4)), interpolation=cv2.INTER_AREA)
+            small = cv2.GaussianBlur(small, (0, 0), 3)
+            blur = cv2.resize(small, (W, H), interpolation=cv2.INTER_LINEAR)
+            dark = cv2.convertScaleAbs(blur, alpha=0.28)
+            canvas = cv2.addWeighted(canvas, 1 - k, dark, k, 0)
+
+        img = bgr_to_qimage(canvas)
+        p = QPainter(img)
+        p.setRenderHint(QPainter.Antialiasing)
+        p.setRenderHint(QPainter.TextAntialiasing)
+        if in_end:
+            fade = 1.0 if force_end else (tau - end_action) / 0.6
+            draw_end_screen(p, sty, W, H, tracks, pr.sport, pr.stage_name, fade)
+        else:
+            self._draw_action(p, sty, W, H, scale, tau_draw, tracks, hits, selected)
+        p.end()
+        return img
+
+    def _draw_action(self, p, sty, W, H, scale, tau, tracks, hits=None, selected=None):
+        pr, ex = self.pr, self.pr.export
+        full = QRectF(0, 0, W, H)
+        if pr.mode == MODE_TOPDOWN:
+            draw_trace(p, sty, full, tracks[0], self.src_time(0, tau), sty.shooter(0))
+        elif pr.mode == MODE_SBS and pr.layout == LAYOUT_GHOST:
+            for i in (1, 0):
+                t = tracks[i] if i == 0 else self._ghost_track(tracks[1])
+                draw_trace(p, sty, full, t, self.src_time(i, tau), sty.shooter(i),
+                           1.0 if i == 0 else max(ex.ghost_opacity, 0.3), label_below=(i == 1))
+        elif pr.mode == MODE_SBS:
+            for i, t in enumerate(tracks):
+                r = self.panels[i]
+                r = QRectF(r.left() * scale, r.top() * scale, r.width() * scale, r.height() * scale)
+                other = 1 - i
+                if pr.cross_trace and tracks[other].trace and tracks[other].beep_time is not None:
+                    off = (t.beep_time or 0) - (tracks[other].beep_time or 0)
+                    draw_trace(p, sty, r, tracks[other], self.src_time(i, tau), sty.shooter(other),
+                               ex.ghost_opacity, off, label_on=False)
+                draw_trace(p, sty, r, t, self.src_time(i, tau), sty.shooter(i))
+        els = pr.theme.elements
+        for i, (t, reg) in enumerate(zip(tracks, self.regions(W, H, scale))):
+            rc = RC(sty, t, i, tau, pr.sport, pr.stage_name, ex.pulse_ms, reg, tracks)
+            draw_elements(p, rc, els, hits, selected)
+        if pr.mode == MODE_SBS and len(tracks) == 2:
+            rc = RC(sty, tracks[0], 0, tau, pr.sport, pr.stage_name, ex.pulse_ms, QRectF(0, 0, W, H), tracks)
+            draw_elements(p, rc, els, hits, selected, frame_level=True)
+
+
+def compose_edit_view(track: Track, idx: int, frame: np.ndarray, src_t: float, project: Project,
+                      max_w: int = 1280, show_trace=True, hits=None, selected=None) -> QImage:
+    """Preview of one source video at its own time, with its overlay (used while editing)."""
+    h, w = frame.shape[:2]
+    k = min(1.0, max_w / w)
+    if k < 1:
+        frame = cv2.resize(frame, (even(w * k), even(h * k)), interpolation=cv2.INTER_AREA)
+    img = bgr_to_qimage(frame)
+    sty = Style(project.theme, project.assets)
+    p = QPainter(img)
+    p.setRenderHint(QPainter.Antialiasing)
+    r = QRectF(0, 0, img.width(), img.height())
+    if show_trace and project.mode != MODE_HUD:
+        draw_trace(p, sty, r, track, src_t, sty.shooter(idx))
+    tau = src_t - track.beep_time if track.beep_time is not None else -1.0
+    rc = RC(sty, track, idx, tau, project.sport, project.stage_name, project.export.pulse_ms, r, [track])
+    draw_elements(p, rc, project.theme.elements, hits, selected)
+    p.end()
+    return img

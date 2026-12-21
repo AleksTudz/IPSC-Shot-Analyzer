@@ -1,0 +1,22 @@
+name: Build desktop apps
+on: [push, workflow_dispatch]
+jobs:
+  build:
+    strategy:
+      matrix:
+        os: [windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.15" }
+      - run: pip install -r requirements.txt "pyinstaller>=6.22"
+      - run: >
+          pyinstaller --noconfirm --windowed --name "IPSC Shot Analyzer" --collect-all imageio_ffmpeg --collect-submodules keyring --collect-all sounddevice --collect-all _sounddevice_data --add-data "ipsc/fonts:ipsc/fonts" --add-data "ipsc/ai_models:ipsc/ai_models"
+          --exclude-module PySide6.QtWebEngineCore --exclude-module PySide6.QtWebEngineWidgets
+          --exclude-module PySide6.QtQuick --exclude-module PySide6.QtQml --exclude-module PySide6.QtPdf
+          --exclude-module tkinter app.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: IPSC-Shot-Analyzer-${{ matrix.os }}
+          path: dist/

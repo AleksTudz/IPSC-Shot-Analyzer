@@ -1,0 +1,231 @@
+# Changelog
+
+All notable changes to **IPSC Shot Analyzer**.
+
+> **About the history below.** The app was built in one long assisted development session and each build was
+> delivered as a zip file rather than committed, so the file contents of the earlier builds no longer exist and
+> cannot be pushed as real commits. This repository therefore starts at **1.0.0** with the complete current
+> code. The entries for 0.1 – 0.13 are a written record of what changed at each step, in order, so the path to
+> 1.0.0 is documented even though those trees aren't recoverable. From 1.0.0 onward every change is a real
+> commit.
+
+The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
+
+---
+
+## [1.0.0] – 2026-12-21
+
+First version kept under version control. Everything listed under 0.1 – 0.13 is included.
+
+### Added
+* **Settings window** (`File ▸ Settings…`, Ctrl+,) holding everything that isn't about the video being
+  analysed, so the analysis page only shows what's needed while correcting shots. Pages: General, Detection,
+  AI shot model, Sound, Export, Overlay, Saved shooters, Shoot'n Score It. Stored in `settings.json` in the
+  app data folder.
+* **Seek bar** under the video: the whole clip with its waveform, the beep and the shots, click or drag to
+  move anywhere, with the zoomed timeline's window shaded on it.
+* **Bang stepping** (`.` / `,`): jump to the next or previous bang in the sound, including bangs the detector
+  skipped. Bangs are drawn as markers above the timeline. On the test head-cam clip, stepping from the beep
+  reaches all 13 real shots in 29 steps.
+* **Replay around a shot** (`P`): plays 0.5 s either side of the selected shot or the playhead, then returns.
+* **Playback speed slider**, 5 % – 200 %, finest at the slow end, with `−` / `+` stepping through preset
+  values and `0` for normal speed. Slow motion keeps the sound, slowed and deepened. Speed can be changed
+  while playing.
+* **Correct the time** (`T`): enter the time you know is right; if the last shot isn't marked, the app asks
+  you to click it on the timeline, then measures beep → nearest bang and compares it with your time. On a
+  mismatch it offers to move the beep, to use a bang found exactly at your time (the timer stopping on a
+  neighbour's shot), or to keep both and use your time as the result.
+* **Background AI learning from manual corrections**: a few seconds after any hand correction the stage is
+  relearned in a worker thread. Each stage has one entry in the AI's memory that is replaced each time, so
+  what is kept is the final corrected version. Pending work is flushed before opening another stage or
+  quitting.
+* **Per-shooter AI models**: stages are stored with the shooter's name, and each shooter gets a personal
+  model in which their own corrected stages weigh four times as much. New shooters start on the general
+  model.
+* **Gun-movement features for the AI**: sideways movement, movement before vs after the bang, muzzle-flash
+  brightness and reaction time, on top of the existing recoil measurements. Measured in the video and learned
+  from stages the user corrected. Gun movement alone ranks real shots above other bangs 81 % of the time on
+  the test clip.
+* **AI-guided timer matching**: with the official time and rounds fired known, the AI picks the rounds that
+  look most like that shooter's shots instead of simply the loudest bangs.
+* **Sound output selection** using the names the operating system reports, with each output's drivers tried
+  in turn (WASAPI → DirectSound → MME) and Qt's audio as a final fallback.
+* **Playback quality choice**: Standard (24 kHz analysis copy) or High quality (full copy at the sound card's
+  rate), with an automatic fallback to Standard if the high-quality copy comes out empty or silent.
+* `audio.log` now records, for every play, which output and driver were used, which copy was played, the
+  loudest sample sent to the card, buffer underruns and re-syncs.
+
+### Fixed
+* **Static during playback.** The mixer re-derived its read position from the clock on every ~10 ms block, so
+  jitter in the timing the sound card reports left a tiny discontinuity at each block boundary — hundreds of
+  clicks a second. Samples are now played back to back; drift is corrected by changing speed by at most 0.2 %,
+  and a hard jump only happens past 40 ms of drift. Buffers were enlarged so a busy moment doesn't starve the
+  card.
+* Stored AI stages from before the gun-movement features still train correctly (missing columns are filled
+  with the feature's mean).
+* Stronger regularisation in the classifier (L2 0.3 → 5.0), which also improved sound-only detection.
+* `Esc` still cancels drawing a box as well as cancelling last-shot marking.
+
+### Changed
+* Detection defaults (sensitivity, shortest split, recoil check, visual confirmation) moved to Settings; the
+  analysis panel keeps only the per-video sensitivity and shortest split.
+* The overlay and export buttons share one row; a status line under *Find beep + shots* says which app-wide
+  options are active and links to Settings.
+
+---
+
+## [0.13.0] – high-quality audio path
+
+### Fixed
+* Playback used the 24 kHz analysis copy upsampled linearly (≈29.5 dB SNR with false highs). A separate
+  full-quality stereo copy is now decoded at the sound card's own rate with ffmpeg's soxr resampler (≈80 dB)
+  and played sample for sample.
+
+---
+
+## [0.12.0] – ghost overlay registration
+
+### Added
+* The two videos in a ghost overlay are registered to each other so the bay structure stays still and only the
+  people move: each clip is stabilised (Lucas–Kanade + RANSAC), a median background is built, the two
+  backgrounds are matched with SIFT and a homography, and every frame is warped accordingly. Cached per video
+  pair and computed in the background on load. 1–3 px error at 1080p on the test material.
+
+---
+
+## [0.11.0] – top-down and silent video
+
+### Added
+* Draw detection: the start of the course of fire is found from the shooter's first movement, so a silent
+  drone clip can be timed without a beep.
+* Shooter tracking rebuilt: drift estimated from feature points with RANSAC, a median empty-bay background,
+  colour histogram back-projection learned from the box core only, mean-shift with constant-velocity
+  coasting, run forwards and backwards from the seed frame.
+
+### Changed
+* The crosshair over the tracked shooter was removed; the name tag follows the shooter and is offset so it
+  doesn't cover the gun, with a configurable side.
+
+### Known limitation
+* Silent shot detection from gun cycling is not reliable at 1080p / 24 fps (the gun is 10–15 px and
+  compression flickers); it needs 4K60 or a lower-altitude camera.
+
+---
+
+## [0.10.0] – splits and echoes
+
+### Fixed
+* Splits as short as 0.07 s were being reported. The shortest split is now 100 ms by default, groups are
+  measured from the first bang in the group, the loudest bang of a group is kept, and a relative tonality
+  check recognises steel pings. On the real head-cam clip: 13 of 13 shots among the bangs in normal mode,
+  shortest split 0.115 s.
+
+### Added
+* Timer-guided picking: with the official time known, only bangs inside the run are considered, a 2500 Hz
+  high-pass finds shots hidden under steel ringing, and the N loudest are chosen with the next few offered
+  for review.
+
+---
+
+## [0.9.0] – Shoot'n Score It
+
+### Added
+* Import results from Shoot'n Score It with an API key (GraphQL; times, points and the A/C/D/M breakdown) or
+  from a public match link with no account at all (times, points and hit factor).
+* The password is used once to log in and never stored; the API key and refresh token go to the OS keyring,
+  with an encrypted file as fallback.
+
+---
+
+## [0.8.0] – saved shooters, sound, stability
+
+### Added
+* Saved shooters: name, club, division, class, power factor and logos remembered between stages.
+* Sound during playback (PortAudio via `sounddevice`, with Qt audio as fallback), a test tone and `audio.log`.
+
+### Fixed
+* Playing and pausing 4K video froze the app for 310–900 ms. Decoders are now parked on pause and frames are
+  fetched in the background for scrubbing: instant resume, 290 ms on first play, scrubbing 230 ms → 19 ms.
+* Gun movement and hand movement were being counted as shots. A loudness gate now ignores bangs much quieter
+  than the stage's own shots: on the test clip, 4–6 of 6 gear noises were counted before, 0 after.
+* Mono audio duplicated across channels could cancel out when averaged; channels are now compared and the
+  stronger one used, which recovered 5 of 5 shots on a clip where 0 were found before.
+
+---
+
+## [0.7.0] – Windows packaging
+
+### Fixed
+* "Failed to load python315.dll": the build now always copies `python315.dll` and the Visual C++ runtime next
+  to the executable, rejects the Microsoft Store and free-threaded builds of Python, and adds `diagnose.bat`
+  and a Desktop shortcut.
+* 4K video played back far too fast: the decoder pulled a frame on every timer tick, and variable-frame-rate
+  files were mistimed. Frames are now held until due and timestamps come from the file itself.
+
+---
+
+## [0.6.0] – overlay customisation
+
+### Added
+* Overlay editor: custom logos, sponsor spots, choice of which metrics are shown per sport (IPSC, USPSA,
+  IDPA, SRA), the end-screen target, and saving a look as a reusable theme that carries its logos with it.
+
+---
+
+## [0.5.0] – AI
+
+### Added
+* Learning shot classifier: every bang after the beep gets a feature vector from the sound and the image, the
+  user's corrected stages label them, and a logistic-regression model trained locally decides which bangs are
+  shots on new videos.
+* Automatic shooter tracking with person detection (YOLOX-nano, Apache 2.0, bundled), plus *Find shooter* and
+  *Click shooter*.
+
+---
+
+## [0.4.0] – review workflow
+
+### Added
+* *Clear all* button and undo for shot editing.
+* The app asks before analysing instead of starting automatically, and asks for the shot timer result, which
+  is what tells it where the stage ends.
+* Recoil gating in HUD mode, tied to the gun's actual movement, to cut false positives.
+
+### Fixed
+* Laggy replay in the editor.
+
+---
+
+## [0.3.0] – rules and performance
+
+### Fixed
+* "Production Optics Light" is not a division and was removed; **Optics** was missing and was added.
+
+### Changed
+* Moved to Python 3.15.
+* Analysis speed improved (parallel per-shooter analysis, cheaper envelopes, fewer decode passes).
+
+---
+
+## [0.2.0] – visual design
+
+### Changed
+* The overlay was restyled several times from the first draft: more competition/tactical than futuristic,
+  the font sizes and text placement reworked, and the palette settled on muted sand-gold and slate-blue with
+  original shapes rather than a copy of any existing product.
+
+---
+
+## [0.1.0] – first working version
+
+### Added
+* Desktop application (PySide6), not a web tool.
+* Start-beep and shot detection from the audio, with visual confirmation from the image, automatic or manual
+  stop, and manual correction of every timing.
+* HUD overlay: run timer, shot timeline, shot counter and last-shot time that pulse, split timer, the
+  shooter's name as *J. Surname*, and an end screen with the hits.
+* Shooter details: name, club, discipline, score and A/C/D/M/NS/DQ, for one or two shooters.
+* Top-down mode with a movement trace, and side-by-side mode with the second shooter at 70 % translucency.
+* MP4 export and PyInstaller packaging for Windows and macOS.
+
+[1.0.0]: https://github.com/Gahrlaag/IPSC-Shot-Analyzer/releases/tag/v1.0.0

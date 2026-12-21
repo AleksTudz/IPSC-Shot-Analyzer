@@ -1,0 +1,442 @@
+"""Shoot'n Score It (shootnscoreit.com) results import, via its GraphQL API.
+
+Every request carries your personal API key (`x-api-key`, from your SSI account settings) and a
+short-lived login token (`Authorization: JWT …`). The login uses your SSI email and password
+once; after that only the refresh token is kept, in the system keyring when available (else in
+the app's data folder). The password itself is never stored.
+
+Request shapes follow SSI's public GraphQL schema as used by working open-source clients:
+  match:   event(content_type, id)  – stages + competitors        (IPSC matches: content_type 22)
+  scores:  stage(content_type: 24, id) { scorecards }             – one stage at a time
+SSI asks API users to keep the load low, so the app sends one request at a time, caches what
+it fetched, and backs off after errors.
+"""
+from __future__ import annotations
+
+import json
+import re
+import ssl
+import threading
+import time
+import urllib.error
+import urllib.request
+from dataclasses import dataclass, field
+from datetime import datetime, timezone
+from typing import Dict, List, Optional, Tuple
+
+GRAPHQL_URL = "https://shootnscoreit.com/graphql/"
+STAGE_CT = 24
+TIMEOUT = 25.0
+USER_AGENT = "IPSC-Shot-Analyzer (desktop; one request at a time)"
+MATCH_URL_RE = re.compile(r"shootnscoreit\.com/event/(\d+)/(\d+)", re.I)
+
+
+class SSIError(Exception):
+    """Anything that went wrong talking to SSI, with a message fit for the user."""
+
+
+class SSILoginNeeded(SSIError):
+    """No valid login: ask for the SSI password (once) and call SSIClient.login()."""
+
+
+# ---------------------------------------------------------------------------------------------
+# data
+# ---------------------------------------------------------------------------------------------
+@dataclass
+class Stage:
+    id: str
+    number: int
+    name: str
+    max_points: int = 0
+    minimum_rounds: int = 0
+
+
+@dataclass
+class Competitor:
+    id: str
+    first_name: str
+    last_name: str
+    number: str = ""
+    club: str = ""
+    division: str = ""
+    major: bool = False
+    category: str = ""
+
+    @property
+    def label(self) -> str:
+        bits = [f"{self.first_name} {self.last_name}".strip()]
+        if self.number:
+            bits.insert(0, f"#{self.number}")
+        if self.division:
+            bits.append(self.division)
+        if self.club:
+            bits.append(self.club)
+        return " · ".join(bits)
+
+
+@dataclass
+class Match:
+    ct: int
+    id: str
+    name: str
+    starts: str = ""
+    stages: List[Stage] = field(default_factory=list)
+    competitors: List[Competitor] = field(default_factory=list)
+
+
+@dataclass
+class Scorecard:
+    competitor_id: str
+    a: int = 0
+    c: int = 0
+    d: int = 0
+    miss: int = 0
+    no_shoot: int = 0
+    procedural: int = 0
+    points: Optional[float] = None
+    hit_factor: Optional[float] = None
+    time: Optional[float] = None
+    dq: bool = False
+    dnf: bool = False
+
+
+def parse_match_url(url: str) -> Tuple[int, str]:
+    """'https://shootnscoreit.com/event/22/26547/' -> (22, '26547')."""
+    m = MATCH_URL_RE.search(url or "")
+    if not m:
+        raise SSIError("That doesn't look like a Shoot'n Score It match link.\n"
+                       "It should look like https://shootnscoreit.com/event/22/12345/")
+    return int(m.group(1)), m.group(2)
+
+
+def _num(v) -> Optional[float]:
+    try:
+        return None if v is None or v == "" else float(v)
+    except (TypeError, ValueError):
+        return None
+
+
+def _int(v) -> int:
+    x = _num(v)
+    return int(round(x)) if x is not None else 0
+
+
+# ---------------------------------------------------------------------------------------------
+# credentials: API key + email in settings, refresh token in the keyring (or settings file)
+# ---------------------------------------------------------------------------------------------
+class Credentials:
+    SERVICE = "IPSC Shot Analyzer – Shoot'n Score It"
+
+    def __init__(self, path):
+        from pathlib import Path
+        self.path = Path(path)
+        self.api_key = ""
+        self.email = ""
+        self.refresh_token = ""
+        self.refresh_expires = ""
+        self.last_match_url = ""
+        self.last_competitor: Dict[str, str] = {}     # match url -> competitor id
+        self._load()
+
+    @staticmethod
+    def _keyring():
+        try:
+            import keyring  # optional dependency: Windows Credential Manager / macOS Keychain
+            keyring.get_keyring()
+            return keyring
+        except Exception:  # noqa: BLE001
+            return None
+
+    def _load(self):
+        try:
+            d = json.loads(self.path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            d = {}
+        self.api_key = d.get("api_key", "")
+        self.email = d.get("email", "")
+        self.in_keyring = False
+        self.refresh_expires = d.get("refresh_expires", "")
+        self.last_match_url = d.get("last_match_url", "")
+        self.last_competitor = dict(d.get("last_competitor", {}))
+        kr = self._keyring()
+        tok = ""
+        if kr is not None:
+            try:
+                if self.email:
+                    tok = kr.get_password(self.SERVICE, self.email) or ""
+                key = kr.get_password(self.SERVICE, "api-key") or ""
+                if key:
+                    self.api_key, self.in_keyring = key, True
+            except Exception:  # noqa: BLE001
+                tok = ""
+        self.refresh_token = tok or d.get("refresh_token", "")
+
+    def save(self):
+        d = {"email": self.email, "refresh_expires": self.refresh_expires,
+             "last_match_url": self.last_match_url, "last_competitor": self.last_competitor}
+        kr = self._keyring()
+        stored = False
+        if kr is not None:
+            try:
+                kr.set_password(self.SERVICE, "api-key", self.api_key) if self.api_key else None
+                self.in_keyring = bool(self.api_key)
+            except Exception:  # noqa: BLE001
+                self.in_keyring = False
+        if not self.in_keyring and self.api_key:
+            d["api_key"] = self.api_key           # no keyring on this system: settings file
+        if kr is not None and self.email:
+            try:
+                if self.refresh_token:
+                    kr.set_password(self.SERVICE, self.email, self.refresh_token)
+                else:
+                    try:
+                        kr.delete_password(self.SERVICE, self.email)
+                    except Exception:  # noqa: BLE001
+                        pass
+                stored = True
+            except Exception:  # noqa: BLE001
+                stored = False
+        if not stored and self.refresh_token:
+            d["refresh_token"] = self.refresh_token
+        tmp = self.path.with_suffix(".tmp")
+        tmp.write_text(json.dumps(d, indent=1), encoding="utf-8")
+        tmp.replace(self.path)
+
+    def forget_login(self):
+        self.refresh_token, self.refresh_expires = "", ""
+        self.save()
+
+    @property
+    def configured(self) -> bool:
+        return bool(self.api_key and self.email)
+
+
+# ---------------------------------------------------------------------------------------------
+# client
+# ---------------------------------------------------------------------------------------------
+MATCH_QUERY = """
+query GetMatch($ct: Int!, $id: String!) {
+  event(content_type: $ct, id: $id) {
+    id
+    name
+    starts
+    ... on IpscMatchNode {
+      stages {
+        id
+        number
+        name
+        ... on IpscStageNode { max_points minimum_rounds }
+      }
+      competitors_approved_w_wo_results_not_dnf {
+        id
+        ... on IpscCompetitorNode {
+          first_name last_name number club category
+          get_division_display get_handgun_div_display handgun_div shoots_handgun_major
+        }
+      }
+    }
+  }
+}"""
+
+STAGE_QUERY = """
+query GetStageScorecards($ct: Int!, $id: String!) {
+  stage(content_type: $ct, id: $id) {
+    id
+    number
+    name
+    ... on IpscStageNode {
+      scorecards {
+        ... on IpscScoreCardNode {
+          points hitfactor time disqualified stage_not_fired
+          ascore bscore cscore dscore miss penalty procedural
+          competitor { id }
+        }
+      }
+    }
+  }
+}"""
+
+LOGIN_MUTATION = ("mutation Login($email: String!, $pwd: String!) { token_auth(email: $email, password: $pwd) "
+                  "{ success errors token { token } refresh_token { token expires_at } } }")
+REFRESH_MUTATION = ("mutation Refresh($rt: String!) { refresh_token(refresh_token: $rt, "
+                    "revoke_refresh_token: false) { success errors token { token } "
+                    "refresh_token { token expires_at } } }")
+
+_EXPIRED = re.compile(r"expired|signature|jwt|not authenticated|authenticat", re.I)
+
+
+class SSIClient:
+    """One request at a time (SSI asks for low concurrency); results cached for this session."""
+
+    _lock = threading.Lock()
+    _backoff_until = 0.0
+
+    def __init__(self, creds: Credentials, url: str = GRAPHQL_URL):
+        self.creds = creds
+        self.url = url
+        self.jwt = ""
+        self._cache: Dict[tuple, object] = {}
+
+    # -- transport ---------------------------------------------------------------------------
+    def _post(self, query: str, variables: dict, auth: bool) -> dict:
+        if not self.creds.api_key:
+            raise SSIError("Add your Shoot'n Score It API key first (Account settings on shootnscoreit.com).")
+        headers = {"Content-Type": "application/json", "Accept": "application/json",
+                   "x-api-key": self.creds.api_key, "User-Agent": USER_AGENT}
+        if auth:
+            headers["Authorization"] = f"JWT {self.jwt}"
+        body = json.dumps({"query": query, "variables": variables}).encode("utf-8")
+        with SSIClient._lock:                      # never more than one request in flight
+            wait = SSIClient._backoff_until - time.monotonic()
+            if wait > 0:
+                raise SSIError(f"Shoot'n Score It asked us to slow down – try again in {int(wait) + 1} s.")
+            req = urllib.request.Request(self.url, data=body, headers=headers, method="POST")
+            try:
+                with urllib.request.urlopen(req, timeout=TIMEOUT, context=ssl.create_default_context()) as r:
+                    raw = r.read()
+            except urllib.error.HTTPError as e:
+                if e.code in (429, 502, 503, 504):
+                    retry = e.headers.get("Retry-After") if e.headers else None
+                    secs = float(retry) if retry and str(retry).isdigit() else 60.0
+                    SSIClient._backoff_until = time.monotonic() + secs
+                    raise SSIError(f"Shoot'n Score It is busy (HTTP {e.code}). Try again in a minute.") from e
+                if e.code in (401, 403):
+                    raise SSIError("Shoot'n Score It refused the request (HTTP "
+                                   f"{e.code}). Check your API key in the SSI settings.") from e
+                raise SSIError(f"Shoot'n Score It answered HTTP {e.code}.") from e
+            except (urllib.error.URLError, TimeoutError, OSError) as e:
+                raise SSIError(f"Couldn't reach shootnscoreit.com ({getattr(e, 'reason', e)}). "
+                               "Check your internet connection.") from e
+        try:
+            d = json.loads(raw.decode("utf-8"))
+        except ValueError as e:
+            raise SSIError("Shoot'n Score It sent an unexpected answer.") from e
+        return d
+
+    @staticmethod
+    def _errors(d: dict) -> str:
+        return "; ".join(str(e.get("message", e)) for e in (d.get("errors") or []))
+
+    # -- login -------------------------------------------------------------------------------
+    def _take_tokens(self, node: dict):
+        self.jwt = node["token"]["token"]
+        self.creds.refresh_token = node["refresh_token"]["token"]
+        self.creds.refresh_expires = node["refresh_token"].get("expires_at", "")
+        self.creds.save()
+
+    def login(self, password: str):
+        """Log in with the SSI password (used once, never stored)."""
+        if not self.creds.email:
+            raise SSIError("Enter the email address of your Shoot'n Score It account.")
+        d = self._post(LOGIN_MUTATION, {"email": self.creds.email, "pwd": password}, auth=False)
+        if d.get("errors"):
+            raise SSIError(self._nice(self._errors(d)))
+        ta = (d.get("data") or {}).get("token_auth") or {}
+        if not ta.get("success") or not (ta.get("token") or {}).get("token"):
+            raise SSIError("Shoot'n Score It didn't accept that email and password.")
+        self._take_tokens(ta)
+
+    def _refresh(self) -> bool:
+        if not self.creds.refresh_token:
+            return False
+        d = self._post(REFRESH_MUTATION, {"rt": self.creds.refresh_token}, auth=False)
+        r = (d.get("data") or {}).get("refresh_token") or {}
+        if d.get("errors") or not r.get("success") or not (r.get("token") or {}).get("token"):
+            self.creds.forget_login()
+            return False
+        self._take_tokens(r)
+        return True
+
+    def _ensure_login(self):
+        if self.jwt:
+            return
+        if not self._refresh():
+            raise SSILoginNeeded("Log in to Shoot'n Score It (once) to fetch results.")
+
+    @staticmethod
+    def _nice(msg: str) -> str:
+        if re.search(r"invalid api key", msg, re.I):
+            return ("Shoot'n Score It says the API key is invalid. Check it in your SSI account settings "
+                    "(some keys are only enabled at certain times).")
+        return f"Shoot'n Score It: {msg}"
+
+    def query(self, q: str, variables: dict) -> dict:
+        self._ensure_login()
+        d = self._post(q, variables, auth=True)
+        if d.get("errors") and _EXPIRED.search(self._errors(d)) and not re.search(r"api key", self._errors(d), re.I):
+            self.jwt = ""                       # token expired: refresh once and retry
+            if not self._refresh():
+                raise SSILoginNeeded("Your Shoot'n Score It login has expired – log in again.")
+            d = self._post(q, variables, auth=True)
+        if d.get("errors") and not d.get("data"):
+            raise SSIError(self._nice(self._errors(d)))
+        return d.get("data") or {}
+
+    # -- results -----------------------------------------------------------------------------
+    def match(self, url: str) -> Match:
+        ct, mid = parse_match_url(url)
+        key = ("match", ct, mid)
+        if key in self._cache:
+            return self._cache[key]
+        ev = self.query(MATCH_QUERY, {"ct": ct, "id": mid}).get("event")
+        if not ev:
+            raise SSIError("Shoot'n Score It has no match at that link (or it isn't visible to your account).")
+        stages = [Stage(id=str(s["id"]), number=_int(s.get("number")), name=s.get("name") or "",
+                        max_points=_int(s.get("max_points")), minimum_rounds=_int(s.get("minimum_rounds")))
+                  for s in ev.get("stages") or []]
+        comps = []
+        for c in ev.get("competitors_approved_w_wo_results_not_dnf") or []:
+            comps.append(Competitor(
+                id=str(c["id"]), first_name=c.get("first_name") or "", last_name=c.get("last_name") or "",
+                number=str(c.get("number") or ""), club=c.get("club") or "",
+                division=c.get("get_division_display") or c.get("get_handgun_div_display") or c.get("handgun_div") or "",
+                major=bool(c.get("shoots_handgun_major")), category=c.get("category") or ""))
+        if not stages and not comps:
+            raise SSIError("Only IPSC-style matches can be imported so far (this match has no IPSC stages).")
+        m = Match(ct=ct, id=mid, name=ev.get("name") or "", starts=ev.get("starts") or "",
+                  stages=sorted(stages, key=lambda s: s.number),
+                  competitors=sorted(comps, key=lambda c: (c.last_name.casefold(), c.first_name.casefold())))
+        self._cache[key] = m
+        return m
+
+    def scorecards(self, stage_id: str) -> Dict[str, Scorecard]:
+        key = ("stage", stage_id)
+        if key in self._cache:
+            return self._cache[key]
+        st = self.query(STAGE_QUERY, {"ct": STAGE_CT, "id": str(stage_id)}).get("stage") or {}
+        out: Dict[str, Scorecard] = {}
+        for sc in st.get("scorecards") or []:
+            comp = (sc.get("competitor") or {}).get("id")
+            if comp is None:
+                continue
+            out[str(comp)] = Scorecard(
+                competitor_id=str(comp), a=_int(sc.get("ascore")),
+                c=_int(sc.get("bscore")) + _int(sc.get("cscore")), d=_int(sc.get("dscore")),
+                miss=_int(sc.get("miss")), no_shoot=_int(sc.get("penalty")), procedural=_int(sc.get("procedural")),
+                points=_num(sc.get("points")), hit_factor=_num(sc.get("hitfactor")), time=_num(sc.get("time")),
+                dq=bool(sc.get("disqualified")), dnf=bool(sc.get("stage_not_fired")))
+        self._cache[key] = out
+        return out
+
+
+def apply_scorecard(sh, comp: Optional[Competitor], card: Scorecard):
+    """Fill a stage's Shooter from SSI. Name/club/division only if given (comp)."""
+    if comp is not None:
+        sh.first_name, sh.last_name = comp.first_name, comp.last_name
+        sh.display_name = sh.auto_display_name()
+        if comp.club:
+            sh.club = comp.club
+        if comp.division:
+            sh.discipline = comp.division
+        sh.power_factor = "Major" if comp.major else "Minor"
+    sh.alpha, sh.charlie, sh.delta = card.a, card.c, card.d
+    sh.mike, sh.no_shoot, sh.procedurals = card.miss, card.no_shoot, card.procedural
+    if card.points is not None:
+        sh.score = card.points
+    if card.time is not None:
+        sh.official_time = card.time
+    sh.dq = card.dq
+
+
+def fetched_stamp() -> str:
+    return datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")

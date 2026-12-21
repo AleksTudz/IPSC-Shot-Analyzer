@@ -1,0 +1,162 @@
+"""Overlay theme: colours, shapes, fonts, the freely placed overlay elements, and the end screen.
+
+A theme is plain data (saved inside the project, or as a .ipsctheme.json preset to reuse/share).
+"""
+from __future__ import annotations
+
+import base64
+import copy
+import json
+import uuid
+from dataclasses import asdict, dataclass, field
+from typing import Dict, List, Optional
+
+SHAPES = {"clipped": "Clipped corners", "slanted": "Slanted", "rounded": "Rounded", "square": "Square",
+          "pill": "Pill"}
+TARGETS = {"auto": "Match the sport", "ipsc": "IPSC", "ipsc_mini": "IPSC Mini", "uspsa": "USPSA (metric)",
+           "idpa": "IDPA", "sra": "SRA (IPSC outline)", "steel": "Steel (popper + plate)",
+           "custom": "Custom image…", "none": "No target"}
+ELEMENT_KINDS = {
+    "name_plate": "Name plate (name, division, club, logo)",
+    "clock": "Run timer",
+    "shot_timeline": "Shot timeline",
+    "splits_list": "Splits list",
+    "stats_bar": "Stats bar (3 metrics)",
+    "metric": "Single metric tile",
+    "text": "Text",
+    "logo": "Logo / image",
+    "sponsors": "Sponsor spots",
+    "shape": "Shape / bar",
+    "gap": "Gap between shooters (side-by-side)",
+}
+
+DEFAULT_COLORS = {
+    "shooter1": "#D6B25E", "shooter2": "#6F8FB8",
+    "panel": "#E1121210",            # #AARRGGBB
+    "card": "#F01E1E1B",
+    "text": "#EEEBE2", "label": "#A39F94", "ink": "#12110E",
+    "shot": "#C8453C", "fast": "#7FB069", "normal": "#E6E2D6", "slow": "#D19A3A", "transition": "#C8453C",
+    "draw": "#8C939C", "final": "#7FB069", "best": "#9C7BB5",
+    "zone_a": "#6FA35A", "zone_c": "#D9B85C", "zone_d": "#C9824A",
+}
+
+
+def new_id() -> str:
+    return uuid.uuid4().hex[:10]
+
+
+@dataclass
+class Element:
+    kind: str
+    x: float = 0.0                 # anchor position, fraction of the shooter's area (0..1)
+    y: float = 0.0
+    align: str = "left"            # x anchors the element's left / center / right edge
+    valign: str = "top"            # y anchors the element's top / bottom edge
+    scale: float = 1.0
+    enabled: bool = True
+    params: dict = field(default_factory=dict)
+    id: str = field(default_factory=new_id)
+
+    def title(self) -> str:
+        base = ELEMENT_KINDS.get(self.kind, self.kind)
+        if self.kind == "metric":
+            from .scoring import label
+            return f"Metric: {label(self.params.get('metric', ''))}"
+        if self.kind == "text":
+            return f"Text: {self.params.get('text', '')[:24]}"
+        if self.kind == "shape":
+            return f"Shape: {self.params.get('name', 'bar')}"
+        return base
+
+
+@dataclass
+class EndScreen:
+    target: str = "auto"
+    custom_target: str = ""        # asset id
+    title: str = ""                # empty = stage name
+    stats: List[str] = field(default_factory=list)   # empty = chosen by sport
+    rows: List[str] = field(default_factory=list)    # empty = chosen by sport
+    show_logo: bool = True
+    show_sponsors: bool = True
+    background: str = "grid"       # grid / blur / solid
+
+
+@dataclass
+class Theme:
+    name: str = "Default"
+    colors: Dict[str, str] = field(default_factory=lambda: dict(DEFAULT_COLORS))
+    shape: str = "clipped"
+    corner: float = 1.0
+    brackets: bool = True
+    hazard: bool = True
+    border: bool = False
+    font_family: str = ""          # "" = bundled Barlow Condensed
+    italic: bool = True
+    scale: float = 1.0
+    trace: dict = field(default_factory=lambda: {"width": 1.0, "markers": True, "label": True, "beads": True})
+    elements: List[Element] = field(default_factory=list)
+    end: EndScreen = field(default_factory=EndScreen)
+
+    def color(self, key: str) -> str:
+        return self.colors.get(key, DEFAULT_COLORS.get(key, "#FFFFFF"))
+
+    def to_dict(self) -> dict:
+        return asdict(self)
+
+    @staticmethod
+    def from_dict(d: dict) -> "Theme":
+        d = copy.deepcopy(d or {})
+        els = [Element(**e) for e in d.pop("elements", [])]
+        end = EndScreen(**d.pop("end", {}))
+        colors = dict(DEFAULT_COLORS)
+        colors.update(d.pop("colors", {}))
+        known = {k: v for k, v in d.items() if k in Theme.__dataclass_fields__}
+        t = Theme(colors=colors, elements=els, end=end, **known)
+        if not t.elements:
+            t.elements = default_elements()
+        return t
+
+    def to_json(self) -> str:
+        return json.dumps(self.to_dict(), indent=2)
+
+
+def default_elements() -> List[Element]:
+    return [
+        Element("shape", 0.014, 0.017, params={"name": "header bar", "w": 0.972, "h": 0.072, "fill": "panel",
+                                               "underline": "shooter", "stripes": True, "style": ""}),
+        Element("name_plate", 0.023, 0.026, params={"background": False, "show_division": True, "show_club": True,
+                                                     "logo": "shooter_logo", "club_logo": True}),
+        Element("clock", 0.976, 0.026, align="right", params={"background": False, "label": "RUN TIME",
+                                                               "decimals": 3, "status": True}),
+        Element("shot_timeline", 0.014, 0.105, params={"w": 0.972, "caption": "SHOTS"}),
+        Element("splits_list", 0.014, 0.16, params={"rows": 10}),
+        Element("sponsors", 0.986, 0.16, align="right", params={"source": "shooter", "layout": "column",
+                                                                 "height": 70, "title": "SPONSORS", "cycle": 0}),
+        Element("stats_bar", 0.5, 0.983, align="center", valign="bottom",
+                params={"slots": ["shots_of_total", "shot_time", "split"], "pulse": "shot_time"}),
+        Element("gap", 0.5, 0.017, align="center"),
+    ]
+
+
+def default_theme() -> Theme:
+    return Theme(elements=default_elements())
+
+
+# ---------------------------------------------------------------------------
+# image assets (logos, sponsors, custom targets) – stored inside the project so it stays portable
+# ---------------------------------------------------------------------------
+@dataclass
+class Asset:
+    name: str
+    data: str                      # base64 PNG/JPG/SVG bytes
+    id: str = field(default_factory=new_id)
+
+    @staticmethod
+    def from_file(path: str, name: Optional[str] = None) -> "Asset":
+        import os
+        with open(path, "rb") as fh:
+            raw = fh.read()
+        return Asset(name or os.path.splitext(os.path.basename(path))[0], base64.b64encode(raw).decode("ascii"))
+
+    def bytes(self) -> bytes:
+        return base64.b64decode(self.data)

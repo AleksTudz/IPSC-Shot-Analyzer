@@ -1,0 +1,199 @@
+"""Data model for a stage analysis project (one or two shooters)."""
+from __future__ import annotations
+
+import json
+from dataclasses import dataclass, field, asdict
+from typing import Dict, List, Optional, Tuple
+
+from .theme import Asset, Theme, default_theme
+
+MODE_HUD = "hud"
+MODE_TOPDOWN = "topdown"
+MODE_SBS = "sbs"
+MODES = {
+    MODE_HUD: "HUD (head/body cam)",
+    MODE_TOPDOWN: "Top-down (single shooter, with movement trace)",
+    MODE_SBS: "Side-by-side (two shooters, top-down)",
+}
+
+LAYOUT_PANELS = "panels"
+LAYOUT_GHOST = "ghost"
+
+DISCIPLINES = [
+    # Handgun
+    "Open", "Standard", "Optics", "Production", "Production Optics", "Classic", "Revolver",
+    # PCC
+    "PCC Optics", "PCC Iron",
+    # Rifle / shotgun / rimfire
+    "Mini Rifle", "Rifle Semi-Auto Open", "Rifle Semi-Auto Standard", "Shotgun Standard", "Shotgun Open",
+]
+
+SHOOTER_COLORS = ["#D6B25E", "#6F8FB8"]
+
+
+@dataclass
+class Shooter:
+    first_name: str = ""
+    last_name: str = ""
+    display_name: str = ""          # e.g. "J. Andersson" – auto-filled, editable
+    club: str = ""
+    discipline: str = "Production"
+    score: float = 0.0              # final stage points
+    alpha: int = 0
+    charlie: int = 0
+    delta: int = 0
+    mike: int = 0
+    no_shoot: int = 0
+    dq: bool = False
+    procedurals: int = 0
+    power_factor: str = "Minor"     # IPSC / USPSA: Major or Minor
+    classification: str = ""
+    # IDPA
+    idpa_down0: int = 0
+    idpa_down1: int = 0
+    idpa_down3: int = 0
+    idpa_miss: int = 0
+    idpa_pe: int = 0
+    idpa_hnt: int = 0
+    idpa_ftdr: int = 0
+    official_time: float = 0.0      # time on the RO's shot timer (0 = not entered)
+    rounds_fired: int = 0           # shots actually fired on the stage (0 = not entered)
+    # images (asset ids)
+    logo_id: str = ""               # personal / team logo
+    club_logo_id: str = ""
+    sponsor_ids: List[str] = field(default_factory=list)
+
+    def auto_display_name(self) -> str:
+        first = self.first_name.strip()
+        last = self.last_name.strip()
+        if first and last:
+            return f"{first[0].upper()}. {last}"
+        return first or last
+
+    def name(self) -> str:
+        return self.display_name.strip() or self.auto_display_name() or "Shooter"
+
+    @property
+    def hits(self) -> int:
+        return self.alpha + self.charlie + self.delta
+
+    @property
+    def scored_rounds(self) -> int:
+        return self.alpha + self.charlie + self.delta + self.mike
+
+
+@dataclass
+class Track:
+    """One video + one shooter + the timing derived from it."""
+    video_path: str = ""
+    shooter: Shooter = field(default_factory=Shooter)
+    beep_time: Optional[float] = None       # seconds into the source video
+    shots: List[float] = field(default_factory=list)       # seconds into the source video
+    shot_conf: List[float] = field(default_factory=list)   # 0..1 visual confirmation per shot (-1 = n/a)
+    stop_time: Optional[float] = None       # manual "last shot is here" cut-off (source seconds)
+    trace: List[Tuple[float, float, float]] = field(default_factory=list)  # (t, x_norm, y_norm)
+    trace_size: float = 0.0               # shooter's typical size in the video, in frame heights
+    rejected: List[float] = field(default_factory=list)   # loud bangs ignored: no gun recoil (HUD)
+    gun_roi: Optional[Tuple[float, float, float, float]] = None   # where the gun is in a HUD frame
+    rejected_by: str = ""                 # "recoil" or "ai"
+    rejected_why: List[str] = field(default_factory=list)   # per rejected bang: "quiet" / "recoil" / "ai"
+    hand_edited: bool = False             # shots / beep corrected by hand -> the AI learns from this stage
+    learn_id: str = ""                    # this stage's entry in the AI's memory (replaced as you correct)
+
+    # --- derived ---------------------------------------------------------
+    def sorted_shots(self) -> List[float]:
+        shots = sorted(self.shots)
+        if self.beep_time is not None:
+            shots = [s for s in shots if s > self.beep_time]
+        if self.stop_time is not None:
+            shots = [s for s in shots if s <= self.stop_time + 1e-6]
+        return shots
+
+    def rel_shots(self) -> List[float]:
+        if self.beep_time is None:
+            return []
+        return [s - self.beep_time for s in self.sorted_shots()]
+
+    def final_time(self) -> float:
+        """End of the run after the start: the last shot; without shots (e.g. silent top-down video)
+        the shot timer's time, or the cut-off you set."""
+        rel = self.rel_shots()
+        if rel:
+            return rel[-1]
+        if self.shooter.official_time > 0:
+            return self.shooter.official_time
+        if self.stop_time is not None and self.beep_time is not None:
+            return max(0.0, self.stop_time - self.beep_time)
+        return 0.0
+
+    def result_time(self) -> float:
+        """The stage time for scoring: the shot timer's time if entered, else measured from video."""
+        return self.shooter.official_time if self.shooter.official_time > 0 else self.final_time()
+
+    def hit_factor(self) -> float:
+        t = self.result_time()
+        if t <= 0 or self.shooter.dq:
+            return 0.0
+        return max(self.shooter.score, 0.0) / t
+
+    def set_shots(self, shots: List[float], conf: Optional[List[float]] = None):
+        pairs = sorted(zip(shots, conf if conf is not None else [-1.0] * len(shots)))
+        self.shots = [p[0] for p in pairs]
+        self.shot_conf = [p[1] for p in pairs]
+
+    def conf_for(self, shot_time: float) -> float:
+        for s, c in zip(self.shots, self.shot_conf):
+            if abs(s - shot_time) < 1e-9:
+                return c
+        return -1.0
+
+
+@dataclass
+class ExportSettings:
+    preroll: float = 2.0          # seconds of video before the beep
+    postroll: float = 1.5         # seconds after the last shot
+    end_screen: float = 6.0       # seconds the result card is shown
+    pulse_ms: int = 250           # how long the "last shot" pulse lasts
+    max_height: int = 1080        # downscale bigger sources (e.g. 4K) for speed
+    ghost_opacity: float = 0.30   # 70 % translucency for shooter 2
+    crf: int = 18
+
+
+@dataclass
+class Project:
+    mode: str = MODE_HUD
+    sport: str = "IPSC"
+    layout: str = LAYOUT_PANELS   # side-by-side only
+    stage_name: str = ""
+    cross_trace: bool = True      # side-by-side panels: also draw the other shooter's path (70 % translucent)
+    tracks: List[Track] = field(default_factory=lambda: [Track()])
+    export: ExportSettings = field(default_factory=ExportSettings)
+    theme: Theme = field(default_factory=default_theme)
+    assets: Dict[str, Asset] = field(default_factory=dict)
+
+    # --- persistence -----------------------------------------------------
+    def to_json(self) -> str:
+        return json.dumps(asdict(self), indent=1)
+
+    @staticmethod
+    def from_json(text: str) -> "Project":
+        d = json.loads(text)
+        tracks = []
+        for td in d.get("tracks", []):
+            sh = Shooter(**td.pop("shooter", {}))
+            td["trace"] = [tuple(x) for x in td.get("trace", [])]
+            tracks.append(Track(shooter=sh, **td))
+        assets = {}
+        for k, a in d.get("assets", {}).items():
+            assets[k] = Asset(**a)
+        return Project(
+            sport=d.get("sport", "IPSC"),
+            theme=Theme.from_dict(d.get("theme")),
+            assets=assets,
+            mode=d.get("mode", MODE_HUD),
+            layout=d.get("layout", LAYOUT_PANELS),
+            stage_name=d.get("stage_name", ""),
+            cross_trace=d.get("cross_trace", True),
+            tracks=tracks or [Track()],
+            export=ExportSettings(**d.get("export", {})),
+        )

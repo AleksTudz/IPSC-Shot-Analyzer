@@ -1,0 +1,974 @@
+"""Overlay editor: live preview + drag/resize, element list, styling, logos & sponsors, end screen."""
+from __future__ import annotations
+
+import copy
+import json
+import os
+
+from PySide6.QtCore import QPointF, QRectF, QSize, Qt, QTimer, Signal
+from PySide6.QtGui import QColor, QIcon, QImage, QPainter, QPixmap
+from PySide6.QtWidgets import (QAbstractItemView, QCheckBox, QColorDialog, QComboBox, QDialog,
+                               QDialogButtonBox, QDoubleSpinBox, QFileDialog, QFontComboBox, QFormLayout,
+                               QGridLayout, QGroupBox, QHBoxLayout, QInputDialog, QLabel, QLineEdit,
+                               QListWidget, QListWidgetItem, QMenu, QMessageBox, QPushButton, QScrollArea,
+                               QSlider, QSpinBox, QSplitter, QTabWidget, QVBoxLayout, QWidget)
+
+from .. import scoring
+from ..learn import data_dir
+from ..overlay import Composer, compose_edit_view
+from ..theme import (DEFAULT_COLORS, ELEMENT_KINDS, SHAPES, TARGETS, Asset, Element, Theme, default_elements,
+                     default_theme)
+
+IMAGE_FILTER = "Images (*.png *.jpg *.jpeg *.svg *.webp *.bmp)"
+COLOR_LABELS = {
+    "shooter1": "Shooter 1", "shooter2": "Shooter 2", "panel": "Panels", "card": "End card", "text": "Text",
+    "label": "Labels", "ink": "Text on coloured tags", "shot": "Shot flash / misses", "fast": "Faster split",
+    "normal": "Normal split", "slow": "Slow split", "transition": "Transition / reload", "draw": "Draw",
+    "final": "Final time", "best": "Fastest split", "zone_a": "Target zone A / −0", "zone_c": "Target zone C / −1",
+    "zone_d": "Target zone D / −3",
+}
+
+
+def themes_dir():
+    d = data_dir() / "themes"
+    d.mkdir(parents=True, exist_ok=True)
+    return d
+
+
+def thumb(asset: Asset, size=40) -> QIcon:
+    img = QImage.fromData(asset.bytes())
+    if img.isNull():
+        return QIcon()
+    return QIcon(QPixmap.fromImage(img.scaled(size * 2, size, Qt.KeepAspectRatio, Qt.SmoothTransformation)))
+
+
+class ColorButton(QPushButton):
+    changed = Signal(str)
+
+    def __init__(self, value: str, parent=None):
+        super().__init__(parent)
+        self.setFixedSize(QSize(54, 24))
+        self.value = value
+        self._paint()
+        self.clicked.connect(self._pick)
+
+    def _paint(self):
+        c = QColor(self.value)
+        self.setStyleSheet(f"background-color: rgba({c.red()},{c.green()},{c.blue()},{c.alpha()});"
+                           "border:1px solid #666; border-radius:3px;")
+
+    def set(self, v):
+        self.value = v
+        self._paint()
+
+    def _pick(self):
+        c = QColorDialog.getColor(QColor(self.value), self, "Choose colour", QColorDialog.ShowAlphaChannel)
+        if c.isValid():
+            self.set(c.name(QColor.HexArgb))
+            self.changed.emit(self.value)
+
+
+# ---------------------------------------------------------------------------
+class Preview(QWidget):
+    """Renders the overlay on a real frame; click to select, drag to move, wheel to resize."""
+    selected = Signal(str)
+    moved = Signal()
+
+    def __init__(self, editor: "OverlayEditor"):
+        super().__init__()
+        self.ed = editor
+        self.setMinimumSize(640, 360)
+        self.setMouseTracking(True)
+        self.img = None
+        self.hits = []
+        self._drag = None
+        self._timer = QTimer(self)
+        self._timer.setSingleShot(True)
+        self._timer.setInterval(25)
+        self._timer.timeout.connect(self.render_now)
+
+    def request(self):
+        self._timer.start()
+
+    def render_now(self):
+        self.hits = []
+        self.img = self.ed.render_preview(self.hits)
+        self.update()
+
+    def _img_rect(self) -> QRectF:
+        if not self.img:
+            return QRectF(self.rect())
+        k = min(self.width() / self.img.width(), self.height() / self.img.height())
+        w, h = self.img.width() * k, self.img.height() * k
+        return QRectF((self.width() - w) / 2, (self.height() - h) / 2, w, h)
+
+    def _to_img(self, pos):
+        r = self._img_rect()
+        k = self.img.width() / r.width()
+        return QPointF((pos.x() - r.left()) * k, (pos.y() - r.top()) * k)
+
+    def paintEvent(self, _):
+        p = QPainter(self)
+        p.fillRect(self.rect(), QColor(14, 15, 18))
+        if self.img:
+            p.setRenderHint(QPainter.SmoothPixmapTransform)
+            p.drawImage(self._img_rect(), self.img)
+        p.end()
+
+    def _hit(self, pt):
+        for eid, ridx, r in reversed(self.hits):
+            if r.contains(pt):
+                return eid, ridx, r
+        return None
+
+    def mousePressEvent(self, e):
+        if not self.img:
+            return
+        pt = self._to_img(e.position())
+        h = self._hit(pt)
+        if h:
+            el = self.ed.element(h[0])
+            self.selected.emit(h[0])
+            region = self.ed.region_size(h[1])
+            self._drag = (el, pt, el.x, el.y, region)
+        else:
+            self.selected.emit("")
+
+    def mouseMoveEvent(self, e):
+        if not self.img:
+            return
+        pt = self._to_img(e.position())
+        if self._drag:
+            el, p0, x0, y0, (rw, rh) = self._drag
+            el.x = round(min(1.0, max(0.0, x0 + (pt.x() - p0.x()) / max(1, rw))), 4)
+            el.y = round(min(1.0, max(0.0, y0 + (pt.y() - p0.y()) / max(1, rh))), 4)
+            self.moved.emit()
+            self.request()
+        else:
+            self.setCursor(Qt.SizeAllCursor if self._hit(pt) else Qt.ArrowCursor)
+
+    def mouseReleaseEvent(self, e):
+        self._drag = None
+
+    def wheelEvent(self, e):
+        if not self.img:
+            return
+        h = self._hit(self._to_img(e.position()))
+        if not h:
+            return
+        el = self.ed.element(h[0])
+        f = 1.08 if e.angleDelta().y() > 0 else 1 / 1.08
+        if el.kind == "shape":
+            el.params["w"] = round(el.params.get("w", 0.3) * f, 4)
+            el.params["h"] = round(el.params.get("h", 0.07) * f, 4)
+        else:
+            el.scale = round(min(4.0, max(0.2, el.scale * f)), 3)
+        self.selected.emit(el.id)
+        self.moved.emit()
+        self.request()
+
+
+# ---------------------------------------------------------------------------
+class OverlayEditor(QDialog):
+    def __init__(self, project, readers, infos, tau_hint: float = 2.0, parent=None):
+        super().__init__(parent)
+        self.setWindowTitle("Customize overlay")
+        self.resize(1500, 900)
+        self.pr = copy.deepcopy(project)           # edited copy; applied on OK
+        self.readers, self.infos = readers, infos
+        self.sel = ""
+        self._building = False
+        start, end_action, _ = Composer(self.pr, infos).tau_range()
+        self.t_lo, self.t_hi = start, end_action
+
+        split = QSplitter(Qt.Horizontal)
+        left = QWidget()
+        lv = QVBoxLayout(left)
+        self.preview = Preview(self)
+        self.preview.selected.connect(self.select)
+        self.preview.moved.connect(self._sync_geometry)
+        lv.addWidget(self.preview, 1)
+        row = QHBoxLayout()
+        row.addWidget(QLabel("Preview moment"))
+        self.t_slider = QSlider(Qt.Horizontal)
+        self.t_slider.setRange(0, 1000)
+        tau = min(max(tau_hint, self.t_lo), self.t_hi)
+        self.t_slider.setValue(int(1000 * (tau - self.t_lo) / max(1e-6, self.t_hi - self.t_lo)))
+        self.t_slider.valueChanged.connect(lambda _: self.preview.request())
+        row.addWidget(self.t_slider, 1)
+        self.show_end = QCheckBox("Show end screen")
+        self.show_end.toggled.connect(lambda _: self.preview.request())
+        row.addWidget(self.show_end)
+        lv.addLayout(row)
+        hint = QLabel("Click an element to select it · drag to move · mouse wheel to resize")
+        hint.setStyleSheet("color:#8a8f9c")
+        lv.addWidget(hint)
+        split.addWidget(left)
+
+        self.tabs = QTabWidget()
+        self.tabs.addTab(self._elements_tab(), "Elements")
+        self.tabs.addTab(self._style_tab(), "Style")
+        self.tabs.addTab(self._assets_tab(), "Logos && sponsors")
+        self.tabs.addTab(self._end_tab(), "End screen")
+        self.tabs.setMinimumWidth(470)
+        split.addWidget(self.tabs)
+        split.setStretchFactor(0, 1)
+
+        outer = QVBoxLayout(self)
+        outer.addWidget(split, 1)
+        bottom = QHBoxLayout()
+        for txt, fn in (("Save theme…", self.save_theme), ("Load theme…", self.load_theme),
+                        ("Reset to default", self.reset_theme)):
+            b = QPushButton(txt)
+            b.clicked.connect(fn)
+            bottom.addWidget(b)
+        bottom.addStretch(1)
+        bb = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
+        bb.accepted.connect(self.accept)
+        bb.rejected.connect(self.reject)
+        bottom.addWidget(bb)
+        outer.addLayout(bottom)
+        self.refresh_all()
+
+    # ------------------------------------------------------------------ helpers
+    @property
+    def theme(self) -> Theme:
+        return self.pr.theme
+
+    def element(self, eid):
+        for e in self.theme.elements:
+            if e.id == eid:
+                return e
+        return None
+
+    def tau(self):
+        return self.t_lo + (self.t_hi - self.t_lo) * self.t_slider.value() / 1000
+
+    def region_size(self, ridx):
+        comp = Composer(self.pr, self.infos)
+        scale = self._preview_scale(comp)
+        if self.pr.mode == "sbs":
+            regs = comp.regions(comp.W * scale, comp.H * scale, scale)
+            r = regs[min(ridx, len(regs) - 1)]
+            return r.width(), r.height()
+        return comp.W * scale, comp.H * scale
+
+    def _preview_scale(self, comp):
+        return min(1.0, 1280 / comp.W)
+
+    def render_preview(self, hits):
+        comp = Composer(self.pr, self.infos)
+        tau = self.tau()
+        n = 2 if self.pr.mode == "sbs" else 1
+        frames = [self.readers[i].frame_at(comp.src_time(i, tau)) for i in range(n)]
+        return comp.compose(tau, frames, self._preview_scale(comp), hits=hits, selected=self.sel,
+                            force_end=self.show_end.isChecked() or None)
+
+    def refresh_all(self):
+        self._fill_element_list()
+        self._load_style()
+        self._fill_assets()
+        self._load_end()
+        self.preview.request()
+
+    def changed(self):
+        if not self._building:
+            self.preview.request()
+
+    def _metric_combo(self, current: str, allow_none=False, allow_auto=False) -> QComboBox:
+        cb = QComboBox()
+        if allow_auto:
+            cb.addItem("(automatic)", "")
+        if allow_none:
+            cb.addItem("(none)", "")
+        for m in scoring.METRICS.values():
+            tag = "" if (m.sports is None or self.pr.sport in m.sports) else "  · other sport"
+            cb.addItem(f"{m.group} — {m.label}{tag}", m.key)
+        i = cb.findData(current)
+        cb.setCurrentIndex(max(0, i))
+        return cb
+
+    def _image_combo(self, current: str, include_shooter=True) -> QComboBox:
+        cb = QComboBox()
+        cb.addItem("(none)", "")
+        if include_shooter:
+            cb.addItem("Shooter's own logo", "shooter_logo")
+            cb.addItem("Shooter's club logo", "club_logo")
+        for a in self.pr.assets.values():
+            cb.addItem(thumb(a), a.name, "asset:" + a.id)
+        cb.setCurrentIndex(max(0, cb.findData(current)))
+        return cb
+
+    # ------------------------------------------------------------------ elements tab
+    def _elements_tab(self):
+        w = QWidget()
+        v = QVBoxLayout(w)
+        self.el_list = QListWidget()
+        self.el_list.setDragDropMode(QAbstractItemView.InternalMove)
+        self.el_list.currentRowChanged.connect(self._list_selected)
+        self.el_list.itemChanged.connect(self._item_toggled)
+        self.el_list.model().rowsMoved.connect(self._rows_moved)
+        v.addWidget(QLabel("Elements (tick to show; drag to change which is drawn on top)"))
+        v.addWidget(self.el_list, 2)
+        row = QHBoxLayout()
+        add = QPushButton("Add ▾")
+        menu = QMenu(add)
+        for k, label in ELEMENT_KINDS.items():
+            menu.addAction(label, lambda k=k: self.add_element(k))
+        add.setMenu(menu)
+        for b in (add,):
+            row.addWidget(b)
+        for txt, fn in (("Duplicate", self.dup_element), ("Remove", self.remove_element)):
+            b = QPushButton(txt)
+            b.clicked.connect(fn)
+            row.addWidget(b)
+        v.addLayout(row)
+        self.props_box = QGroupBox("Selected element")
+        self.props_layout = QVBoxLayout(self.props_box)
+        sc = QScrollArea()
+        sc.setWidgetResizable(True)
+        sc.setWidget(self.props_box)
+        v.addWidget(sc, 3)
+        return w
+
+    def _fill_element_list(self):
+        self._building = True
+        self.el_list.clear()
+        for e in self.theme.elements:
+            it = QListWidgetItem(e.title())
+            it.setData(Qt.UserRole, e.id)
+            it.setFlags(it.flags() | Qt.ItemIsUserCheckable | Qt.ItemIsDragEnabled)
+            it.setCheckState(Qt.Checked if e.enabled else Qt.Unchecked)
+            self.el_list.addItem(it)
+            if e.id == self.sel:
+                self.el_list.setCurrentItem(it)
+        self._building = False
+        self._build_props()
+
+    def _list_selected(self, row):
+        if self._building or row < 0:
+            return
+        self.sel = self.el_list.item(row).data(Qt.UserRole)
+        self._build_props()
+        self.preview.request()
+
+    def _item_toggled(self, it):
+        if self._building:
+            return
+        el = self.element(it.data(Qt.UserRole))
+        if el:
+            el.enabled = it.checkState() == Qt.Checked
+            self.preview.request()
+
+    def _rows_moved(self, *a):
+        order = [self.el_list.item(i).data(Qt.UserRole) for i in range(self.el_list.count())]
+        self.theme.elements.sort(key=lambda e: order.index(e.id) if e.id in order else 999)
+        self.preview.request()
+
+    def select(self, eid):
+        self.sel = eid
+        self._building = True
+        for i in range(self.el_list.count()):
+            if self.el_list.item(i).data(Qt.UserRole) == eid:
+                self.el_list.setCurrentRow(i)
+        if not eid:
+            self.el_list.clearSelection()
+        self._building = False
+        self._build_props()
+        self.preview.request()
+
+    def add_element(self, kind):
+        defaults = {
+            "metric": dict(params={"metric": "hit_factor"}, x=0.986, y=0.5, align="right"),
+            "text": dict(params={"text": "{name} · {club}", "size": 28, "background": True}, x=0.5, y=0.5,
+                         align="center"),
+            "logo": dict(params={"source": "club_logo", "height": 90}, x=0.02, y=0.75),
+            "sponsors": dict(params={"source": "shooter", "layout": "row", "height": 60, "title": "SPONSORS"},
+                             x=0.5, y=0.8, align="center"),
+            "shape": dict(params={"name": "bar", "w": 0.3, "h": 0.06, "fill": "panel"}, x=0.35, y=0.45),
+            "stats_bar": dict(params={"slots": ["shots", "shot_time", "split"]}, x=0.5, y=0.6, align="center"),
+        }.get(kind, dict(x=0.4, y=0.4))
+        el = Element(kind, **defaults)
+        self.theme.elements.append(el)
+        self.sel = el.id
+        self._fill_element_list()
+        self.preview.request()
+
+    def dup_element(self):
+        el = self.element(self.sel)
+        if not el:
+            return
+        d = copy.deepcopy(el)
+        from ..theme import new_id
+        d.id = new_id()
+        d.x, d.y = min(1, el.x + 0.03), min(1, el.y + 0.03)
+        self.theme.elements.append(d)
+        self.sel = d.id
+        self._fill_element_list()
+        self.preview.request()
+
+    def remove_element(self):
+        el = self.element(self.sel)
+        if el:
+            self.theme.elements.remove(el)
+            self.sel = ""
+            self._fill_element_list()
+            self.preview.request()
+
+    def _sync_geometry(self):
+        el = self.element(self.sel)
+        if el and hasattr(self, "_geo"):
+            self._building = True
+            for key, wdg in self._geo.items():
+                wdg.setValue(getattr(el, key) if key in ("x", "y", "scale") else el.params.get(key, 0))
+            self._building = False
+
+    def _build_props(self):
+        lay = self.props_layout
+        while lay.count():
+            it = lay.takeAt(0)
+            if it.widget():
+                it.widget().setParent(None)
+        el = self.element(self.sel)
+        if not el:
+            lay.addWidget(QLabel("Select an element in the list or click it in the preview."))
+            return
+        box = QWidget()
+        f = QFormLayout(box)
+        self._geo = {}
+        P = el.params
+
+        def dspin(val, lo, hi, step, cb, dec=3):
+            sp = QDoubleSpinBox()
+            sp.setRange(lo, hi)
+            sp.setDecimals(dec)
+            sp.setSingleStep(step)
+            sp.setValue(val)
+            sp.valueChanged.connect(lambda v: (cb(v), self.changed()))
+            return sp
+
+        def ispin(val, lo, hi, cb):
+            sp = QSpinBox()
+            sp.setRange(lo, hi)
+            sp.setValue(int(val))
+            sp.valueChanged.connect(lambda v: (cb(v), self.changed()))
+            return sp
+
+        def check(val, cb, text=""):
+            c = QCheckBox(text)
+            c.setChecked(bool(val))
+            c.toggled.connect(lambda v: (cb(v), self.changed()))
+            return c
+
+        def line(val, cb):
+            le = QLineEdit(val)
+            le.textChanged.connect(lambda v: (cb(v), self.changed()))
+            return le
+
+        def combo(items, cur, cb):
+            c = QComboBox()
+            for k, lab in items:
+                c.addItem(lab, k)
+            c.setCurrentIndex(max(0, c.findData(cur)))
+            c.currentIndexChanged.connect(lambda _: (cb(c.currentData()), self.changed()))
+            return c
+
+        def setp(k):
+            return lambda v: P.__setitem__(k, v)
+
+        def color_pick(key, default):
+            row = QWidget()
+            h = QHBoxLayout(row)
+            h.setContentsMargins(0, 0, 0, 0)
+            keys = [("shooter", "Shooter colour"), ("panel", "Panel"), ("text", "Text"), ("label", "Label"),
+                    ("ink", "Ink"), ("card", "Card"), ("custom", "Custom…")]
+            cur = P.get(key, default)
+            cb = QComboBox()
+            for k, lab in keys:
+                cb.addItem(lab, k)
+            cb.setCurrentIndex(max(0, cb.findData("custom" if str(cur).startswith("#") else cur)))
+            btn = ColorButton(cur if str(cur).startswith("#") else "#FFFFFFFF")
+            btn.setVisible(str(cur).startswith("#"))
+
+            def on_combo(_):
+                k = cb.currentData()
+                btn.setVisible(k == "custom")
+                P[key] = btn.value if k == "custom" else k
+                self.changed()
+            cb.currentIndexChanged.connect(on_combo)
+            btn.changed.connect(lambda v: (P.__setitem__(key, v), self.changed()))
+            h.addWidget(cb)
+            h.addWidget(btn)
+            return row
+
+        f.addRow(QLabel(f"<b>{el.title()}</b>"))
+        self._geo["x"] = dspin(el.x, 0, 1, 0.005, lambda v: setattr(el, "x", v))
+        self._geo["y"] = dspin(el.y, 0, 1, 0.005, lambda v: setattr(el, "y", v))
+        f.addRow("Position X (0–1)", self._geo["x"])
+        f.addRow("Position Y (0–1)", self._geo["y"])
+        f.addRow("Anchor", combo([("left", "Left edge"), ("center", "Centre"), ("right", "Right edge")], el.align,
+                                 lambda v: setattr(el, "align", v)))
+        f.addRow("Vertical anchor", combo([("top", "Top edge"), ("bottom", "Bottom edge")], el.valign,
+                                          lambda v: setattr(el, "valign", v)))
+        if el.kind != "shape":
+            self._geo["scale"] = dspin(el.scale, 0.2, 4, 0.05, lambda v: setattr(el, "scale", v), 2)
+            f.addRow("Size", self._geo["scale"])
+        k = el.kind
+        if k == "name_plate":
+            f.addRow(check(P.get("background", True), setp("background"), "Own background panel"))
+            f.addRow(check(P.get("show_division", True), setp("show_division"), "Show division"))
+            f.addRow(check(P.get("show_club", True), setp("show_club"), "Show club"))
+            f.addRow(check(P.get("club_logo", True), setp("club_logo"), "Club logo next to the club name"))
+            cb = self._image_combo(P.get("logo", ""))
+            cb.currentIndexChanged.connect(lambda _: (P.__setitem__("logo", cb.currentData()), self.changed()))
+            f.addRow("Logo before the name", cb)
+        elif k == "clock":
+            f.addRow(check(P.get("background", True), setp("background"), "Own background panel"))
+            f.addRow("Label", line(P.get("label", "RUN TIME"), setp("label")))
+            f.addRow("Decimals", ispin(P.get("decimals", 3), 1, 3, setp("decimals")))
+            f.addRow(check(P.get("status", True), setp("status"), "Show READY / LIVE / FINAL"))
+        elif k == "shot_timeline":
+            self._geo["w"] = dspin(P.get("w", 0.972), 0.1, 1, 0.01, setp("w"))
+            f.addRow("Width (part of screen)", self._geo["w"])
+            f.addRow("Caption", line(P.get("caption", "SHOTS"), setp("caption")))
+            f.addRow(check(P.get("caption_name", False), setp("caption_name"), "Use the shooter's name as caption"))
+        elif k == "splits_list":
+            f.addRow("Rows", ispin(P.get("rows", 10), 1, 30, setp("rows")))
+        elif k == "stats_bar":
+            slots = list(P.get("slots", ["shots_of_total", "shot_time", "split"]))
+            while len(slots) < 4:
+                slots.append("")
+            P["slots"] = [s for s in slots if s]
+            for i in range(4):
+                cb = self._metric_combo(slots[i], allow_none=True)
+
+                def on(_, i=i, cb=cb):
+                    cur = list(P.get("slots", []))
+                    while len(cur) < 4:
+                        cur.append("")
+                    cur[i] = cb.currentData()
+                    P["slots"] = [s for s in cur if s]
+                    self.changed()
+                cb.currentIndexChanged.connect(on)
+                f.addRow(f"Slot {i + 1}", cb)
+            pc = self._metric_combo(P.get("pulse", "shot_time"), allow_none=True)
+            pc.currentIndexChanged.connect(lambda _: (P.__setitem__("pulse", pc.currentData()), self.changed()))
+            f.addRow("Grows + flashes on each shot", pc)
+        elif k == "metric":
+            cb = self._metric_combo(P.get("metric", "hit_factor"))
+            cb.currentIndexChanged.connect(lambda _: (P.__setitem__("metric", cb.currentData()), self.changed()))
+            f.addRow("Metric", cb)
+            f.addRow("Label (empty = default)", line(P.get("label", ""), setp("label")))
+            f.addRow(check(P.get("final_only", not scoring.METRICS.get(P.get("metric", ""),
+                                                                       scoring.METRICS["run_time"]).live),
+                           setp("final_only"), "Only show after the last shot"))
+            f.addRow("Value size", ispin(P.get("size", 54), 12, 160, setp("size")))
+            f.addRow("Accent", color_pick("accent", "shooter"))
+        elif k == "text":
+            le = line(P.get("text", ""), setp("text"))
+            le.setToolTip("Use {name}, {club}, {division}, {stage}, {hit_factor}, {run_time} … any metric key")
+            f.addRow("Text", le)
+            f.addRow(QLabel("<small>Placeholders: {name} {full_name} {club} {division} {classification} {stage} "
+                            "{sport} {run_time} {hit_factor} {points} …</small>"))
+            f.addRow("Size", ispin(P.get("size", 28), 8, 200, setp("size")))
+            f.addRow("Colour", color_pick("color", "text"))
+            f.addRow(check(P.get("bold", True), setp("bold"), "Bold"))
+            f.addRow(check(P.get("background", False), setp("background"), "Background panel"))
+            f.addRow("Background colour", color_pick("bg", "panel"))
+        elif k == "logo":
+            cb = self._image_combo(P.get("source", "club_logo"))
+            cb.currentIndexChanged.connect(lambda _: (P.__setitem__("source", cb.currentData()), self.changed()))
+            f.addRow("Image", cb)
+            f.addRow("Height", ispin(P.get("height", 90), 10, 600, setp("height")))
+            f.addRow("Opacity", dspin(P.get("opacity", 1.0), 0.05, 1, 0.05, setp("opacity"), 2))
+            f.addRow(check(P.get("background", False), setp("background"), "Background panel"))
+        elif k == "sponsors":
+            f.addRow("Which logos", combo([("shooter", "The shooter's sponsors"), ("chosen", "Chosen below")],
+                                          P.get("source", "shooter"), setp("source")))
+            lst = QListWidget()
+            ids = set(P.get("ids", []))
+            for a in self.pr.assets.values():
+                it = QListWidgetItem(thumb(a), a.name)
+                it.setData(Qt.UserRole, a.id)
+                it.setFlags(it.flags() | Qt.ItemIsUserCheckable)
+                it.setCheckState(Qt.Checked if a.id in ids else Qt.Unchecked)
+                lst.addItem(it)
+
+            def ids_changed(_):
+                P["ids"] = [lst.item(i).data(Qt.UserRole) for i in range(lst.count())
+                            if lst.item(i).checkState() == Qt.Checked]
+                self.changed()
+            lst.itemChanged.connect(ids_changed)
+            lst.setMaximumHeight(120)
+            f.addRow("Chosen logos", lst)
+            f.addRow("Layout", combo([("column", "Column"), ("row", "Row")], P.get("layout", "column"),
+                                     setp("layout")))
+            f.addRow("Logo height", ispin(P.get("height", 70), 10, 400, setp("height")))
+            f.addRow("Title", line(P.get("title", "SPONSORS"), setp("title")))
+            f.addRow("Rotate every (s, 0 = show all)", dspin(P.get("cycle", 0), 0, 60, 0.5, setp("cycle"), 1))
+            f.addRow(check(P.get("background", True), setp("background"), "Background panel"))
+        elif k == "shape":
+            f.addRow("Name", line(P.get("name", "bar"), setp("name")))
+            self._geo["w"] = dspin(P.get("w", 0.3), 0.005, 1, 0.005, setp("w"))
+            self._geo["h"] = dspin(P.get("h", 0.07), 0.002, 1, 0.005, setp("h"))
+            f.addRow("Width (part of screen)", self._geo["w"])
+            f.addRow("Height (part of screen)", self._geo["h"])
+            f.addRow("Fill", color_pick("fill", "panel"))
+            f.addRow("Opacity", dspin(P.get("opacity", 0.88), 0.0, 1, 0.05, setp("opacity"), 2))
+            f.addRow("Shape", combo([("", "Theme default")] + list(SHAPES.items()), P.get("style", ""),
+                                    setp("style")))
+            f.addRow(check(P.get("underline") == "shooter",
+                           lambda v: P.__setitem__("underline", "shooter" if v else ""), "Shooter-colour underline"))
+            f.addRow(check(P.get("stripes", False), setp("stripes"), "Warning stripes"))
+            f.addRow(check(P.get("brackets", True), setp("brackets"), "Corner brackets"))
+        lay.addWidget(box)
+        box.show()
+
+    # ------------------------------------------------------------------ style tab
+    def _style_tab(self):
+        w = QWidget()
+        v = QVBoxLayout(w)
+        g = QGroupBox("Shapes and type")
+        f = QFormLayout(g)
+        self.shape_cb = QComboBox()
+        for k, lab in SHAPES.items():
+            self.shape_cb.addItem(lab, k)
+        self.shape_cb.currentIndexChanged.connect(lambda _: self._set("shape", self.shape_cb.currentData()))
+        f.addRow("Panel shape", self.shape_cb)
+        self.corner = QDoubleSpinBox()
+        self.corner.setRange(0, 3)
+        self.corner.setSingleStep(0.1)
+        self.corner.valueChanged.connect(lambda v: self._set("corner", v))
+        f.addRow("Corner size", self.corner)
+        self.cb_brackets = QCheckBox("Corner brackets")
+        self.cb_brackets.toggled.connect(lambda v: self._set("brackets", v))
+        self.cb_hazard = QCheckBox("Warning stripes")
+        self.cb_hazard.toggled.connect(lambda v: self._set("hazard", v))
+        self.cb_border = QCheckBox("Thin border on panels")
+        self.cb_border.toggled.connect(lambda v: self._set("border", v))
+        for c in (self.cb_brackets, self.cb_hazard, self.cb_border):
+            f.addRow(c)
+        row = QHBoxLayout()
+        self.cb_bundled = QCheckBox("Built-in font (Barlow Condensed)")
+        self.font_cb = QFontComboBox()
+        self.cb_bundled.toggled.connect(self._font_changed)
+        self.font_cb.currentFontChanged.connect(lambda _: self._font_changed())
+        row.addWidget(self.cb_bundled)
+        row.addWidget(self.font_cb, 1)
+        f.addRow("Font", row)
+        self.cb_italic = QCheckBox("Italic")
+        self.cb_italic.toggled.connect(lambda v: self._set("italic", v))
+        f.addRow(self.cb_italic)
+        self.gscale = QDoubleSpinBox()
+        self.gscale.setRange(0.4, 2.5)
+        self.gscale.setSingleStep(0.05)
+        self.gscale.valueChanged.connect(lambda v: self._set("scale", v))
+        f.addRow("Overall size", self.gscale)
+        v.addWidget(g)
+        g = QGroupBox("Colours")
+        grid = QGridLayout(g)
+        self.color_btns = {}
+        for i, (key, lab) in enumerate(COLOR_LABELS.items()):
+            b = ColorButton(self.theme.color(key))
+            b.changed.connect(lambda val, key=key: (self.theme.colors.__setitem__(key, val), self.changed()))
+            self.color_btns[key] = b
+            grid.addWidget(QLabel(lab), i // 2, (i % 2) * 2)
+            grid.addWidget(b, i // 2, (i % 2) * 2 + 1)
+        v.addWidget(g)
+        g = QGroupBox("Movement trace")
+        f = QFormLayout(g)
+        self.tr_w = QDoubleSpinBox()
+        self.tr_w.setRange(0.2, 4)
+        self.tr_w.setSingleStep(0.1)
+        self.tr_w.valueChanged.connect(lambda v: (self.theme.trace.__setitem__("width", v), self.changed()))
+        f.addRow("Line width", self.tr_w)
+        self.tr_checks = {}
+        for key, lab in (("markers", "Numbered shot markers"), ("beads", "Dots every 0.5 s"),
+                         ("label", "Name tag on the shooter")):
+            c = QCheckBox(lab)
+            c.toggled.connect(lambda val, key=key: (self.theme.trace.__setitem__(key, val), self.changed()))
+            self.tr_checks[key] = c
+            f.addRow(c)
+        self.tr_side = QComboBox()
+        for k, lab in (("auto", "Auto (above; shooter 2 below)"), ("above", "Above the shooter"),
+                       ("below", "Below the shooter"), ("left", "Left of the shooter"), ("right", "Right of the shooter")):
+            self.tr_side.addItem(lab, k)
+        self.tr_side.setToolTip("The name sits beyond the shooter's outline so it never covers the shooter or the gun.\n"
+                                "Pick the side away from where the gun points in your camera view.")
+        self.tr_side.currentIndexChanged.connect(
+            lambda _: (self.theme.trace.__setitem__("label_side", self.tr_side.currentData()), self.changed()))
+        f.addRow("Name position", self.tr_side)
+        v.addWidget(g)
+        v.addStretch(1)
+        sc = QScrollArea()
+        sc.setWidgetResizable(True)
+        sc.setWidget(w)
+        return sc
+
+    def _set(self, attr, val):
+        if self._building:
+            return
+        setattr(self.theme, attr, val)
+        self.changed()
+
+    def _font_changed(self, *_):
+        if self._building:
+            return
+        self.font_cb.setEnabled(not self.cb_bundled.isChecked())
+        self.theme.font_family = "" if self.cb_bundled.isChecked() else self.font_cb.currentFont().family()
+        self.changed()
+
+    def _load_style(self):
+        self._building = True
+        t = self.theme
+        self.shape_cb.setCurrentIndex(max(0, self.shape_cb.findData(t.shape)))
+        self.corner.setValue(t.corner)
+        self.cb_brackets.setChecked(t.brackets)
+        self.cb_hazard.setChecked(t.hazard)
+        self.cb_border.setChecked(t.border)
+        self.cb_bundled.setChecked(not t.font_family)
+        if t.font_family:
+            from PySide6.QtGui import QFont
+            self.font_cb.setCurrentFont(QFont(t.font_family))
+        self.font_cb.setEnabled(bool(t.font_family))
+        self.cb_italic.setChecked(t.italic)
+        self.gscale.setValue(t.scale)
+        for k, b in self.color_btns.items():
+            b.set(t.color(k))
+        self.tr_w.setValue(t.trace.get("width", 1.0))
+        self.tr_side.setCurrentIndex(max(0, self.tr_side.findData(t.trace.get("label_side", "auto"))))
+        for k, c in self.tr_checks.items():
+            c.setChecked(t.trace.get(k, True))
+        self._building = False
+
+    # ------------------------------------------------------------------ assets tab
+    def _assets_tab(self):
+        w = QWidget()
+        v = QVBoxLayout(w)
+        v.addWidget(QLabel("Images in this project: logos, sponsor logos, custom targets"))
+        self.asset_list = QListWidget()
+        self.asset_list.setIconSize(QSize(80, 40))
+        v.addWidget(self.asset_list, 1)
+        row = QHBoxLayout()
+        for txt, fn in (("Add images…", self.add_assets), ("Rename…", self.rename_asset),
+                        ("Remove", self.remove_asset)):
+            b = QPushButton(txt)
+            b.clicked.connect(fn)
+            row.addWidget(b)
+        v.addLayout(row)
+        self.assign_box = QGroupBox("Use for each shooter")
+        self.assign_layout = QVBoxLayout(self.assign_box)
+        v.addWidget(self.assign_box, 2)
+        return w
+
+    def _fill_assets(self):
+        self.asset_list.clear()
+        for a in self.pr.assets.values():
+            it = QListWidgetItem(thumb(a, 40), a.name)
+            it.setData(Qt.UserRole, a.id)
+            self.asset_list.addItem(it)
+        lay = self.assign_layout
+        while lay.count():
+            it = lay.takeAt(0)
+            if it.widget():
+                it.widget().setParent(None)
+        n = 2 if self.pr.mode == "sbs" else 1
+        for i in range(n):
+            sh = self.pr.tracks[i].shooter
+            g = QGroupBox(sh.name())
+            f = QFormLayout(g)
+            for attr, lab in (("logo_id", "Own / team logo"), ("club_logo_id", "Club logo")):
+                cb = self._image_combo("asset:" + getattr(sh, attr) if getattr(sh, attr) else "", False)
+                cb.currentIndexChanged.connect(
+                    lambda _, cb=cb, sh=sh, attr=attr: (setattr(sh, attr, (cb.currentData() or "")[6:]),
+                                                        self.changed()))
+                f.addRow(lab, cb)
+            lst = QListWidget()
+            lst.setIconSize(QSize(60, 30))
+            lst.setMaximumHeight(130)
+            for a in self.pr.assets.values():
+                it = QListWidgetItem(thumb(a, 30), a.name)
+                it.setData(Qt.UserRole, a.id)
+                it.setFlags(it.flags() | Qt.ItemIsUserCheckable)
+                it.setCheckState(Qt.Checked if a.id in sh.sponsor_ids else Qt.Unchecked)
+                lst.addItem(it)
+
+            def sp_changed(_, lst=lst, sh=sh):
+                sh.sponsor_ids = [lst.item(k).data(Qt.UserRole) for k in range(lst.count())
+                                  if lst.item(k).checkState() == Qt.Checked]
+                self.changed()
+            lst.itemChanged.connect(sp_changed)
+            f.addRow("Sponsors", lst)
+            lay.addWidget(g)
+
+    def add_assets(self):
+        files, _ = QFileDialog.getOpenFileNames(self, "Add logos / images", "", IMAGE_FILTER)
+        for fpath in files:
+            a = Asset.from_file(fpath)
+            if QImage.fromData(a.bytes()).isNull():
+                QMessageBox.warning(self, "Image", f"Couldn't read {os.path.basename(fpath)} as an image.")
+                continue
+            self.pr.assets[a.id] = a
+        self._fill_assets()
+        self._build_props()
+        self._load_end()
+        self.changed()
+
+    def _sel_asset(self):
+        it = self.asset_list.currentItem()
+        return self.pr.assets.get(it.data(Qt.UserRole)) if it else None
+
+    def rename_asset(self):
+        a = self._sel_asset()
+        if a:
+            name, ok = QInputDialog.getText(self, "Rename", "Name", text=a.name)
+            if ok and name:
+                a.name = name
+                self._fill_assets()
+
+    def remove_asset(self):
+        a = self._sel_asset()
+        if not a:
+            return
+        del self.pr.assets[a.id]
+        for t in self.pr.tracks:
+            sh = t.shooter
+            if sh.logo_id == a.id:
+                sh.logo_id = ""
+            if sh.club_logo_id == a.id:
+                sh.club_logo_id = ""
+            sh.sponsor_ids = [i for i in sh.sponsor_ids if i != a.id]
+        self._fill_assets()
+        self._build_props()
+        self.changed()
+
+    # ------------------------------------------------------------------ end screen tab
+    def _end_tab(self):
+        w = QWidget()
+        f = QFormLayout(w)
+        self.target_cb = QComboBox()
+        for k, lab in TARGETS.items():
+            self.target_cb.addItem(lab, k)
+        self.target_cb.currentIndexChanged.connect(self._end_changed)
+        f.addRow("Target", self.target_cb)
+        self.custom_target_cb = QComboBox()
+        self.custom_target_cb.currentIndexChanged.connect(self._end_changed)
+        f.addRow("Custom target image", self.custom_target_cb)
+        self.end_title = QLineEdit()
+        self.end_title.setPlaceholderText("(stage name)")
+        self.end_title.textChanged.connect(self._end_changed)
+        f.addRow("Title", self.end_title)
+        self.end_bg = QComboBox()
+        for k, lab in (("grid", "Blurred video + grid"), ("blur", "Blurred video"), ("solid", "Solid colour")):
+            self.end_bg.addItem(lab, k)
+        self.end_bg.currentIndexChanged.connect(self._end_changed)
+        f.addRow("Background", self.end_bg)
+        self.end_logo = QCheckBox("Show shooter and club logos")
+        self.end_logo.toggled.connect(self._end_changed)
+        self.end_spons = QCheckBox("Show the shooter's sponsors")
+        self.end_spons.toggled.connect(self._end_changed)
+        f.addRow(self.end_logo)
+        f.addRow(self.end_spons)
+        self.stat_cbs = []
+        f.addRow(QLabel("<b>Four big numbers</b> (empty = chosen by sport)"))
+        for i in range(4):
+            cb = self._metric_combo("", allow_auto=True)
+            cb.currentIndexChanged.connect(self._end_changed)
+            self.stat_cbs.append(cb)
+            f.addRow(f"Box {i + 1}", cb)
+        f.addRow(QLabel("<b>Breakdown rows</b> – tick and drag to order (none ticked = chosen by sport)"))
+        self.rows_list = QListWidget()
+        self.rows_list.setDragDropMode(QAbstractItemView.InternalMove)
+        self.rows_list.itemChanged.connect(self._end_changed)
+        self.rows_list.model().rowsMoved.connect(self._end_changed)
+        f.addRow(self.rows_list)
+        sc = QScrollArea()
+        sc.setWidgetResizable(True)
+        sc.setWidget(w)
+        return sc
+
+    def _load_end(self):
+        self._building = True
+        e = self.theme.end
+        self.target_cb.setCurrentIndex(max(0, self.target_cb.findData(e.target)))
+        self.custom_target_cb.clear()
+        self.custom_target_cb.addItem("(choose an image under Logos & sponsors)", "")
+        for a in self.pr.assets.values():
+            self.custom_target_cb.addItem(thumb(a), a.name, a.id)
+        self.custom_target_cb.setCurrentIndex(max(0, self.custom_target_cb.findData(e.custom_target)))
+        self.custom_target_cb.setEnabled(e.target == "custom")
+        self.end_title.setText(e.title)
+        self.end_bg.setCurrentIndex(max(0, self.end_bg.findData(e.background)))
+        self.end_logo.setChecked(e.show_logo)
+        self.end_spons.setChecked(e.show_sponsors)
+        for i, cb in enumerate(self.stat_cbs):
+            cb.setCurrentIndex(max(0, cb.findData(e.stats[i] if i < len(e.stats) else "")))
+        self.rows_list.clear()
+        order = list(e.rows) + [k for k in scoring.METRICS if k not in e.rows]
+        for k in order:
+            m = scoring.METRICS[k]
+            if m.live:
+                continue
+            it = QListWidgetItem(f"{m.label}   ({m.group})")
+            it.setData(Qt.UserRole, k)
+            it.setFlags(it.flags() | Qt.ItemIsUserCheckable | Qt.ItemIsDragEnabled)
+            it.setCheckState(Qt.Checked if k in e.rows else Qt.Unchecked)
+            self.rows_list.addItem(it)
+        self._building = False
+
+    def _end_changed(self, *_):
+        if self._building:
+            return
+        e = self.theme.end
+        e.target = self.target_cb.currentData()
+        self.custom_target_cb.setEnabled(e.target == "custom")
+        e.custom_target = self.custom_target_cb.currentData() or ""
+        e.title = self.end_title.text()
+        e.background = self.end_bg.currentData()
+        e.show_logo = self.end_logo.isChecked()
+        e.show_sponsors = self.end_spons.isChecked()
+        stats = [cb.currentData() for cb in self.stat_cbs]
+        e.stats = stats if all(stats) else []
+        e.rows = [self.rows_list.item(i).data(Qt.UserRole) for i in range(self.rows_list.count())
+                  if self.rows_list.item(i).checkState() == Qt.Checked]
+        if not self.show_end.isChecked():
+            self.show_end.setChecked(True)
+        self.preview.request()
+
+    # ------------------------------------------------------------------ presets
+    def save_theme(self):
+        name, ok = QInputDialog.getText(self, "Save theme", "Theme name", text=self.theme.name or "My theme")
+        if not ok or not name:
+            return
+        self.theme.name = name
+        path, _ = QFileDialog.getSaveFileName(self, "Save theme", str(themes_dir() / f"{name}.ipsctheme.json"),
+                                              "Overlay theme (*.ipsctheme.json)")
+        if not path:
+            return
+        data = {"theme": self.theme.to_dict(),
+                # logos used by the theme travel with it, so a shared theme works on another computer
+                "assets": {k: a.__dict__ for k, a in self.pr.assets.items()}}
+        with open(path, "w", encoding="utf8") as fh:
+            json.dump(data, fh)
+
+    def load_theme(self):
+        path, _ = QFileDialog.getOpenFileName(self, "Load theme", str(themes_dir()), "Overlay theme (*.ipsctheme.json)")
+        if not path:
+            return
+        try:
+            with open(path, encoding="utf8") as fh:
+                data = json.load(fh)
+            self.pr.theme = Theme.from_dict(data.get("theme", data))
+            for k, a in data.get("assets", {}).items():
+                self.pr.assets.setdefault(k, Asset(**a))
+        except Exception as e:  # noqa: BLE001
+            QMessageBox.critical(self, "Load theme", f"Couldn't load the theme:\n{e}")
+            return
+        self.sel = ""
+        self.refresh_all()
+
+    def reset_theme(self):
+        if QMessageBox.question(self, "Reset", "Go back to the default overlay?") == QMessageBox.Yes:
+            self.pr.theme = default_theme()
+            self.sel = ""
+            self.refresh_all()
