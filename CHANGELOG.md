@@ -13,6 +13,21 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ---
 
+## [1.10.1] - 2026-12-21
+
+### Fixed
+- **Target zone letters vanished into the bullet holes.** The D / C / C / D markings on the IPSC target were
+  drawn in near-black, so once the holes were punched over them they disappeared. They are now pale with a
+  dark rim, like the zone counts, and read on the card, on the zone colours and over a hole alike. Same for
+  the MINI marking.
+
+### Changed
+- **Clearer about where the A/C/D breakdown comes from.** The public-results import now says the public pages
+  carry no breakdown and that re-importing with "Use my SSI account" pulls A/C/D/M, no-shoots and procedurals
+  automatically; the mode picker says so too. Verified against the site: neither
+  /ipsc/results/stage/{id}/combined/ nor the per-division page has hit columns. The per-stage page at
+  /event/stage/ does, but robots.txt disallows it for every client, so the API stays the route for hits.
+
 ## [1.10.0] - 2026-12-21
 
 ### Added

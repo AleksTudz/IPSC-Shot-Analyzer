@@ -5,7 +5,32 @@ Uses the results pages that SSI shows to anyone for matches with public results:
   /ipsc/results/stage/{stage}/…/             per-stage table: time, points, hit factor, name, division, club
 
 These pages have the stage time, points and hit factor, but NOT the hit breakdown
-(A/C/D/M, no-shoots, procedurals) – that needs the API (your own SSI account + API key).
+(A/C/D/M, no-shoots, procedurals) – that needs the API (your own SSI account + API key),
+which returns all of it. Use the "Use my SSI account" mode for hits.
+
+Checked, in case it comes up again: the hit breakdown is NOT on any page this module may read.
+Neither /ipsc/results/stage/{id}/combined/ nor the per-division /ipsc/results/stage/{id}/div/{d}/
+carries A/C/D columns - both stop at STAGE %, STAGE PTS, HIT FACTOR, PTS and TIME.
+
+The per-stage page at /event/stage/{ct}/{id}/ DOES show every competitor's hits - a Scores table with
+Name, HF, TIME, PTS, A, C, D, M, PROC, NS, VRF - and it is readable without logging in. It is still
+not ours to fetch. shootnscoreit.com's robots.txt disallows it for every client, not just for AI
+crawlers:
+
+    User-agent: *
+    Disallow: /event/participant/
+    Disallow: /event/squad/
+    Disallow: /event/team/
+    Disallow: /event/stage/        <- the page with the hits
+
+That is the site asking automated clients to stay off those paths, and this app would be one. The
+robots.txt comments say the blocks went up because crawlers were costing a login-gated scoring site
+real bandwidth. Ignoring it risks getting the user's address or account blocked, and the data is
+available to them by a route the site does sanction.
+
+So: hits come from the API (ssi.py), which returns ascore/bscore/cscore/dscore/miss/penalty/
+procedural for every scorecard. A human reading that stage page in their own browser is of course
+fine - it just cannot be this module doing it.
 
 Pages are read politely: on request only, one at a time, each page fetched once per session.
 Columns are found by their header text, not by position, so small layout changes don't break it.
@@ -303,7 +328,10 @@ class PublicClient:
 
 
 def apply_row(sh, row: PublicRow):
-    """Time, points, division, club and power factor into a stage's Shooter (hits aren't public)."""
+    """Time, points, division, club and power factor into a stage's Shooter.
+
+    No hits: see the module docstring for where they are and why this route cannot have them.
+    """
     if row.points is not None:
         sh.score = row.points
     if row.time is not None:

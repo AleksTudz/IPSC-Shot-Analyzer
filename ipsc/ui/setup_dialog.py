@@ -286,8 +286,9 @@ class ShooterForm(QGroupBox):
             self.dlg.stage.setText(f"Stage {stage.number}" + (f" – {stage.name}" if stage.name else ""))
         hf = f" · HF {row.hit_factor:.4f}" if row.hit_factor else ""
         self.ssi_note.setText(f"✓ Public results from Shoot'n Score It: stage {stage.number} – {row.points or 0:g} pts, "
-                              f"{row.time or 0:.2f} s{hf}. Hits (A/C/D/M) aren't public: enter them, or use "
-                              "your SSI account. Enter rounds fired yourself.")
+                              f"{row.time or 0:.2f} s{hf}. The public result pages carry no A/C/D breakdown, so "
+                              "type the hits in below - or re-import with \u201cUse my SSI account\u201d, which "
+                              "pulls A/C/D/M, no-shoots and procedurals automatically. Enter rounds fired yourself.")
         self.ssi_note.setVisible(True)
 
     def apply_ssi(self, match, stage, comp, card):

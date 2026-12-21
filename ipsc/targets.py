@@ -190,12 +190,19 @@ def _poly(pts, cx, top, w, h) -> QPolygonF:
     return QPolygonF([QPointF(cx + x * w, top + y * h) for x, y in pts])
 
 
-def _centred_text(p, sty, cx, ymid, txt, px, color, s, w_max=None):
+def _centred_text(p, sty, cx, ymid, txt, px, color, s, w_max=None, halo=None):
     f = sty.font(px * s, "xb", italic=False)
     from .overlay import draw_text, text_box_h, text_w
     while w_max and text_w(f, txt) > w_max and f.pixelSize() > 8:
         f.setPixelSize(f.pixelSize() - 1)
-    draw_text(p, cx, ymid - text_box_h(f) / 2, txt, f, color, Qt.AlignHCenter)
+    y = ymid - text_box_h(f) / 2
+    if halo is not None:
+        # The counts sit on top of the bullet holes, which are black: without a dark rim behind pale
+        # text, and pale text in front, the numbers vanish into the holes.
+        d = max(1.5, 0.055 * f.pixelSize())
+        for dx, dy in ((-d, 0), (d, 0), (0, -d), (0, d), (-d, -d), (d, -d), (-d, d), (d, d)):
+            draw_text(p, cx + dx, y + dy, txt, f, halo, Qt.AlignHCenter)
+    draw_text(p, cx, y, txt, f, color, Qt.AlignHCenter)
 
 
 def draw_target(p: QPainter, sty, kind: str, cx: float, top: float, w: float, sh, s: float,
@@ -205,7 +212,8 @@ def draw_target(p: QPainter, sty, kind: str, cx: float, top: float, w: float, sh
     `holes` animates the hits as bullet holes punched through the target: 0 = none yet, 1 = all of
     them. Left as None the target is drawn plain, with the totals written in the zones as before.
     """
-    ink = QColor(10, 10, 10)
+    ink = QColor(255, 250, 240)                 # the zone counts, read over holes as well as card
+    halo = QColor(0, 0, 0, 225)
     edge = QPen(QColor(0, 0, 0, 200), 2.5 * s)
     h = w * target_ratio(kind, custom)
     layout = hole_layout(kind, sh, seed) if holes is not None else None
@@ -223,13 +231,19 @@ def draw_target(p: QPainter, sty, kind: str, cx: float, top: float, w: float, sh
             p.drawPolygon(poly)
         from .overlay import draw_text
         fl = sty.font(19 * s, "xb", italic=False)
+        # These sat in near-black and disappeared into the bullet holes punched over them. Pale with
+        # a dark rim reads on the card, on the zone colours and over a hole alike.
+        zink, zhalo = QColor(255, 248, 236, 235), QColor(0, 0, 0, 170)
         for x, t in ((-0.415, "D"), (-0.248, "C"), (0.248, "C"), (0.415, "D")):
-            draw_text(p, cx + x * w, top + 0.40 * h, t, fl, QColor(0, 0, 0, 150), Qt.AlignHCenter)
-        _centred_text(p, sty, cx, top + 0.36 * h, f"{cnt('A', sh.alpha)}A", 44, ink, s, w * 0.28)
-        _centred_text(p, sty, cx, top + 0.695 * h, f"{cnt('C', sh.charlie)}C", 34, ink, s, w * 0.36)
-        _centred_text(p, sty, cx, top + 0.885 * h, f"{cnt('D', sh.delta)}D", 30, ink, s, w * 0.42)
+            for dx, dy in ((-1.3 * s, 0), (1.3 * s, 0), (0, -1.3 * s), (0, 1.3 * s)):
+                draw_text(p, cx + x * w + dx, top + 0.40 * h + dy, t, fl, zhalo, Qt.AlignHCenter)
+            draw_text(p, cx + x * w, top + 0.40 * h, t, fl, zink, Qt.AlignHCenter)
+        _centred_text(p, sty, cx, top + 0.36 * h, f"{cnt('A', sh.alpha)}A", 44, ink, s, w * 0.28, halo)
+        _centred_text(p, sty, cx, top + 0.695 * h, f"{cnt('C', sh.charlie)}C", 34, ink, s, w * 0.36, halo)
+        _centred_text(p, sty, cx, top + 0.885 * h, f"{cnt('D', sh.delta)}D", 30, ink, s, w * 0.42, halo)
         if kind == "ipsc_mini":
-            _centred_text(p, sty, cx, top + 0.18 * h, "MINI", 13, QColor(0, 0, 0, 160), s)
+            _centred_text(p, sty, cx, top + 0.18 * h, "MINI", 13, QColor(255, 248, 236, 220), s,
+                          halo=QColor(0, 0, 0, 170))
     elif kind == "idpa":
         # body: head box on top, shoulders, torso
         hw = w * 0.34
@@ -255,9 +269,9 @@ def draw_target(p: QPainter, sty, kind: str, cx: float, top: float, w: float, sh
         chest = QPointF(cx, bt + h * 0.22)
         p.drawEllipse(chest, r0, r0)
         p.drawEllipse(QPointF(cx, top + h * 0.1), hw * 0.3, hw * 0.3)
-        _centred_text(p, sty, cx, chest.y(), f"{cnt('0', sh.idpa_down0)}×0", 34, ink, s, r0 * 1.8)
-        _centred_text(p, sty, cx, bt + h * 0.5, f"{cnt('1', sh.idpa_down1)}×−1", 28, ink, s, w * 0.6)
-        _centred_text(p, sty, cx, top + h * 0.86, f"{cnt('3', sh.idpa_down3)}×−3", 28, ink, s, w * 0.8)
+        _centred_text(p, sty, cx, chest.y(), f"{cnt('0', sh.idpa_down0)}×0", 34, ink, s, r0 * 1.8, halo)
+        _centred_text(p, sty, cx, bt + h * 0.5, f"{cnt('1', sh.idpa_down1)}×−1", 28, ink, s, w * 0.6, halo)
+        _centred_text(p, sty, cx, top + h * 0.86, f"{cnt('3', sh.idpa_down3)}×−3", 28, ink, s, w * 0.8, halo)
     elif kind == "steel":
         # popper + round plate
         pc = QPointF(cx - w * 0.22, top + h * 0.32)

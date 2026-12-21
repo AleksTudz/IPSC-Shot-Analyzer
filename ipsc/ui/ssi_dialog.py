@@ -51,7 +51,7 @@ class SSIImportDialog(QDialog):
         self._jobs = []
 
         lay = QVBoxLayout(self)
-        self.m_public = QRadioButton("Public results – no account needed (time, points, hit factor)")
+        self.m_public = QRadioButton("Public results – no account needed (time, points, hit factor; no A/C/D)")
         self.m_account = QRadioButton("My SSI account – also the hits A / C / D / M, no-shoots, procedurals "
                                       "(needs your API key)")
         (self.m_account if self.creds.api_key else self.m_public).setChecked(True)
