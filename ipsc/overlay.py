@@ -915,7 +915,7 @@ def ghost_blend(base: np.ndarray, ghost: np.ndarray, color: QColor, opacity: flo
 CARD_ASPECT = 1.2
 _grid_cache: Dict[Tuple[int, int], QImage] = {}
 
-AUTO_STATS = {"hf": ["official_time", "points", "hit_factor", "hits"],
+AUTO_STATS = {"hf": ["official_time", "points", "hit_factor", "shots_of_min"],
               "idpa": ["raw_time", "points_down", "idpa_penalties", "idpa_final"]}
 AUTO_ROWS = {"hf": ["official_time", "shots_fired", "first_shot", "fastest_split", "average_split", "longest_split"],
              "idpa": ["idpa_final", "shots_fired", "first_shot", "fastest_split", "average_split", "longest_split"]}
@@ -1014,8 +1014,29 @@ def draw_result_card(p: QPainter, sty: Style, r: QRectF, track: Track, idx: int,
         sty.fill(p, xx, yy, ww, hh, color if filled else QColor(0, 0, 0, 165), 14 * s)
         if not filled:
             p.fillRect(QRectF(xx + 14 * s, yy + 12 * s, 6 * s, hh - 24 * s), accent or sty.col("text"))
-        draw_text(p, xx + 34 * s, yy + 12 * s, scoring.label(key), sty.font(17 * s, "sb", spacing=1.2 * s),
-                  sty.col("ink") if filled else sty.col("label"), max_w=ww - 40 * s)
+        ink = sty.col("ink") if filled else sty.col("text")
+        dim = sty.col("ink") if filled else sty.col("label")
+        head = "SHOTS" if key == "shots_of_min" else scoring.label(key)
+        lw = draw_text(p, xx + 34 * s, yy + 12 * s, head, sty.font(17 * s, "sb", spacing=1.2 * s),
+                       dim, max_w=ww - 40 * s)
+        if key == "shots_of_min":
+            # fired on the left, what the stage asks for on the right, and the verdict by the label
+            fired = scoring.fired_count(rc.ctx)
+            low = int(getattr(rc.ctx, "min_shots", 0) or 0)
+            fv2 = sty.font(58 * s, "xb")
+            draw_text(p, xx + 34 * s, yy + 34 * s + (60 * s - fv2.pixelSize()) * 0.75, str(fired), fv2, ink)
+            if low:
+                fr = sty.font(36 * s, "xb")
+                draw_text(p, xx + ww - 18 * s, yy + 52 * s, f"/ {low}", fr, dim, Qt.AlignRight)
+                d = fired - low
+                tag = "ON COUNT" if d == 0 else (f"+{d} MAKE-UP" if d > 0 else f"{-d} SHORT")
+                tc = sty.col("fast") if d == 0 else (sty.col("shot") if d > 0 else sty.col("slow"))
+                ftag = sty.font(15 * s, "sb", spacing=0.5 * s)
+                tgw = text_w(ftag, tag)
+                tx = min(xx + 34 * s + lw + 12 * s, xx + ww - tgw - 30 * s)
+                sty.fill(p, tx, yy + 9 * s, tgw + 16 * s, 22 * s, with_alpha(tc, 55), 5 * s)
+                draw_text(p, tx + 8 * s, yy + 11 * s, tag, ftag, sty.col("ink") if filled else tc)
+            return
         val = rc.value(key)
         # On a shot count, say what the stage required and what that difference means. Without it the
         # number alone cannot tell a clean run from one that needed make-ups.

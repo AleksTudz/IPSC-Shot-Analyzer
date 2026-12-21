@@ -19,16 +19,21 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **Minimum shots for the stage.** A stage has a required round count, and the shot counter alone could not
   say whether a run met it cleanly or needed make-ups. Enter it in stage setup (*Minimum shots (stage)*) or in
   the scoring panel (*Min shots*); it belongs to the stage, so both shooters in a side-by-side share one value.
-- **The result screen says what it means.** The SHOTS FIRED row now reads `15 / 12` and carries a chip beside
-  its label: `+3 MAKE-UP`, `ON COUNT` in green, or `2 SHORT` in red. With no minimum entered the row reads
-  exactly as before.
+- **A SHOTS box on the result screen**, in place of HITS: shots fired big on the left, the stage requirement
+  on the right, and the verdict beside the label - `+4 MAKE-UP`, `ON COUNT` in green, or `2 SHORT` in red.
+  HITS showed `hits/scored rounds`, which the A/C/D/M chips under the target already say, and which read like
+  a shot count without being one.
+- **The SHOTS FIRED breakdown row** carries the same comparison, reading `15 / 12` with the chip beside its
+  label. With no minimum entered both read exactly as before.
 - **Three new metrics** - `min_shots`, `shots_of_min` and `makeups` - usable anywhere metrics are, including
   HUD elements and the result-screen stat boxes.
 
 ### Notes
-- The minimum is **display only**. It feeds no part of detection, scoring or timing, and it does not change
-  which number the shot counter shows - that remains the count of shots on the timeline. A test asserts that
-  every other metric is identical with the minimum set and unset.
+- The minimum is **display only**. It feeds no part of detection, scoring or timing, and it changes no figure
+  on the screen - it is used solely to work out whether make-ups were needed. A test asserts every other
+  metric is identical with the minimum set and unset, and that the fired count ignores it entirely.
+- The **fired count** is the *Rounds* figure when one has been entered, and the shots marked on the timeline
+  otherwise - unchanged from how it always worked.
 
 ## [1.8.0] - 2026-12-21
 

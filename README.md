@@ -252,7 +252,10 @@ needed make-up shots. Enter the stage minimum and the result screen says so.
 * **Where to enter it** - *Minimum shots (stage)* in stage setup, or *Min shots* in the scoring panel at the
   bottom of the window. It belongs to the stage, so both shooters in a side-by-side share one value. Leave it
   at `-` and nothing changes: the counter reads as it always did.
-* **What the result screen shows** - the SHOTS FIRED row reads `15 / 12` and carries a chip beside its label:
+* **What the result screen shows** - the fourth stat box is now **SHOTS**: the shots fired big on the left,
+  the stage requirement on the right, and the verdict beside the label. It replaces the old HITS box, which
+  repeated what the A/C/D/M chips under the target already show. The SHOTS FIRED breakdown row carries the
+  same thing, reading `15 / 12` with a chip beside its label:
 
 | Shots fired against a minimum of 12 | Chip | Colour |
 |---|---|---|
@@ -260,10 +263,13 @@ needed make-up shots. Enter the stage minimum and the result screen says so.
 | 12 | `ON COUNT` | green |
 | 10 | `2 SHORT` | red |
 
-* **It is a caption and nothing more.** The minimum feeds no part of detection, scoring or timing, and it does
-  not change which number the counter shows - that stays the count of shots on the timeline, the ones you have
-  reviewed and corrected. Set it, clear it or change it at any time and every other figure on the screen is
-  byte for byte what it was.
+* **The minimum is a caption and nothing more.** It feeds no part of detection, scoring or timing, and it
+  changes no figure on the screen. Set it, clear it or change it at any time and every other number is byte
+  for byte what it was.
+* **Which count it is compared against** - the *Rounds* figure when you have entered one, and the shots on the
+  timeline otherwise. Rounds is your own statement of what you fired; detection still misses shots, so
+  entering 32 and reading 28 back would be wrong whatever the detector found. This is the fired count, and it
+  has nothing to do with the minimum.
 * **As metrics** - `min_shots`, `shots_of_min` and `makeups` are available anywhere metrics are, so they can
   be put in a stat box or on the HUD through the overlay editor.
 

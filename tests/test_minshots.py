@@ -37,15 +37,18 @@ assert scoring.value("makeups", ctx(15, 12)) == "+3"
 assert scoring.value("makeups", ctx(12, 12)) == "NONE"
 assert scoring.value("makeups", ctx(15, 0)) == "-"
 
-# the counter counts the timeline, whatever is typed in the Rounds box: the minimum is a caption
-# and must not change which number is shown
-t = track(15)
-t.set_shots([0.8 + 0.25 * k for k in range(13)])      # 13 shots on the timeline
-for entered in (0, 15, 99):
-    t.shooter.rounds_fired = entered
-    c = scoring.Ctx(t, HudState(t, 1e9), "IPSC", "", 12)
-    assert scoring.fired_count(c) == 13, "the timeline is the only source of the count"
-    assert scoring.value("shots_fired", c) == "13"
+# The FIRED count is the shooter's own statement when they have made one. Detection still misses
+# shots: entering 32 and reading 28 back is wrong whatever the detector found.
+t = track(32)
+t.set_shots([0.8 + 0.25 * k for k in range(28)])      # detector only found 28 of the 32
+c = scoring.Ctx(t, HudState(t, 1e9), "IPSC", "", 28)
+assert scoring.fired_count(c) == 32, "32 entered must read 32, not the 28 detected"
+assert scoring.value("shots_fired", c) == "32"
+assert scoring.value("shots_of_min", c) == "32 / 28"
+assert scoring.makeups(c) == (32, 28, 4), "32 fired against a 28 minimum is four make-ups"
+t.shooter.rounds_fired = 0                             # nothing entered: fall back to the timeline
+c = scoring.Ctx(t, HudState(t, 1e9), "IPSC", "", 28)
+assert scoring.fired_count(c) == 28 and scoring.makeups(c) == (28, 28, 0)
 
 # --- the minimum changes nothing but the caption -------------------------
 t = track(15)
@@ -54,6 +57,11 @@ withmin = scoring.Ctx(t, HudState(t, 1e9), "IPSC", "S4", 12)
 for key in ("shots_fired", "official_time", "hit_factor", "points", "first_shot", "fastest_split",
             "average_split", "longest_split", "hits"):
     assert scoring.value(key, plain) == scoring.value(key, withmin), f"{key} must not move with a minimum set"
+# the minimum must not reach the count either, however far apart the two are
+odd = track(32)
+odd.set_shots([0.8 + 0.25 * k for k in range(28)])
+for low in (0, 1, 28, 99):
+    assert scoring.fired_count(scoring.Ctx(odd, HudState(odd, 1e9), "IPSC", "", low)) == 32
 assert scoring.final_score(t, "IPSC") == scoring.final_score(track(15), "IPSC")
 assert t.hit_factor() == track(15).hit_factor(), "the minimum is not part of scoring"
 assert t.result_time() == track(15).result_time(), "the minimum is not part of timing"
@@ -83,6 +91,18 @@ assert changed(none, over) > 500, "the minimum must visibly change the shot coun
 assert changed(on, over) > 300, "on count and make-ups must not look the same"
 assert changed(on, short) > 300, "short of the minimum must not look like on count"
 assert changed(none, render(0, 15)) == 0, "same inputs must render identically"
+
+# --- the fourth stat box is shots, not hits ------------------------------
+from ipsc.overlay import AUTO_STATS
+assert "shots_of_min" in AUTO_STATS["hf"], "the result screen must carry shots against the requirement"
+assert "hits" not in AUTO_STATS["hf"], "the A/C/D/M chips under the target already say what the hits were"
+
+# the box shows the fired count whatever the detector found, and the requirement beside it
+t = track(32)
+t.set_shots([0.9 + 0.6 * k for k in range(28)])
+c = scoring.Ctx(t, HudState(t, 1e9), "IPSC", "S4", 28)
+assert scoring.value("shots_of_min", c) == "32 / 28"
+assert scoring.value("shots_of_min", scoring.Ctx(t, HudState(t, 1e9), "IPSC", "S4", 0)) == "32"
 
 # --- it survives a save and load -----------------------------------------
 pr = Project(min_shots=12, stage_name="S4")
