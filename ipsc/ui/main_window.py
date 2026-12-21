@@ -23,6 +23,7 @@ from ..models import MODE_HUD, MODE_SBS, Project
 from ..overlay import Composer, compose_edit_view
 from .audio import AudioPlayback
 from .grabber import FrameGrabber
+from .score_panel import ScorePanel
 from .seekbar import SeekBar
 from .setup_dialog import SetupDialog
 from .speed import SpeedControl
@@ -303,6 +304,11 @@ class MainWindow(QMainWindow):
         v.addLayout(row)
         rv.addWidget(self.move_group)
 
+        self.score_panel = ScorePanel()
+        self.score_panel.changed.connect(self._score_edited)
+        self.score_panel.editAll.connect(self.edit_info)
+        rv.addWidget(self.score_panel)
+
         row = QHBoxLayout()
         self.btn_overlay = QPushButton("Overlay…")
         self.btn_overlay.setToolTip("Customize this stage's overlay (Ctrl+K)")
@@ -386,7 +392,8 @@ class MainWindow(QMainWindow):
             w.setEnabled(has)
         self.move_group.setVisible(has and self.project.mode != MODE_HUD)
         hud = has and self.project.mode == MODE_HUD
-        self.gun_group.setVisible(hud)
+        # the gun area only feeds the recoil check, which is off unless it's turned on in Settings
+        self.gun_group.setVisible(hud and app_settings.get().recoil_check)
         self._update_ai_status()
 
     # ============================================================ project io
@@ -658,6 +665,12 @@ class MainWindow(QMainWindow):
             self._corrected(self.active_index())
         if refresh:
             self.refresh()
+
+    def _score_edited(self):
+        """Hits / time changed on the panel: redraw the overlay and the warnings, no reanalysis."""
+        if not self.project:
+            return
+        self.refresh()
 
     # ------------------------------------------------ learning from corrections
     def _corrected(self, i: int):
@@ -1541,7 +1554,9 @@ class MainWindow(QMainWindow):
     def refresh(self, render=True):
         tr = self.active_track()
         if not tr:
+            self.score_panel.set_tracks([], self.project.sport if self.project else "IPSC")
             return
+        self.score_panel.set_tracks(self.project.tracks[:self.n_tracks()], self.project.sport)
         self.timeline.set_markers(tr.beep_time, tr.shots, tr.shot_conf, tr.stop_time, self.selected, tr.rejected,
                                   [REJECT_LABEL.get(w, "✕ ignored") for w in self._why(tr)])
         self.seekbar.set_markers(tr.beep_time, tr.sorted_shots(), tr.stop_time)
@@ -1734,6 +1749,8 @@ class MainWindow(QMainWindow):
         old_idx = self.active_index()
         self.view = data
         self.selected = -1
+        if data[0] == "edit":                 # follow the shooter being edited
+            self.score_panel.set_tracks(self.project.tracks[:self.n_tracks()], self.project.sport, data[1])
         if data[0] == "final":
             self.composer = Composer(self.project, self.infos)
             start, _, _ = self.composer.tau_range()
@@ -2011,5 +2028,8 @@ app checks beep → last shot against it. The AI learns in the background from e
 per shooter, from both the sound and the gun's movement.
 9. Export video (Ctrl+E) first asks where the video is going: a preset for YouTube, a web page, a chat app
 or email, or your own resolution, frame rate and either a quality setting or a target size in megabytes.
-10. File ▸ Settings (Ctrl+,) holds everything else: detection defaults, the AI shot model, sound output,
+10. The Score box at the bottom of the panel edits hits, penalties, time and rounds for the shooter you are
+working on, and shows the points and hit factor as you type. With two shooters, pick which one at the top of
+the box. Edit ▸ Shooter info & score (Ctrl+I) has the rest: name, club, division, class, logos.
+11. File ▸ Settings (Ctrl+,) holds everything else: detection defaults, the AI shot model, sound output,
 export length and quality, the default overlay, saved shooters and your Shoot'n Score It account."""

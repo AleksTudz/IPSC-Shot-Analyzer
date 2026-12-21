@@ -13,6 +13,31 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ---
 
+## [1.2.0] – 2026-12-21
+
+### Added
+* **Score box on the panel.** Hits, penalties, time and rounds for the shooter being worked on are now edited
+  directly on the panel instead of only in a dialog, which is where they are usually corrected: while the
+  shots are being checked. A, C, D, M, NS and procedurals with power factor and a DQ tick for IPSC / USPSA /
+  SRA; down-0 / down-1 / down-3 / miss with PE, HNT and FTDR for IDPA.
+* Points are worked out from the hits as they are typed, with a *from hits* tick that can be turned off to
+  enter the official number from the scoreboard. A line under the fields shows points, percentage of the
+  maximum and hit factor, or for IDPA the raw time, the penalties and the final time.
+* With two shooters the box has its own name dropdown. It follows whichever shooter's video is being edited,
+  and can be switched on its own to score the other shooter without changing the video view.
+
+### Changed
+* **Gun area (HUD)** only appears while the recoil check is switched on in Settings. It feeds nothing else,
+  and the check is off by default, so in HUD mode it was taking up the bottom of the panel for nothing. That
+  space is now the Score box.
+* The movement-trace box stays hidden in HUD mode, as before, so the Score box is the bottom block in every
+  mode.
+
+### Fixed
+* A frame fetched for scrubbing could be delivered after the window had closed, printing an error on exit.
+
+---
+
 ## [1.1.0] – 2026-12-21
 
 ### Added
@@ -257,5 +282,6 @@ First version kept under version control. Everything listed under 0.1 – 0.13 i
 * Top-down mode with a movement trace, and side-by-side mode with the second shooter at 70 % translucency.
 * MP4 export and PyInstaller packaging for Windows and macOS.
 
+[1.2.0]: https://github.com/Gahrlaag/IPSC-Shot-Analyzer/releases/tag/v1.2.0
 [1.1.0]: https://github.com/Gahrlaag/IPSC-Shot-Analyzer/releases/tag/v1.1.0
 [1.0.0]: https://github.com/Gahrlaag/IPSC-Shot-Analyzer/releases/tag/v1.0.0

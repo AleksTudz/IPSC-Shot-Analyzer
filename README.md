@@ -180,6 +180,24 @@ line under *Find beep + shots* shows which options are on; click *Settings…* t
 
 Projects (all timings, corrections and traces) can be saved with Ctrl+S and reopened later.
 
+## Scoring while you work
+
+The **Score** box at the bottom of the panel edits the hits and the time of the shooter you are working on,
+without opening a dialog:
+
+* **IPSC, USPSA, SRA** - A, C, D, M, NS and procedurals, power factor, and a DQ tick. Points are worked out
+  from the hits as you type; untick *from hits* to enter the official number from the scoreboard instead.
+* **IDPA** - the down-0 / down-1 / down-3 / miss counts and the PE, HNT and FTDR penalties.
+* **Time** is the one from the RO's shot timer; leave it at 0 to use the time measured from the video.
+  **Rounds** is how many were actually fired, which helps the detector pick the right number of shots.
+* The line underneath updates as you type: points, percentage of the maximum and hit factor, or for IDPA the
+  raw time, the penalties and the final time.
+* With two shooters there is a name dropdown at the top of the box. It follows whichever shooter's video you
+  are editing, and you can switch it on its own to score the other one without changing the video view.
+
+*Edit - Shooter info & score* (Ctrl+I, or *All details…* in the box) still holds everything else: name, club,
+division, class, logos and sponsors.
+
 ## Output size and resolution
 
 **Export video…** asks where the video is going before it asks for a filename. Pick a preset, or set the
@@ -250,6 +268,8 @@ swinging sideways between targets, are ignored.
 * Recoil is measured in the lower middle of the picture. If the gun sits elsewhere (chest cam, offset), use
   *Draw gun area* and drag a box around the gun and hands.
 * Untick *HUD: only count bangs where the gun recoils* in Settings to go back to counting every bang.
+* The **Gun area (HUD)** box on the panel only appears while this check is switched on, since nothing else
+  uses it.
 
 `python tests/test_recoil.py` checks this on synthetic head-cam clips (60 and 30 fps, strong and mild recoil,
 camera shake, fake bangs while the gun is still or swinging).

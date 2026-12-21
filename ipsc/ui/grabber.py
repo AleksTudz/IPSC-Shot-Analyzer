@@ -44,7 +44,12 @@ class FrameGrabber(QObject):
             except Exception:  # noqa: BLE001 – a failed grab just keeps the old picture
                 f = None
             if f is not None:
-                self.ready.emit(i, t, w, f)
+                try:
+                    if self._quit:          # closed while the frame was being fetched
+                        return
+                    self.ready.emit(i, t, w, f)
+                except RuntimeError:        # the window went away during shutdown
+                    return
 
     def close(self):
         with self._cv:
