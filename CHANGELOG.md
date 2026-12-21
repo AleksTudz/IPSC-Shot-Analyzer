@@ -13,6 +13,31 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ---
 
+## [1.6.0] – 2026-12-21
+
+### Added
+* **A Windows installer.** One `Setup.exe` to hand out: it installs per user, needs no administrator, adds a
+  Start-menu entry and leaves settings, saved shooters and what the AI has learned alone when uninstalled.
+* **A portable one-file build** for anyone who would rather install nothing, with the cost stated plainly in
+  the README: it unpacks about 800 MB to a temporary folder on every launch.
+* **A macOS disk image** instead of a bare folder.
+* **`--selftest`**, which opens the window and confirms ffmpeg, OpenCV, the fonts, the person detector and
+  the sound output are all present. Every packaged build is run through it before it is published, so a
+  broken bundle cannot reach a release.
+* `ipsc_analyzer.spec`: one build recipe for all three platforms and for both shapes of build, replacing the
+  long command lines that had to be kept in step by hand in three places.
+* `ffmpeg` is now looked for beside the program and in `vendor/` before falling back to the copy inside the
+  imageio-ffmpeg package, so a slimmer binary can be dropped in to shrink the download. `IPSC_FFMPEG` points
+  at a specific one.
+
+### Changed
+* The build leaves out the parts of Qt the app never opens (web engine, QML and Quick, 3-D, charts,
+  positioning, SQL and more) along with tkinter and other developer tooling.
+* Releases now carry the installer, the portable exe and the disk image; the workflow attaches them
+  automatically and prints the sizes in its summary.
+
+---
+
 ## [1.5.0] – 2026-12-21
 
 ### Added
@@ -370,6 +395,7 @@ First version kept under version control. Everything listed under 0.1 – 0.13 i
 * Top-down mode with a movement trace, and side-by-side mode with the second shooter at 70 % translucency.
 * MP4 export and PyInstaller packaging for Windows and macOS.
 
+[1.6.0]: https://github.com/Gahrlaag/IPSC-Shot-Analyzer/releases/tag/v1.6.0
 [1.5.0]: https://github.com/Gahrlaag/IPSC-Shot-Analyzer/releases/tag/v1.5.0
 [1.4.0]: https://github.com/Gahrlaag/IPSC-Shot-Analyzer/releases/tag/v1.4.0
 [1.3.0]: https://github.com/Gahrlaag/IPSC-Shot-Analyzer/releases/tag/v1.3.0

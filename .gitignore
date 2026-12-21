@@ -27,3 +27,8 @@ Thumbs.db
 .idea/
 .vscode/
 *.swp
+
+# vendored ffmpeg, if you drop a slimmer one in to shrink the build
+vendor/
+dist-onefile/
+build-onefile/

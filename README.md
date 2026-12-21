@@ -85,19 +85,47 @@ optional online feature is fetching your results from Shoot'n Score It).
 
 ## Install
 
-**Option A: build a real app (recommended)**
+Nobody running the app needs Python, Qt, OpenCV or ffmpeg: all of it is inside the build. Python is only
+needed on the machine that does the building.
+
+**For anyone you give it to – one file, nothing else**
+
+Every push builds the apps, and every release attaches them. Take one of:
+
+| File | What it is | Starts in |
+|---|---|---|
+| `IPSC-Shot-Analyzer-<version>-Setup.exe` | **Recommended.** A normal Windows installer: run it, get a Start-menu entry. Installs per user, so it needs no administrator. | instantly |
+| `IPSC-Shot-Analyzer-portable.exe` | One file, installs nothing. It unpacks itself to a temporary folder every time it is run. | a few seconds to half a minute, every launch |
+| `IPSC-Shot-Analyzer.dmg` | macOS disk image: open it and drag the app to Applications. | instantly |
+
+Releases: *Releases* on the repository page. Builds of any commit: *Actions ▸ the run ▸ Artifacts*.
+
+The portable one-file build is genuinely one file, but it pays for that at every launch: it unpacks roughly
+800 MB into a temporary folder each time it starts (about 3 seconds on a fast machine, longer on a laptop
+where antivirus inspects each extracted file). The installer unpacks once and then starts immediately, which
+is why it is the one to hand out.
+
+**Building it yourself**
 1. Install Python 3.15 from python.org (on Windows tick “Add python.exe to PATH”). If python.org gives you the
    *Python install manager* instead of a classic installer, install it and then run `py install 3.15` in a Command Prompt.
-2. Windows: double-click `build_windows.bat`. macOS: run `./build_mac.sh` in Terminal.
-3. The app ends up in `dist/` (`IPSC Shot Analyzer.exe` / `IPSC Shot Analyzer.app`). The folder is self-contained:
-   ffmpeg is bundled, so nothing else needs to be installed. Copy the whole `dist/IPSC Shot Analyzer` folder
-   anywhere you like.
+2. Windows: `build_windows.bat` for the app folder, `build_windows.bat onefile` for the single portable .exe, or
+   `build_windows.bat installer` for the Setup.exe (that last one also needs
+   [Inno Setup 6](https://jrsoftware.org/isdl.php)). macOS: `./build_mac.sh`.
+3. The result lands in `dist/`. All three shapes come from the same recipe, `ipsc_analyzer.spec`.
 
-**Option B: run from source:** `run_from_source.bat` (Windows) or
+Every packaged build is checked before it is published by running it with `--selftest`, which opens the
+window and confirms that ffmpeg, OpenCV, the fonts, the person detector and the sound output are all really
+there. You can run the same check on your own copy:
+`"IPSC Shot Analyzer.exe" --selftest`.
+
+**Running from source instead:** `run_from_source.bat` (Windows) or
 `pip install -r requirements.txt && python app.py`.
 
-**Option C: GitHub:** push this folder to a GitHub repository. The included workflow
-(`.github/workflows/build.yml`) builds the Windows and macOS apps on every push. Download them under *Actions ▸ Artifacts*.
+**How big is it?** About 210 MB to download and roughly 500 MB installed. Most of that is three things that
+have to be there: the Qt interface toolkit, OpenCV, and ffmpeg. The build already leaves out the parts of Qt
+the app never opens. If you want it smaller, put a slimmer `ffmpeg.exe` in a `vendor/` folder before
+building and it will be used instead of the large one that comes with the imageio-ffmpeg package – check the
+licence of whichever ffmpeg build you choose, as they differ.
 
 ### "Failed to load Python DLL … python315.dll"
 

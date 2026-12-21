@@ -16,12 +16,41 @@ AUDIO_SR = 24000
 HWACCEL = True          # decode with the graphics card when possible (Settings ▸ General)
 
 
-def ffmpeg_exe() -> str:
+_FFMPEG: Optional[str] = None
+
+
+def _find_ffmpeg() -> str:
+    """Where ffmpeg is, in order of preference.
+
+    A packaged build ships its own copy beside the program, which keeps the download far smaller
+    than the one the imageio-ffmpeg wheel carries. Running from source falls back to that wheel, and
+    finally to whatever is on PATH.
+    """
+    name = "ffmpeg.exe" if sys.platform.startswith("win") else "ffmpeg"
+    env = os.environ.get("IPSC_FFMPEG", "").strip()
+    if env and os.path.isfile(env):
+        return env
+    roots = []
+    if getattr(sys, "frozen", False):                      # packaged: next to the app, or inside it
+        roots += [os.path.dirname(sys.executable), getattr(sys, "_MEIPASS", "")]
+    roots.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+    for root in roots:
+        for sub in ("", "ffmpeg", os.path.join("_internal", "ffmpeg"), "vendor"):
+            cand = os.path.join(root, sub, name) if root else ""
+            if cand and os.path.isfile(cand):
+                return cand
     try:
         import imageio_ffmpeg
         return imageio_ffmpeg.get_ffmpeg_exe()
-    except Exception:
+    except Exception:  # noqa: BLE001
         return "ffmpeg"
+
+
+def ffmpeg_exe() -> str:
+    global _FFMPEG
+    if _FFMPEG is None:
+        _FFMPEG = _find_ffmpeg()
+    return _FFMPEG
 
 
 def _popen_kwargs():
