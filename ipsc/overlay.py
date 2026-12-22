@@ -472,29 +472,52 @@ def el_shot_timeline(p, rc: RC, el: Element, s: float, x=None, y=None):
 
 
 def el_splits_list(p, rc: RC, el: Element, s: float, x=None, y=None):
+    """The splits, in a panel that stays put.
+
+    The panel used to be sized by how many splits had been fired, and drew nothing at all
+    until the first one arrived - so it appeared from nowhere partway through the run and
+    changed height at every shot, shoving whatever sat below it down the frame. It now holds
+    one fixed place from the first frame to the last, and the splits animate into it.
+    """
     sty, st = rc.sty, rc.st
-    rows = int(el.params.get("rows", 10))
+    rows = max(1, int(el.params.get("rows", 10)))
     rh, w = 31 * s, 156 * s
-    items = list(enumerate(st.splits))[::-1][:rows]
-    h = 34 * s + rh * max(1, len(items)) + 10 * s
+    body_h = rh * rows + 10 * s
+    h = 34 * s + body_h
     if x is None:
         return w, h
-    if not items:
-        return w, h
+
+    items = list(enumerate(st.splits))[::-1][:rows]
     sty.tag(p, x, y, 28 * s, "SPLITS", rc.color, sty.col("ink"), 19 * s)
     y2 = y + 34 * s
-    sty.fill(p, x, y2, w, rh * len(items) + 10 * s, sty.col("panel"), 8 * s)
-    sty.brackets(p, QRectF(x, y2, w, rh * len(items) + 10 * s), rc.color, 10 * s, 2 * s, 3 * s)
+    sty.fill(p, x, y2, w, body_h, sty.col("panel"), 8 * s)
+    sty.brackets(p, QRectF(x, y2, w, body_h), rc.color, 10 * s, 2 * s, 3 * s)
+
+    # the rows still to come, so the panel reads as a list waiting to fill rather than a
+    # box that happens to be empty
+    for r in range(len(items), rows):
+        yy = y2 + 5 * s + r * rh
+        p.fillRect(QRectF(x + 12 * s, yy + rh / 2 - 1 * s, w - 46 * s, 2 * s),
+                   with_alpha(sty.col("label"), 26))
+
     k = pulse_k(st, rc.pulse_ms)
     fi, fv = sty.font(18 * s, "sb"), sty.font(25 * s, "xb")
     for r, (i, sp) in enumerate(items):
         yy = y2 + 5 * s + r * rh
+        # the newest split slides up into its row and brightens as it lands, instead of the
+        # whole panel jumping a row taller
+        slide, fade = 0.0, 1.0
         if r == 0 and k > 0:
-            p.fillRect(QRectF(x + 6 * s, yy, w - 12 * s, rh), with_alpha(sty.col("shot"), int(140 * k)))
-        draw_text(p, x + 12 * s, yy + 5 * s, f"{i + 1}", fi, sty.col("label"))
+            slide = rh * 0.55 * k
+            fade = 0.35 + 0.65 * (1.0 - k)
+            p.fillRect(QRectF(x + 6 * s, yy, w - 12 * s, rh),
+                       with_alpha(sty.col("shot"), int(140 * k)))
+        yy += slide
+        a = int(255 * fade)
+        draw_text(p, x + 12 * s, yy + 5 * s, f"{i + 1}", fi, with_alpha(sty.col("label"), a))
         c = split_color(sty, i, sp, st.median)
-        draw_text(p, x + w - 34 * s, yy + 2 * s, f"{sp:.2f}", fv, c, Qt.AlignRight)
-        p.fillRect(QRectF(x + w - 26 * s, yy + 6 * s, 6 * s, rh - 12 * s), c)
+        draw_text(p, x + w - 34 * s, yy + 2 * s, f"{sp:.2f}", fv, with_alpha(c, a), Qt.AlignRight)
+        p.fillRect(QRectF(x + w - 26 * s, yy + 6 * s, 6 * s, rh - 12 * s), with_alpha(c, a))
     return w, h
 
 

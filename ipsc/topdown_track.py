@@ -333,6 +333,12 @@ def track_topdown(path: str, t_start: float, t_end: float, seed: Box, seed_t: Op
     own0 = _hist(lab0, own_m)
     others0 = _hist(lab0, cv2.bitwise_and(fg0, cv2.bitwise_not(inside))) + 1e-4
     ratio0 = _ratio(own0, others0)
+    # How strongly the shooter's own pixels answer to their own colour model. Every candidate
+    # from here on is measured against this one number, taken from the person who was pointed
+    # at, so the bar cannot drift along with the track.
+    _bp0 = _backproject(lab0, ratio0)
+    _sb = _bp0[max(0, by0):by0 + ph, max(0, bx0):bx0 + pw]
+    bp_seed = float(_sb.mean()) if _sb.size else 0.0
 
     done = [0]
     total = max(1, len(frames))
@@ -340,13 +346,13 @@ def track_topdown(path: str, t_start: float, t_end: float, seed: Box, seed_t: Op
     def run(order: List[int]) -> List[Tuple[float, float, float]]:
         cx, cy = seed_xy
         vx = vy = 0.0
-        ratio = ratio0.copy()
-        seen_bp = [0.0]            # running level of "looks like the shooter", for the gate
+        ratio = ratio0            # locked to the shooter, never drifted
         sx0 = int(np.clip(seed_xy[0] - pw / 2, 0, max(0, W - pw)))
         sy0 = int(np.clip(seed_xy[1] - ph / 2, 0, max(0, H - ph)))
-        tmpl = _warp(frames[k0], dx0, dy0)[sy0:sy0 + ph, sx0:sx0 + pw].copy()
-        if tmpl.shape[0] < 4 or tmpl.shape[1] < 4:
-            tmpl = None
+        tmpl0 = _warp(frames[k0], dx0, dy0)[sy0:sy0 + ph, sx0:sx0 + pw].copy()
+        if tmpl0.shape[0] < 4 or tmpl0.shape[1] < 4:
+            tmpl0 = None
+        tmpl = None if tmpl0 is None else tmpl0.copy()
         last_live = times[k0]
         prev_fa = None
         miss = 0
@@ -419,7 +425,11 @@ def track_topdown(path: str, t_start: float, t_end: float, seed: Box, seed_t: Op
                 if sc > score:
                     score, best = sc, d
             # A lump that looks nothing like the shooter is somebody else.
-            if best is not None and seen_bp[0] > 0 and best.get("bpm", 0.0) < 0.45 * seen_bp[0]:
+            # Judged against the shooter as they were identified, not against a running
+            # average of whatever has been accepted since - which is a moving target, and
+            # moves fastest in exactly the frames where it is already going wrong. Somebody in
+            # a different colour walking into the window is somebody else.
+            if best is not None and bp_seed > 0 and best.get("bpm", 0.0) < 0.45 * bp_seed:
                 best = None
             # The patch can veto. When the shooter stands on the mark they stop differing from
             # the empty bay, so the only lump left is the RO walking up behind - and if the two
@@ -431,8 +441,6 @@ def track_topdown(path: str, t_start: float, t_end: float, seed: Box, seed_t: Op
             if best is not None:
                 miss = 0
                 last_live = t
-                b = best.get("bpm", 0.0)
-                seen_bp[0] = b if seen_bp[0] <= 0 else 0.85 * seen_bp[0] + 0.15 * b
                 heights.append(min(1.0, best["box"][3] / float(H)))
                 lx, ly = _refine(best, mk, bp, pw, ph, lpx, lpy)
                 nx, ny = lx + rx0, ly + ry0
@@ -442,19 +450,19 @@ def track_topdown(path: str, t_start: float, t_end: float, seed: Box, seed_t: Op
                 cx, cy = nx, ny
                 gx = int(np.clip(cx - pw / 2, 0, max(0, W - pw)))
                 gy = int(np.clip(cy - ph / 2, 0, max(0, H - ph)))
+                # The running patch may follow them turning on the spot, but it is only ever
+                # a light gloss on the one taken from the shooter, and the original is what is
+                # kept. A patch that is allowed to become whatever it last matched will
+                # eventually match anything.
                 q = fa[gy:gy + ph, gx:gx + pw]
-                if tmpl is None or q.shape[:2] != tmpl.shape[:2]:
-                    tmpl = q.copy() if q.shape[0] > 3 and q.shape[1] > 3 else tmpl
-                else:
-                    tmpl = cv2.addWeighted(tmpl, 0.85, q, 0.15, 0)
-                here = np.zeros(mk.shape, np.uint8)
-                hx, hy = int(np.clip(lx - pw / 2, 0, mk.shape[1])), int(np.clip(ly - ph / 2, 0, mk.shape[0]))
-                here[hy:hy + ph, hx:hx + pw] = 255
-                mine = cv2.bitwise_and(mk, here)
-                if cv2.countNonZero(mine) > 20:         # adapt slowly to turning and light
-                    rest = cv2.bitwise_and(mk, cv2.bitwise_not(cv2.dilate(here, np.ones((9, 9), np.uint8))))
-                    oth = (_hist(lab, rest) + 1e-4) if cv2.countNonZero(rest) > 40 else others0
-                    ratio = 0.85 * ratio + 0.15 * _ratio(_hist(lab, mine), oth)
+                if tmpl is not None and q.shape[:2] == tmpl.shape[:2]:
+                    tmpl = cv2.addWeighted(tmpl0, 0.75, q, 0.25, 0)
+                # Nothing is learned from the frame. The shooter was identified once and does
+                # not change clothes during a thirty second run, so the model that says who
+                # they are stays the one taken from them. Letting it drift a little each frame
+                # is exactly how a track walks onto the RO: a few frames where he is in the
+                # window, a little of his red in the model, and from there he fits better than
+                # the shooter does.
             else:
                 # No lump: either they are behind something, or they are standing on the mark
                 # and no longer differ from the empty bay at all. Their own pixels are still
