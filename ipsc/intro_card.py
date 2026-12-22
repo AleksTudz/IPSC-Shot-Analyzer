@@ -1,0 +1,216 @@
+"""The match's title card, drawn once and used everywhere.
+
+This used to be drawn twice: the export rendered it with the theme's font through Qt, and the
+preview drew it with OpenCV's built-in Hershey font. The two never matched, so the preview lied
+about where the words would land - which is fine until someone wants to place them exactly, and
+then it is the whole problem.
+
+So there is one renderer here, and both callers use it. The preview is the same picture at a
+smaller size, animations and all, which means scrubbing across the card actually shows the
+animation rather than a still approximation of it.
+
+Everything is a pure function of `prog`, 0 at the first frame and 1 at the last, so a given moment
+always draws the same way.
+"""
+from __future__ import annotations
+
+import math
+import os
+from typing import Optional, Tuple
+
+import numpy as np
+from PySide6.QtCore import QPointF, QRectF, Qt
+from PySide6.QtGui import QColor, QFont, QImage, QPainter, QPixmap
+
+# How the words arrive and leave. These are the ones an editor gives you by default, under the
+# names people expect from one.
+TEXT_ANIMS = [
+    ("fade", "Fade"),
+    ("slide_up", "Slide up"),
+    ("slide_down", "Slide down"),
+    ("slide_left", "Slide from left"),
+    ("slide_right", "Slide from right"),
+    ("zoom_in", "Zoom in"),
+    ("zoom_out", "Zoom out"),
+    ("pop", "Pop"),
+    ("typewriter", "Typewriter"),
+    ("blur", "Blur in"),
+    ("wipe", "Wipe"),
+    ("none", "None"),
+]
+
+IMAGE_ANIMS = [
+    ("none", "Still"),
+    ("zoom_in", "Slow zoom in"),
+    ("zoom_out", "Slow zoom out"),
+    ("pan_left", "Pan left"),
+    ("pan_right", "Pan right"),
+    ("pan_up", "Pan up"),
+    ("pan_down", "Pan down"),
+]
+
+IMAGE_FITS = [("cover", "Fill the frame"), ("contain", "Fit inside"), ("stretch", "Stretch")]
+
+FONTS = [("", "Theme font"), ("Barlow Condensed", "Barlow Condensed"),
+         ("Arial", "Arial"), ("Georgia", "Georgia"), ("Courier New", "Courier New"),
+         ("Impact", "Impact"), ("Verdana", "Verdana")]
+
+
+def _ease(t: float) -> float:
+    """Slow at both ends, the way an editor's default easing behaves."""
+    t = max(0.0, min(1.0, t))
+    return t * t * (3 - 2 * t)
+
+
+def _phase(prog: float, inp: float, outp: float) -> Tuple[float, bool]:
+    """How far through arriving (or leaving) we are, and which of the two it is."""
+    prog = max(0.0, min(1.0, prog))
+    if prog < inp:
+        return _ease(prog / max(1e-6, inp)), True
+    if prog > 1.0 - outp:
+        return _ease((1.0 - prog) / max(1e-6, outp)), False
+    return 1.0, True
+
+
+def _anim_offset(kind: str, k: float, w: float, h: float, arriving: bool):
+    """(dx, dy, scale, opacity, clip) for an animation that is `k` of the way done."""
+    back = 1.0 - k
+    if kind == "slide_up":
+        return 0.0, back * h * 0.12, 1.0, k, 1.0
+    if kind == "slide_down":
+        return 0.0, -back * h * 0.12, 1.0, k, 1.0
+    if kind == "slide_left":
+        return -back * w * 0.18, 0.0, 1.0, k, 1.0
+    if kind == "slide_right":
+        return back * w * 0.18, 0.0, 1.0, k, 1.0
+    if kind == "zoom_in":
+        return 0.0, 0.0, 0.72 + 0.28 * k, k, 1.0
+    if kind == "zoom_out":
+        return 0.0, 0.0, 1.35 - 0.35 * k, k, 1.0
+    if kind == "pop":
+        # overshoot slightly on the way in, which is what makes a pop read as a pop
+        s = 1.0 + 0.18 * math.sin(math.pi * k) if arriving else 1.0
+        return 0.0, 0.0, s * (0.6 + 0.4 * k), k, 1.0
+    if kind == "wipe":
+        return 0.0, 0.0, 1.0, 1.0, k
+    if kind == "typewriter":
+        # types itself on the way in, then fades on the way out - it has nothing to untype, and
+        # cutting straight to black at the end looks like a mistake
+        return 0.0, 0.0, 1.0, 1.0 if arriving else k, 1.0
+    if kind == "blur":
+        return 0.0, 0.0, 1.0, k, 1.0
+    if kind == "none":
+        return 0.0, 0.0, 1.0, 1.0, 1.0
+    return 0.0, 0.0, 1.0, k, 1.0            # fade
+
+
+def _image_transform(kind: str, prog: float, w: int, h: int, scale: float):
+    """Where the picture sits this frame: (x, y, width, height)."""
+    over = 1.08 if kind.startswith(("zoom", "pan")) else 1.0
+    s = max(0.05, float(scale or 1.0)) * over
+    if kind == "zoom_in":
+        s *= 1.0 + 0.10 * prog
+    elif kind == "zoom_out":
+        s *= 1.10 - 0.10 * prog
+    iw, ih = w * s, h * s
+    x, y = (w - iw) / 2, (h - ih) / 2
+    travel = 0.5
+    if kind == "pan_left":
+        x += (iw - w) * (0.5 - travel * (prog - 0.5))
+        x = (w - iw) / 2 + (iw - w) * 0.5 * (0.5 - prog)
+    elif kind == "pan_right":
+        x = (w - iw) / 2 - (iw - w) * 0.5 * (0.5 - prog)
+    elif kind == "pan_up":
+        y = (h - ih) / 2 + (ih - h) * 0.5 * (0.5 - prog)
+    elif kind == "pan_down":
+        y = (h - ih) / 2 - (ih - h) * 0.5 * (0.5 - prog)
+    return x, y, iw, ih
+
+
+def _fitted(img: QImage, w: int, h: int, fit: str) -> QImage:
+    if fit == "stretch":
+        return img.scaled(w, h, Qt.IgnoreAspectRatio, Qt.SmoothTransformation)
+    mode = Qt.KeepAspectRatio if fit == "contain" else Qt.KeepAspectRatioByExpanding
+    return img.scaled(w, h, mode, Qt.SmoothTransformation)
+
+
+def _get(intro, name, default):
+    v = getattr(intro, name, default)
+    return default if v is None else v
+
+
+def render(intro, w: int, h: int, prog: float = 1.0, style=None) -> QImage:
+    """One frame of the title card. `prog` runs 0 to 1 across its whole time on screen."""
+    if style is None:
+        from .overlay import Style
+        from .theme import default_theme
+        style = Style(default_theme(), {})
+    from .overlay import draw_text
+
+    s = w / 1920.0
+    img = QImage(w, h, QImage.Format.Format_RGB888)
+    img.fill(QColor(8, 11, 15))
+    p = QPainter(img)
+    p.setRenderHint(QPainter.Antialiasing)
+    p.setRenderHint(QPainter.SmoothPixmapTransform)
+
+    # --- the picture ---------------------------------------------------
+    path = _get(intro, "image", "")
+    if path and os.path.exists(path):
+        src = QImage(path)
+        if not src.isNull():
+            fit = _get(intro, "image_fit", "cover")
+            kind = _get(intro, "image_anim", "none")
+            x, y, iw, ih = _image_transform(kind, max(0.0, min(1.0, prog)), w, h,
+                                            float(_get(intro, "image_scale", 1.0)))
+            scaled = _fitted(src, max(2, int(iw)), max(2, int(ih)), fit)
+            p.drawImage(QPointF(x + (iw - scaled.width()) / 2, y + (ih - scaled.height()) / 2), scaled)
+            dim = float(_get(intro, "image_dim", 0.45))
+            if dim > 0:
+                p.fillRect(QRectF(0, 0, w, h), QColor(0, 0, 0, int(255 * max(0.0, min(1.0, dim)))))
+
+    # --- the words -------------------------------------------------------
+    anim = _get(intro, "text_anim", "fade")
+    secs = max(0.2, float(_get(intro, "seconds", 4.0)))
+    share = min(0.45, max(0.02, float(_get(intro, "anim_ms", 700)) / 1000.0 / secs))
+    k, arriving = _phase(prog, share, share)
+    dx, dy, sc, alpha, clip = _anim_offset(anim, k, w, h, arriving)
+    family = _get(intro, "font", "")
+
+    def line(text, cx, cy, px, weight, colour):
+        if not text:
+            return
+        if anim == "typewriter" and arriving:
+            n = max(0, int(round(len(text) * k)))
+            text = text[:n]
+            if not text:
+                return
+        f = style.font(px * s, weight, spacing=(px * 0.05) * s)
+        if family:
+            f = QFont(f)
+            f.setFamily(family)
+        p.save()
+        p.setOpacity(max(0.0, min(1.0, alpha)))
+        if clip < 1.0:
+            p.setClipRect(QRectF(0, 0, w * clip, h))
+        p.translate(cx * w + dx, cy * h + dy)
+        if abs(sc - 1.0) > 1e-3:
+            p.scale(sc, sc)
+        align = _get(intro, "text_align", "center")
+        flag = Qt.AlignHCenter if align == "center" else (Qt.AlignLeft if align == "left" else Qt.AlignRight)
+        draw_text(p, 0, 0, text.upper(), f, colour, flag)
+        p.restore()
+
+    line(_get(intro, "title", ""), float(_get(intro, "title_x", 0.5)), float(_get(intro, "title_y", 0.40)),
+         96 * float(_get(intro, "title_size", 1.0)), "xb", style.col("text"))
+    line(_get(intro, "subtitle", ""), float(_get(intro, "sub_x", 0.5)), float(_get(intro, "sub_y", 0.53)),
+         42 * float(_get(intro, "sub_size", 1.0)), "sb", style.col("label"))
+    p.end()
+    return img
+
+
+def render_bgr(intro, w: int, h: int, prog: float = 1.0, style=None) -> np.ndarray:
+    """The same frame as a BGR array, for the preview and for piping to ffmpeg."""
+    img = render(intro, w, h, prog, style)
+    a = np.frombuffer(img.constBits(), np.uint8).reshape(img.height(), img.bytesPerLine())
+    return a[:, :img.width() * 3].reshape(img.height(), img.width(), 3)[:, :, ::-1].copy()

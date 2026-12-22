@@ -13,6 +13,32 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ---
 
+## [1.24.0] - 2026-12-22
+
+### Added
+- **The title card is properly designable.** Size and exact X/Y placement for the title and the subtitle
+  separately, a choice of font, and animations with the names an editor uses: fade, slide (four ways), zoom
+  in, zoom out, pop, typewriter, blur in and wipe, with an adjustable duration. The background picture gets
+  its own fit (fill / fit inside / stretch), size, darkening, and motion - a slow zoom either way or a pan in
+  any of four directions.
+- **Play the film before exporting.** A play button under the preview runs the whole match through at real
+  time, dropping frames rather than queueing them, so you can check it end to end. No sound in the preview.
+- **An Audio tab with sliders**: every clip's sound together, the music, and the finished film's output
+  level, each shown as a percentage, with every clip's individual level listed beneath.
+
+### Fixed
+- **One renderer for the title card.** The preview drew it with OpenCV's built-in font while the export used
+  the theme font, so the preview misrepresented where the words would land - fine until you want to place
+  them exactly. Both now use the same code, which also means scrubbing across the card shows the animation
+  rather than a still of it.
+- **The export window was white for its first seconds.** The match export ran on the UI thread, so Qt never
+  got the chance to paint it. It runs on a worker thread now, and the dialog is painted before the work
+  starts.
+- **The typewriter animation had no exit** - it typed on and then cut. It fades out now.
+
+### Changed
+- The Music tab is now **Audio**, since it covers the clips and the output level as well as the music.
+
 ## [1.23.0] - 2026-12-22
 
 ### Added

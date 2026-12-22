@@ -185,7 +185,11 @@ class Preview:
         if slot is None:
             return None
         if slot.kind == "intro":
-            return self._intro_frame()
+            # the same renderer the export uses, at preview size: what you place is what you get,
+            # and scrubbing across the card shows the animation rather than a still of it
+            from .intro_card import render_bgr
+            n = max(0.5, float(self.m.intro.seconds or 4.0))
+            return render_bgr(self.m.intro, int(self.h * 16 / 9), self.h, min(1.0, off / n))
         e = slot.entry
         path = e.abs_path(self.m.base_dir)
         if not path or not os.path.exists(path):
@@ -209,33 +213,3 @@ class Preview:
             return qimage_to_rgb(comp.compose(tau, frames))[:, :, ::-1].copy()
         except Exception:
             return None
-
-    def _intro_frame(self) -> Optional[np.ndarray]:
-        import cv2
-        w = int(self.h * 16 / 9)
-        img = np.zeros((self.h, w, 3), np.uint8)
-        img[:] = (15, 11, 8)
-        if self.m.intro.image and os.path.exists(self.m.intro.image):
-            pic = cv2.imread(self.m.intro.image)
-            if pic is not None:
-                sc = max(w / pic.shape[1], self.h / pic.shape[0])
-                pic = cv2.resize(pic, (int(pic.shape[1] * sc) + 1, int(pic.shape[0] * sc) + 1))
-                y, x = (pic.shape[0] - self.h) // 2, (pic.shape[1] - w) // 2
-                img = cv2.convertScaleAbs(pic[y:y + self.h, x:x + w], alpha=0.55)
-        intro = self.m.intro
-        fy = {"top": 0.22, "center": 0.46, "bottom": 0.72}.get(getattr(intro, "text_pos", "center"), 0.46)
-        align = getattr(intro, "text_align", "center")
-
-        def put(text, y_frac, scale, colour, thick):
-            if not text:
-                return
-            sc = self.h / scale
-            (tw, _th), _ = cv2.getTextSize(text.upper(), cv2.FONT_HERSHEY_DUPLEX, sc, thick)
-            x = int(w * 0.07) if align == "left" else (
-                int(w * 0.93 - tw) if align == "right" else int((w - tw) / 2))
-            cv2.putText(img, text.upper(), (x, int(self.h * y_frac)),
-                        cv2.FONT_HERSHEY_DUPLEX, sc, colour, thick, cv2.LINE_AA)
-
-        put(intro.title, fy, 420.0, (235, 235, 240), 2)
-        put(intro.subtitle, fy + 0.14, 900.0, (130, 160, 190), 1)
-        return img

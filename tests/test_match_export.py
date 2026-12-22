@@ -238,3 +238,23 @@ out24 = os.path.join(root, "at24.mp4")
 ME.export_match(m3, out24)
 assert abs(shape(out24)[2] - 24.0) < 0.2, f"expected 24 fps out, got {shape(out24)[2]}"
 print("OK (frame rate from the footage)")
+
+# --- clip level and output level ------------------------------------------
+m4 = Match(name="Levels", base_dir=root)
+m4.add_stage(s1)
+m4.add_clip(extra, label="Bloopers")
+m4.export = ExportSettings(max_height=360, crf=28)
+m4.audio.clips = 0.5                       # all clips together
+m4.audio.master = 1.5                      # the finished film
+m4.entries[1].gain = 0.4                   # and this one individually on top
+lv = os.path.join(root, "levels.mp4")
+ME.export_match(m4, lv)
+assert os.path.getsize(lv) > 10000
+lw, lh, lfps, ln = shape(lv)
+assert (lw, lh) == (640, 360), "levels must not change the picture"
+base = os.path.join(root, "levels-base.mp4")
+m4.audio.clips = m4.audio.master = 1.0
+m4.entries[1].gain = 1.0
+ME.export_match(m4, base)
+assert abs(shape(base)[3] - ln) <= 2, "nor the length"
+print("OK (levels)")

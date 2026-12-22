@@ -94,18 +94,35 @@ class Intro:
     in_ms: int = 600
     out_ms: int = 600
     hud_effect: str = "slide"  # how the text itself arrives; see ipsc/intro.py
-    text_pos: str = "center"   # top / center / bottom - where the words sit in the frame
-    text_align: str = "center"  # left / center / right
+    text_pos: str = "center"   # kept so older match files still open; sets title_y on load
+    text_align: str = "center"  # left / center / right - how each line is anchored to its x
+    # exact placement, as a fraction of the frame
+    title_x: float = 0.5
+    title_y: float = 0.40
+    sub_x: float = 0.5
+    sub_y: float = 0.53
+    title_size: float = 1.0    # multiplier on the default size
+    sub_size: float = 1.0
+    font: str = ""             # "" = the overlay theme's own font
+    text_anim: str = "fade"    # see ipsc/intro_card.TEXT_ANIMS
+    anim_ms: int = 700         # how long the words take to arrive, and to leave
+    # the picture behind them
+    image_fit: str = "cover"   # cover / contain / stretch
+    image_scale: float = 1.0
+    image_anim: str = "none"   # see ipsc/intro_card.IMAGE_ANIMS
+    image_dim: float = 0.45    # how far the picture is darkened so the words read
 
 
 @dataclass
 class Audio:
-    """A music bed under the whole film."""
+    """Everything the film sounds like: the clips, the music under them, and the output level."""
     path: str = ""
-    gain: float = 0.35        # 0-1, relative to the clips' own sound
-    duck: bool = True         # drop the bed while a clip has sound of its own
+    gain: float = 0.35        # the music, relative to the clips' own sound
+    duck: bool = True         # drop the music while a clip has sound of its own
     fade_in: float = 1.0
     fade_out: float = 2.0
+    clips: float = 1.0        # every clip's own sound, on top of its individual level
+    master: float = 1.0       # the finished film's output level
 
 
 @dataclass
@@ -193,6 +210,13 @@ class Match:
         m.intro = Intro(**{k: v for k, v in i.items() if k in Intro.__annotations__})
         if m.intro.text_pos not in TEXT_POS:
             m.intro.text_pos = "center"
+        if "title_y" not in i and m.intro.text_pos in TEXT_POS:
+            # a card saved before exact placement existed: keep where its words were
+            m.intro.title_y = {"top": 0.16, "center": 0.40, "bottom": 0.66}[m.intro.text_pos]
+            m.intro.sub_y = m.intro.title_y + 0.13
+        if "title_x" not in i:
+            m.intro.title_x = m.intro.sub_x = {"left": 0.07, "center": 0.5, "right": 0.93}.get(
+                m.intro.text_align, 0.5)
         if m.intro.text_align not in TEXT_ALIGN:
             m.intro.text_align = "center"
         a = d.get("audio") or {}

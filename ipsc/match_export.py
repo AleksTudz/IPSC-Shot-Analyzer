@@ -99,13 +99,14 @@ def render_stage(entry: Entry, match: Match, out_path: str,
     pr.export.crf = int(match.export.crf or 20)
     # fps is pinned, not capped: a 24 fps stage beside a 30 fps title card cannot be joined by
     # copying streams, and the join produces a file that stops at the first boundary
-    if abs(float(entry.gain) - 1.0) < 1e-6:
+    gain = float(entry.gain) * float(getattr(match.audio, "clips", 1.0) or 1.0)
+    if abs(gain - 1.0) < 1e-6:
         export_video(pr, out_path, progress=progress, cancel=cancel, force_audio=True, force_fps=fps)
         return out_path
     raw = out_path + ".raw.mp4"
     export_video(pr, raw, progress=progress, cancel=cancel, force_audio=True, force_fps=fps)
     try:
-        apply_gain(raw, entry.gain, out_path)
+        apply_gain(raw, gain, out_path)
     finally:
         try:
             os.remove(raw)
@@ -146,8 +147,9 @@ def render_clip(entry: Entry, match: Match, out_path: str) -> str:
     if length:
         cmd += ["-t", f"{length:.3f}"]
     cmd += ["-f", "lavfi", "-i", f"anullsrc=r={AUDIO_RATE}:cl=stereo"]
+    gain = float(entry.gain) * float(getattr(match.audio, "clips", 1.0) or 1.0)
     if has_audio(src):
-        cmd += ["-filter_complex", f"[0:v]{vf}[v];[0:a]{_vol(entry.gain)},aresample={AUDIO_RATE}[a]",
+        cmd += ["-filter_complex", f"[0:v]{vf}[v];[0:a]{_vol(gain)},aresample={AUDIO_RATE}[a]",
                 "-map", "[v]", "-map", "[a]"]
     else:
         cmd += ["-filter_complex", f"[0:v]{vf}[v]", "-map", "[v]", "-map", "1:a"]
@@ -157,29 +159,14 @@ def render_clip(entry: Entry, match: Match, out_path: str) -> str:
 
 
 def render_intro(match: Match, out_path: str) -> str:
-    """The title card: a picture if there is one, the match's name over it, held then faded."""
-    import numpy as np
-    from PySide6.QtCore import QRectF, Qt
-    from PySide6.QtGui import QColor, QImage, QPainter
-
-    from .overlay import Style, draw_text, qimage_to_rgb
-    from .theme import default_theme
+    """The title card, drawn by the same renderer the preview uses, frame by frame."""
+    from .intro_card import render
+    from .overlay import qimage_to_rgb
 
     w, h, fps = spec_for(match)
-    intro = match.intro
-    secs = max(0.5, float(intro.seconds or 4.0))
-    total = int(round(secs * fps))
-    sty = Style(default_theme(), {})
-    s = w / 1920.0
+    secs = max(0.5, float(match.intro.seconds or 4.0))
+    total = max(1, int(round(secs * fps)))
 
-    back = None
-    if intro.image and os.path.exists(intro.image):
-        img = QImage(intro.image)
-        if not img.isNull():
-            back = img.scaled(w, h, Qt.KeepAspectRatioByExpanding, Qt.SmoothTransformation)
-
-    in_f = max(1, int(fps * (intro.in_ms or 600) / 1000.0))
-    out_f = max(1, int(fps * (intro.out_ms or 600) / 1000.0))
     cmd = [ffmpeg_exe(), "-y", "-v", "error", "-f", "rawvideo", "-pix_fmt", "rgb24",
            "-s", f"{w}x{h}", "-r", f"{fps:g}", "-i", "-",
            "-f", "lavfi", "-i", f"anullsrc=r={AUDIO_RATE}:cl=stereo", "-map", "0:v", "-map", "1:a"]
@@ -187,23 +174,7 @@ def render_intro(match: Match, out_path: str) -> str:
     proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stderr=subprocess.PIPE, **_popen_kwargs())
     try:
         for k in range(total):
-            fade = min(1.0, k / in_f) * min(1.0, (total - k) / out_f)
-            frame = QImage(w, h, QImage.Format.Format_RGB888)
-            frame.fill(QColor(8, 11, 15))
-            p = QPainter(frame)
-            p.setRenderHint(QPainter.Antialiasing)
-            p.setOpacity(fade)
-            if back is not None:
-                p.drawImage((w - back.width()) // 2, (h - back.height()) // 2, back)
-                p.fillRect(QRectF(0, 0, w, h), QColor(0, 0, 0, 120))
-            ty, tx, flag = intro_text_box(intro, w, h)
-            if intro.title:
-                draw_text(p, tx, ty, intro.title.upper(), sty.font(96 * s, "xb", spacing=4 * s),
-                          sty.col("text"), flag)
-            if intro.subtitle:
-                draw_text(p, tx, ty + h * 0.13, intro.subtitle.upper(),
-                          sty.font(42 * s, "sb", spacing=6 * s), sty.col("label"), flag)
-            p.end()
+            frame = render(match.intro, w, h, k / max(1, total - 1))
             proc.stdin.write(qimage_to_rgb(frame).tobytes())
         proc.stdin.close()
         err = proc.stderr.read().decode("utf8", "ignore")
@@ -213,18 +184,6 @@ def render_intro(match: Match, out_path: str) -> str:
         if proc.poll() is None:
             proc.kill()
     return out_path
-
-
-def intro_text_box(intro, w: int, h: int):
-    """Where the title card's words sit: (y, x, alignment flag) for the chosen placement."""
-    from PySide6.QtCore import Qt
-    y = {"top": 0.16, "center": 0.40, "bottom": 0.66}.get(getattr(intro, "text_pos", "center"), 0.40) * h
-    align = getattr(intro, "text_align", "center")
-    if align == "left":
-        return y, w * 0.07, Qt.AlignLeft
-    if align == "right":
-        return y, w * 0.93, Qt.AlignRight
-    return y, w / 2, Qt.AlignHCenter
 
 
 def shape_of(path: str):
@@ -339,10 +298,16 @@ def export_match(match: Match, out_path: str,
         step(0.0, "Joining everything together")
         joined = os.path.join(tmp, "joined.mp4")
         concat(parts, joined)
+        master = float(getattr(match.audio, "master", 1.0) or 1.0)
         if match.audio.path and os.path.exists(match.audio.path):
             step(0.5, "Adding the music")
-            add_bed(joined, match, out_path)
-        else:
+            mixed = os.path.join(tmp, "mixed.mp4") if abs(master - 1.0) > 1e-6 else out_path
+            add_bed(joined, match, mixed)
+            joined = mixed
+        if abs(master - 1.0) > 1e-6:
+            step(0.8, "Setting the output level")
+            apply_gain(joined, master, out_path)   # audio only; the picture is copied untouched
+        elif joined != out_path:
             shutil.move(joined, out_path)
         if progress:
             progress(1.0, "Done")

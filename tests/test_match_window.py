@@ -102,18 +102,71 @@ w2.intro_on.setChecked(True)
 w2.intro_title.setText("Jul-matchen 2026")
 w2._intro_set("title", "Jul-matchen 2026")
 w2.intro_secs.setValue(6.0)
-w2.intro_pos.setCurrentIndex(w2.intro_pos.findData("bottom"))
+w2.title_y.setValue(72)                       # exact placement, not just top/middle/bottom
+w2.title_x.setValue(12)
 w2.intro_align.setCurrentIndex(w2.intro_align.findData("left"))
 assert w2.m.intro.enabled and w2.m.intro.title == "Jul-matchen 2026" and w2.m.intro.seconds == 6.0
-assert w2.m.intro.text_pos == "bottom" and w2.m.intro.text_align == "left", "text placement is a choice"
+assert abs(w2.m.intro.title_y - 0.72) < 1e-6 and abs(w2.m.intro.title_x - 0.12) < 1e-6, \
+    "the card is placed exactly, in percent of the frame"
+assert w2.m.intro.text_align == "left"
+
+# size, font and the animations
+w2.title_size.setValue(140)
+w2.sub_size.setValue(80)
+w2.text_anim.setCurrentIndex(w2.text_anim.findData("slide_up"))
+w2.anim_ms.setValue(900)
+w2.img_fit.setCurrentIndex(w2.img_fit.findData("contain"))
+w2.img_scale.setValue(120)
+w2.img_anim.setCurrentIndex(w2.img_anim.findData("zoom_in"))
+w2.img_dim.setValue(60)
+assert abs(w2.m.intro.title_size - 1.4) < 1e-6 and abs(w2.m.intro.sub_size - 0.8) < 1e-6
+assert w2.m.intro.text_anim == "slide_up" and w2.m.intro.anim_ms == 900
+assert w2.m.intro.image_fit == "contain" and abs(w2.m.intro.image_scale - 1.2) < 1e-6
+assert w2.m.intro.image_anim == "zoom_in" and abs(w2.m.intro.image_dim - 0.6) < 1e-6
+
+# every one of those is an undo step, and they survive the file
+p3 = os.path.join(root, "card" + SUFFIX)
+w2.path = p3
+w2.save()
+again = Match.load(p3)
+assert again.intro.text_anim == "slide_up" and abs(again.intro.title_size - 1.4) < 1e-6
+assert abs(again.intro.title_y - 0.72) < 1e-6 and again.intro.image_anim == "zoom_in"
 assert w2.history.can_undo(), "changing the card is undoable like anything else"
 w2.undo()
-assert w2.m.intro.text_align == "center", "and undoes"
+assert abs(w2.m.intro.image_dim - 0.45) < 1e-6, "undo reverses the most recent change"
+w2.redo()
+assert abs(w2.m.intro.image_dim - 0.6) < 1e-6, "and redo puts it back"
 
-w2.audio_gain.setValue(0.25)
+# levels are sliders now, in percent
+w2.sl_music.setValue(25)
+w2.sl_clips.setValue(80)
+w2.sl_master.setValue(120)
 w2.audio_duck.setChecked(False)
 w2.audio_out.setValue(3.0)
-assert w2.m.audio.gain == 0.25 and w2.m.audio.duck is False and w2.m.audio.fade_out == 3.0
+assert abs(w2.m.audio.gain - 0.25) < 1e-6, "music level"
+assert abs(w2.m.audio.clips - 0.80) < 1e-6, "every clip's sound together"
+assert abs(w2.m.audio.master - 1.20) < 1e-6, "the finished film's output level"
+assert w2.m.audio.duck is False and w2.m.audio.fade_out == 3.0
+w2._refresh()
+assert "80 %" in w2.lab_clips.text() and "120 %" in w2.lab_master.text(), "the value is shown, not guessed"
+assert w2.clip_levels.text(), "the per-clip levels are listed in the audio tab"
+
+# --- playing the film through the preview ---------------------------------
+assert not w2._playing
+w2.timeline.playhead = 0.0
+w2.toggle_play()
+assert w2._playing and w2.play_btn.text().startswith("❚❚"), "play should start and say so"
+w2._play_tick()
+w2.toggle_play()
+assert not w2._playing and w2.play_btn.text().startswith("▶"), "and pause should stop it"
+w2._refresh()
+assert not w2._playing, "changing the film stops playback rather than playing the wrong thing"
+
+# the export runs on a thread, or the progress window never gets painted
+import inspect
+esrc = inspect.getsource(MatchWindow.export)
+assert "Worker" in esrc and "worker.start()" in esrc, "the export must not block the UI thread"
+assert "processEvents" in esrc, "and the dialog must be painted before the work starts"
 
 # the title card appears on the timeline, so it can be previewed like any other block
 w2._refresh()
