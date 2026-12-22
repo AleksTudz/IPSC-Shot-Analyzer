@@ -244,6 +244,22 @@ For top-down and fixed-camera video the app follows the shooter and draws their 
   overlay editor, 0-100 %. At 100 % it stays as it was; at 0 % it disappears once the shooter stops shooting.
   The default is 35 %, which keeps the path readable without fighting the result screen.
 
+## Undo and redo
+
+**Ctrl+Z** and **Ctrl+Shift+Z** (or **Ctrl+Y**) step through everything that changes the stage - shot
+corrections, score edits, overlay changes, stage fields, re-analysis, shooters being added or removed. The
+Edit menu names what the next step will undo, so you can see where you are.
+
+The history is written into the stage file, so it survives closing the app: reopen a stage and you can still
+undo what you did. Two things keep that affordable:
+
+* **Each step records only the fields that changed**, both ways, rather than a copy of the project.
+  Correcting one shot costs about 0.24 kB instead of 37 kB, because the other shooter and both movement
+  traces stay out of it. Twenty-one edits compress to under half a kilobyte.
+* **Only what happened since the last deliberate save is kept.** Autosave writes constantly, so if it counted
+  the stored history would always be empty; a manual save is where you say "this is the version I want", and
+  undo past it is what saving gives up.
+
 ## Autosave and recovery
 
 Analysing a stage is slow and losing one hurts, so you do not have to remember to save.

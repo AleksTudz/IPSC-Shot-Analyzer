@@ -224,6 +224,7 @@ class Project:
     export: ExportSettings = field(default_factory=ExportSettings)
     theme: Theme = field(default_factory=default_theme)
     assets: Dict[str, Asset] = field(default_factory=dict)
+    history: str = ""             # undo steps since the last deliberate save (see ipsc/history.py)
 
     # --- persistence -----------------------------------------------------
     def to_json(self) -> str:
@@ -241,6 +242,7 @@ class Project:
         for k, a in d.get("assets", {}).items():
             assets[k] = Asset(**a)
         return Project(
+            history=d.get("history", "") or "",
             sport=d.get("sport", "IPSC"),
             theme=Theme.from_dict(d.get("theme")),
             assets=assets,

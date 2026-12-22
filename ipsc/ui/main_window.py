@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import copy
+import json
 import os
 import time
 import traceback
@@ -15,7 +16,7 @@ from PySide6.QtWidgets import (QAbstractItemView, QApplication, QCheckBox, QComb
                                QProgressDialog, QPushButton, QSlider, QSpinBox, QSplitter,
                                QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget)
 
-from .. import autosave, detect, learn, media, people, register, scoring, topdown_track
+from .. import autosave, detect, history as hist, learn, media, people, register, scoring, topdown_track
 from .. import settings as app_settings
 from ..export import export_video
 from ..media import FrameReader, FrameStream, envelope_ms, is_file, load_audio, load_playback_audio, probe
@@ -88,7 +89,8 @@ class MainWindow(QMainWindow):
         self.pos = 0.0
         self.playing = False
         self.selected = -1
-        self.undo_stack = []
+        self.history = hist.History()
+        self._pending = None
         self.workers = []
         self.sound = AudioPlayback(self)
         self.grabber = FrameGrabber(self)
@@ -356,7 +358,9 @@ class MainWindow(QMainWindow):
         m = self.menuBar().addMenu("&Edit")
         act(m, "Shooter info & score…", self.edit_info, "Ctrl+I")
         act(m, "Customize overlay…", self.customize_overlay, "Ctrl+K")
-        act(m, "Undo", self.undo, "Ctrl+Z")
+        self.act_undo = act(m, "Undo", self.undo, "Ctrl+Z")
+        self.act_redo = act(m, "Redo", self.redo, "Ctrl+Shift+Z")
+        self.act_redo.setShortcuts(["Ctrl+Shift+Z", "Ctrl+Y"])
         m.addSeparator()
         act(m, "Set beep at playhead", self.set_beep_here, "B")
         act(m, "Add shot at playhead", lambda: self.add_shot_at(self._active_src_time()), "S")
@@ -418,8 +422,7 @@ class MainWindow(QMainWindow):
             self.pos - (self.project.tracks[self.active_index()].beep_time or 0))
         ed = OverlayEditor(self.project, self.readers, self.infos, tau if tau > 0 else 2.0, self)
         if ed.exec():
-            self.undo_stack.append(copy.deepcopy(self.project.tracks))
-            self.touch()
+            self.begin_edit("overlay")
             self.project.theme = ed.pr.theme
             self.project.assets = ed.pr.assets
             for t, t2 in zip(self.project.tracks, ed.pr.tracks):
@@ -461,7 +464,10 @@ class MainWindow(QMainWindow):
 
     # ---------------------------------------------------------- autosaving
     def _autosave_body(self) -> str:
-        return self.project.to_json() if self.project else ""
+        if not self.project:
+            return ""
+        self.project.history = self.history.to_blob()   # so a crash keeps the way back too
+        return self.project.to_json()
 
     def _autosave_key(self) -> str:
         """Stable per stage, so a recovery copy is replaced rather than piling up."""
@@ -565,6 +571,9 @@ class MainWindow(QMainWindow):
             if not f:
                 return
             self.project_path = f
+        self.commit_edit()
+        self.history.mark_saved()
+        self.project.history = self.history.to_blob()
         autosave.atomic_write(self.project_path, self.project.to_json())
         s = getattr(self, "saver", None)
         if s is not None:
@@ -583,7 +592,7 @@ class MainWindow(QMainWindow):
         for r in self.readers:
             r.close()
         self.project = pr
-        self.undo_stack.clear()
+        self.history = hist.History()
         n = self.n_tracks()
         self.stop_play()
         self._close_streams()
@@ -601,6 +610,9 @@ class MainWindow(QMainWindow):
         self.pos = 0.0
         self._update_enabled()
         self.setWindowTitle(f"IPSC Shot Analyzer – {pr.stage_name or pr.tracks[0].shooter.name()}")
+        self.history = hist.History.from_blob(getattr(pr, "history", "") or "")
+        self._pending = None
+        self._update_history_actions()
         s = getattr(self, "saver", None)
         if s is not None:                   # the new stage starts clean, under its own name
             s.key = self._autosave_key()
@@ -771,9 +783,7 @@ class MainWindow(QMainWindow):
     def _edit(self, fn, refresh=True, manual=True):
         if not self.project:
             return
-        self.undo_stack.append(copy.deepcopy(self.project.tracks))
-        self.touch()
-        self.undo_stack = self.undo_stack[-100:]
+        self.begin_edit("edit shots")
         fn(self.active_track())
         if manual:
             self._corrected(self.active_index())
@@ -887,11 +897,77 @@ class MainWindow(QMainWindow):
             except Exception:  # noqa: BLE001 – learning must never block closing
                 traceback.print_exc()
 
+    # ------------------------------------------------------------- history
+    def _state(self) -> dict:
+        """The project as plain data. The history itself is not part of what it describes."""
+        d = json.loads(self.project.to_json())
+        d.pop("history", None)
+        return d
+
+    def begin_edit(self, label: str = "edit"):
+        """Remember how things look before a change; refresh() records what it came to."""
+        if self.project and self._pending is None:
+            self._pending = (self._state(), label)
+
+    def commit_edit(self):
+        if not self._pending or not self.project:
+            return
+        old, label = self._pending
+        self._pending = None
+        if self.history.push(old, self._state(), label):
+            self.touch()
+        self._update_history_actions()
+
+    def _apply_state(self, state: dict):
+        """Put a state back. Light where it can be - reopening the videos is the slow part."""
+        blob = self.project.history
+        paths_before = [t.video_path for t in self.project.tracks]
+        pr = Project.from_json(json.dumps(state))
+        pr.history = blob
+        if [t.video_path for t in pr.tracks] != paths_before:
+            self.project_path_keep = self.project_path
+            self.load_project(pr, analyze=False)    # the videos themselves changed
+            return
+        self.project = pr
+        self.selected = -1
+        self.refresh()
+
     def undo(self):
-        if self.undo_stack and self.project:
-            self.project.tracks = self.undo_stack.pop()
-            self.selected = -1
-            self.refresh()
+        if not self.project:
+            return
+        self._pending = None
+        state = self.history.undo(self._state())
+        if state is None:
+            self.statusBar().showMessage("Nothing left to undo.", 3000)
+            return
+        label = self.history.redo_label()
+        self._apply_state(state)
+        self.touch()
+        self._update_history_actions()
+        self.statusBar().showMessage(f"Undid {label}." if label else "Undone.", 3000)
+
+    def redo(self):
+        if not self.project:
+            return
+        self._pending = None
+        label = self.history.redo_label()
+        state = self.history.redo(self._state())
+        if state is None:
+            self.statusBar().showMessage("Nothing to redo.", 3000)
+            return
+        self._apply_state(state)
+        self.touch()
+        self._update_history_actions()
+        self.statusBar().showMessage(f"Redid {label}." if label else "Redone.", 3000)
+
+    def _update_history_actions(self):
+        a, b = getattr(self, "act_undo", None), getattr(self, "act_redo", None)
+        if a is not None:
+            a.setEnabled(self.history.can_undo())
+            a.setText(f"Undo {self.history.undo_label()}".strip() if self.history.can_undo() else "Undo")
+        if b is not None:
+            b.setEnabled(self.history.can_redo())
+            b.setText(f"Redo {self.history.redo_label()}".strip() if self.history.can_redo() else "Redo")
 
     # ============================================================ analysis
     def analyze(self, keep_beep: bool):
@@ -1032,8 +1108,7 @@ class MainWindow(QMainWindow):
                 return [f.result() for f in futs]
 
         def done(res):
-            self.undo_stack.append(copy.deepcopy(self.project.tracks))
-            self.touch()
+            self.begin_edit("analysis")
             msgs = []
             for i, (t, msg) in zip(idxs, res):
                 t.hand_edited = False          # fresh detection; learning starts again when you correct it
@@ -1684,6 +1759,7 @@ class MainWindow(QMainWindow):
         self.timeline.zoom_to_course()
 
     def refresh(self, render=True):
+        self.commit_edit()
         tr = self.active_track()
         self.score_panel.set_project(self.project)
         if not tr:

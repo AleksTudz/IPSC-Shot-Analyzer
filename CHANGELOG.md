@@ -13,6 +13,21 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ---
 
+## [1.15.0] - 2026-12-22
+
+### Added
+- **Undo and redo across the whole stage**, not just shot edits: score edits, overlay changes, stage fields,
+  re-analysis and shooters added or removed all step back now. **Ctrl+Z**, **Ctrl+Shift+Z** or **Ctrl+Y**, and
+  the Edit menu names the step it will undo.
+- **The history is kept in the stage file**, so undo survives closing the app.
+
+### Changed
+- **Undo no longer deep-copies the project.** Each step records only the fields that changed, in both
+  directions: a shot correction is 0.24 kB where a whole-project snapshot was 37 kB, and twenty-one edits
+  compress to 0.43 kB against 779 kB. That is what makes it affordable to store at all.
+- **Only the steps since the last deliberate save are persisted.** Autosave writes constantly, so counting it
+  would leave the stored history permanently empty.
+
 ## [1.14.0] - 2026-12-22
 
 ### Added
