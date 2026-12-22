@@ -15,10 +15,12 @@ from typing import Callable, Optional
 
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QAction, QImage, QKeySequence, QPixmap
-from PySide6.QtWidgets import (QAbstractItemView, QCheckBox, QDialog, QDialogButtonBox, QDoubleSpinBox,
+from PySide6.QtWidgets import (QAbstractItemView, QCheckBox, QComboBox, QDialog, QDialogButtonBox,
+                               QDoubleSpinBox,
                                QFileDialog, QFormLayout, QGroupBox, QHBoxLayout, QHeaderView, QLabel,
                                QLineEdit, QMainWindow, QMessageBox, QProgressDialog, QPushButton,
-                               QSpinBox, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget)
+                               QSpinBox, QTabWidget, QTableWidget, QTableWidgetItem, QVBoxLayout,
+                               QWidget)
 
 from .. import autosave, history as hist, outputs
 from ..match import KIND_CLIP, KIND_STAGE, SUFFIX, Match, default_name
@@ -35,85 +37,47 @@ COLS = ["", "Name", "Kind", "From", "To", "Level", ""]
 
 
 class MatchExportDialog(QDialog):
-    """Title card, music and output settings for the whole film."""
+    """How the film is encoded. Nothing about what is in it - that belongs in the match window."""
 
-    def __init__(self, match: Match, parent=None):
+    def __init__(self, match: Match, seconds: float = 0.0, parent=None):
         super().__init__(parent)
         self.m = match
+        self.seconds = max(0.0, float(seconds))
         self.setWindowTitle("Export match")
-        self.setMinimumWidth(560)
+        self.setMinimumWidth(520)
         lay = QVBoxLayout(self)
 
-        g1 = QGroupBox("Title card")
-        f1 = QFormLayout(g1)
-        self.intro_on = QCheckBox("Open the film with a title card")
-        self.intro_on.setChecked(match.intro.enabled)
-        f1.addRow(self.intro_on)
-        self.title = QLineEdit(match.intro.title or match.name)
-        self.subtitle = QLineEdit(match.intro.subtitle or match.club)
-        f1.addRow("Title", self.title)
-        f1.addRow("Subtitle", self.subtitle)
-        pic = QHBoxLayout()
-        self.image = QLineEdit(match.intro.image)
-        self.image.setPlaceholderText("optional background picture")
-        b = QPushButton("Choose…")
-        b.clicked.connect(self._pick_image)
-        pic.addWidget(self.image, 1)
-        pic.addWidget(b)
-        w = QWidget()
-        w.setLayout(pic)
-        f1.addRow("Picture", w)
-        self.secs = QDoubleSpinBox()
-        self.secs.setRange(0.5, 30.0)
-        self.secs.setSuffix(" s")
-        self.secs.setValue(float(match.intro.seconds))
-        f1.addRow("On screen for", self.secs)
-        lay.addWidget(g1)
-
-        g2 = QGroupBox("Music")
-        f2 = QFormLayout(g2)
-        row = QHBoxLayout()
-        self.audio = QLineEdit(match.audio.path)
-        self.audio.setPlaceholderText("no music")
-        ab = QPushButton("Choose…")
-        ab.clicked.connect(self._pick_audio)
-        row.addWidget(self.audio, 1)
-        row.addWidget(ab)
-        w2 = QWidget()
-        w2.setLayout(row)
-        f2.addRow("Track", w2)
-        self.gain = QDoubleSpinBox()
-        self.gain.setRange(0.0, 1.0)
-        self.gain.setSingleStep(0.05)
-        self.gain.setValue(float(match.audio.gain))
-        f2.addRow("Level", self.gain)
-        self.duck = QCheckBox("Drop the music while a clip has sound of its own")
-        self.duck.setChecked(bool(match.audio.duck))
-        f2.addRow(self.duck)
-        lay.addWidget(g2)
-
-        g3 = QGroupBox("Output")
-        f3 = QFormLayout(g3)
-        from PySide6.QtWidgets import QComboBox
+        f = QFormLayout()
+        from PySide6.QtWidgets import QComboBox, QSlider
         self.preset = QComboBox()
         for p in outputs.PRESETS:
             if p.key != "custom":
                 self.preset.addItem(p.name, p.key)
-        i = self.preset.findData(match.export.preset or "youtube")
-        self.preset.setCurrentIndex(max(0, i))
-        f3.addRow("Preset", self.preset)
-        self.crf = QSpinBox()
-        self.crf.setRange(14, 32)
-        self.crf.setValue(int(match.export.crf or 20))
-        self.crf.setToolTip("Lower is better quality and a bigger file.")
-        f3.addRow("Quality", self.crf)
+        self.preset.setCurrentIndex(max(0, self.preset.findData(match.export.preset or "youtube")))
+        f.addRow("Where it is going", self.preset)
+
+        self.quality = QComboBox()
+        for crf, name, _note in outputs.QUALITY_STEPS:
+            self.quality.addItem(f"{name}", crf)
+        i = self.quality.findData(int(match.export.crf or 20))
+        if i < 0:                                   # an older project may hold an in-between value
+            i = self.quality.findData(min((c for c, _n, _x in outputs.QUALITY_STEPS),
+                                          key=lambda c: abs(c - int(match.export.crf or 20))))
+        self.quality.setCurrentIndex(max(0, i))
+        f.addRow("Quality", self.quality)
+        lay.addLayout(f)
+
+        self.what = QLabel("")
+        self.what.setWordWrap(True)
+        self.what.setStyleSheet("color:#cbd6e2")
+        lay.addWidget(self.what)
         self.note = QLabel("")
         self.note.setWordWrap(True)
         self.note.setStyleSheet("color:#9ab")
-        f3.addRow(self.note)
-        self.preset.currentIndexChanged.connect(self._note)
-        lay.addWidget(g3)
-        self._note()
+        lay.addWidget(self.note)
+        self.preset.currentIndexChanged.connect(self._update)
+        self.quality.currentIndexChanged.connect(self._update)
+        self._update()
 
         bb = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
         bb.button(QDialogButtonBox.Ok).setText("Export…")
@@ -121,41 +85,44 @@ class MatchExportDialog(QDialog):
         bb.rejected.connect(self.reject)
         lay.addWidget(bb)
 
-    def _note(self):
+    def _spec(self):
         p = next((x for x in outputs.PRESETS if x.key == self.preset.currentData()), None)
-        n = len(self.m.ordered())
+        if p is None:
+            return 1920, 1080, 30.0
+        fps = float(p.max_fps or 30)
+        if p.aspect == "9:16":
+            from ..vertical import REEL_H, REEL_W
+            return REEL_W, REEL_H, fps
+        h = int(p.height or 1080)
+        w = int(round(h * 16 / 9))
+        return w - (w % 2), h, fps
+
+    def _update(self):
+        crf = int(self.quality.currentData())
+        w, h, fps = self._spec()
+        p = next((x for x in outputs.PRESETS if x.key == self.preset.currentData()), None)
+        size = ""
+        if self.seconds > 0:
+            kbps = outputs.quality_kbps(crf, w, h, fps)
+            mb = kbps * self.seconds / 8 / 1024
+            size = f"  Roughly {mb:.0f}–{mb * 1.6:.0f} MB for {self.seconds:.0f} s of film."
+        self.what.setText(f"{w}×{h} at {fps:g} fps.{size}")
         extra = ""
         if p is not None and p.key == "instagram":
-            extra = ("  Instagram does not push a reel over 3 minutes to people who do not follow you, "
-                     "so a long match may be worth splitting.")
-        self.note.setText((p.note if p else "") + extra + f"  ({n} entr{'y' if n == 1 else 'ies'} ticked.)")
-
-    def _pick_image(self):
-        f, _ = QFileDialog.getOpenFileName(self, "Title card picture", "",
-                                           "Pictures (*.png *.jpg *.jpeg *.webp);;All files (*)")
-        if f:
-            self.image.setText(f)
-
-    def _pick_audio(self):
-        f, _ = QFileDialog.getOpenFileName(self, "Music", "",
-                                           "Audio (*.mp3 *.m4a *.aac *.wav *.flac *.ogg);;All files (*)")
-        if f:
-            self.audio.setText(f)
+            extra = ("  Instagram does not push a reel over 3 minutes to people who do not already follow "
+                     "you, so a long match may be worth splitting.")
+        self.note.setText(f"{outputs.quality_note(crf)} "
+                          "Quality is the encoder's constant-rate factor: it aims for a consistent "
+                          "look rather than a fixed bitrate, so a still stage costs little and a "
+                          "whip-pan costs more. Each step down roughly halves the file."
+                          + extra)
 
     def apply(self):
         m = self.m
-        m.intro.enabled = self.intro_on.isChecked()
-        m.intro.title = self.title.text().strip()
-        m.intro.subtitle = self.subtitle.text().strip()
-        m.intro.image = self.image.text().strip()
-        m.intro.seconds = float(self.secs.value())
-        m.audio.path = self.audio.text().strip()
-        m.audio.gain = float(self.gain.value())
-        m.audio.duck = self.duck.isChecked()
         key = self.preset.currentData()
         p = next((x for x in outputs.PRESETS if x.key == key), None)
         m.export.preset = key
-        m.export.crf = int(self.crf.value())
+        m.export.crf = int(self.quality.currentData())
         if p is not None:
             m.export.max_height = p.height
             m.export.max_fps = p.max_fps or 30
@@ -222,8 +189,12 @@ class MatchWindow(QMainWindow):
         self.table.itemDoubleClicked.connect(lambda _i: self.open_selected())
         self.table.itemChanged.connect(self._renamed)   # once; _refresh guards with _loading
         self.table.currentCellChanged.connect(lambda r, *_: self.timeline.select(r))
-        self.table.setMaximumHeight(190)
-        v.addWidget(self.table)
+        tabs = QTabWidget()
+        tabs.addTab(self.table, "Clips && stages")
+        tabs.addTab(self._title_panel(), "Title card")
+        tabs.addTab(self._music_panel(), "Music")
+        tabs.setMaximumHeight(210)
+        v.addWidget(tabs)
 
         row = QHBoxLayout()
         for text, slot, tip in (
@@ -473,6 +444,20 @@ class MatchWindow(QMainWindow):
             miss = QTableWidgetItem("missing" if not e.exists(self.m.base_dir) else "")
             self.table.setItem(r, 6, miss)
         self._loading = False       # _renamed ignores everything until this point
+        i = self.m.intro
+        self.intro_on.setChecked(bool(i.enabled))
+        self.intro_title.setText(i.title)
+        self.intro_sub.setText(i.subtitle)
+        self.intro_img.setText(i.image)
+        self.intro_secs.setValue(float(i.seconds or 4.0))
+        self.intro_pos.setCurrentIndex(max(0, self.intro_pos.findData(i.text_pos)))
+        self.intro_align.setCurrentIndex(max(0, self.intro_align.findData(i.text_align)))
+        a = self.m.audio
+        self.audio_path.setText(a.path)
+        self.audio_gain.setValue(float(a.gain))
+        self.audio_in.setValue(float(a.fade_in))
+        self.audio_out.setValue(float(a.fade_out))
+        self.audio_duck.setChecked(bool(a.duck))
         self._drop_preview()           # entries may have changed underneath it
         forget()                       # a stage may have been re-analysed and be a different length
         self.timeline.set_match(self.m)
@@ -482,6 +467,144 @@ class MatchWindow(QMainWindow):
                             + (f" · {miss} file{'s' if miss != 1 else ''} missing" if miss else ""))
         self._update_actions()
         self.setWindowTitle(f"Match – {self.m.name or default_name(self.path) if self.path else 'untitled'}")
+
+    # --------------------------------------------------- what is in the film
+    def _title_panel(self) -> QWidget:
+        """The title card lives here, not in the export dialog: it is content, not encoding."""
+        w = QWidget()
+        f = QFormLayout(w)
+        self.intro_on = QCheckBox("Open the film with a title card")
+        self.intro_on.toggled.connect(lambda v: self._intro_set("enabled", v))
+        f.addRow(self.intro_on)
+        self.intro_title = QLineEdit()
+        self.intro_title.textEdited.connect(lambda t: self._intro_set("title", t.strip()))
+        f.addRow("Title", self.intro_title)
+        self.intro_sub = QLineEdit()
+        self.intro_sub.textEdited.connect(lambda t: self._intro_set("subtitle", t.strip()))
+        f.addRow("Subtitle", self.intro_sub)
+        row = QHBoxLayout()
+        self.intro_img = QLineEdit()
+        self.intro_img.setPlaceholderText("optional background picture")
+        self.intro_img.textEdited.connect(lambda t: self._intro_set("image", t.strip()))
+        pick = QPushButton("Choose…")
+        pick.clicked.connect(self._pick_image)
+        clear = QPushButton("Clear")
+        clear.clicked.connect(lambda: (self.intro_img.setText(""), self._intro_set("image", "")))
+        row.addWidget(self.intro_img, 1)
+        row.addWidget(pick)
+        row.addWidget(clear)
+        holder = QWidget()
+        holder.setLayout(row)
+        f.addRow("Picture", holder)
+        place = QHBoxLayout()
+        self.intro_pos = QComboBox()
+        for k, lab in (("top", "Top"), ("center", "Middle"), ("bottom", "Bottom")):
+            self.intro_pos.addItem(lab, k)
+        self.intro_pos.currentIndexChanged.connect(
+            lambda _i: self._intro_set("text_pos", self.intro_pos.currentData()))
+        self.intro_align = QComboBox()
+        for k, lab in (("left", "Left"), ("center", "Centred"), ("right", "Right")):
+            self.intro_align.addItem(lab, k)
+        self.intro_align.currentIndexChanged.connect(
+            lambda _i: self._intro_set("text_align", self.intro_align.currentData()))
+        self.intro_secs = QDoubleSpinBox()
+        self.intro_secs.setRange(0.5, 30.0)
+        self.intro_secs.setSuffix(" s")
+        self.intro_secs.valueChanged.connect(lambda v: self._intro_set("seconds", float(v)))
+        place.addWidget(QLabel("Text"))
+        place.addWidget(self.intro_pos)
+        place.addWidget(self.intro_align)
+        place.addWidget(QLabel("   On screen for"))
+        place.addWidget(self.intro_secs)
+        place.addStretch(1)
+        ph = QWidget()
+        ph.setLayout(place)
+        f.addRow("Placement", ph)
+        hint = QLabel("The card is the first block on the timeline — click it to see how it looks.")
+        hint.setStyleSheet("color:#9ab")
+        f.addRow(hint)
+        return w
+
+    def _music_panel(self) -> QWidget:
+        w = QWidget()
+        f = QFormLayout(w)
+        row = QHBoxLayout()
+        self.audio_path = QLineEdit()
+        self.audio_path.setPlaceholderText("no music")
+        self.audio_path.textEdited.connect(lambda t: self._audio_set("path", t.strip()))
+        pick = QPushButton("Choose…")
+        pick.clicked.connect(self._pick_audio)
+        clear = QPushButton("Clear")
+        clear.clicked.connect(lambda: (self.audio_path.setText(""), self._audio_set("path", "")))
+        row.addWidget(self.audio_path, 1)
+        row.addWidget(pick)
+        row.addWidget(clear)
+        holder = QWidget()
+        holder.setLayout(row)
+        f.addRow("Track", holder)
+        lv = QHBoxLayout()
+        self.audio_gain = QDoubleSpinBox()
+        self.audio_gain.setRange(0.0, 1.0)
+        self.audio_gain.setSingleStep(0.05)
+        self.audio_gain.setToolTip("How loud the music sits under the clips. 0 is silent.")
+        self.audio_gain.valueChanged.connect(lambda v: self._audio_set("gain", float(v)))
+        self.audio_in = QDoubleSpinBox()
+        self.audio_in.setRange(0.0, 20.0)
+        self.audio_in.setSuffix(" s")
+        self.audio_in.valueChanged.connect(lambda v: self._audio_set("fade_in", float(v)))
+        self.audio_out = QDoubleSpinBox()
+        self.audio_out.setRange(0.0, 20.0)
+        self.audio_out.setSuffix(" s")
+        self.audio_out.valueChanged.connect(lambda v: self._audio_set("fade_out", float(v)))
+        for lab, wid in (("Level", self.audio_gain), ("   Fade in", self.audio_in),
+                         ("   Fade out", self.audio_out)):
+            lv.addWidget(QLabel(lab))
+            lv.addWidget(wid)
+        lv.addStretch(1)
+        lh = QWidget()
+        lh.setLayout(lv)
+        f.addRow("Levels", lh)
+        self.audio_duck = QCheckBox("Drop the music while a clip has sound of its own")
+        self.audio_duck.setToolTip("Keeps gunfire and the RO audible over the track.")
+        self.audio_duck.toggled.connect(lambda v: self._audio_set("duck", bool(v)))
+        f.addRow(self.audio_duck)
+        hint = QLabel("The track loops to cover the whole film. Each clip's own level is in the "
+                      "Clips && stages tab.")
+        hint.setStyleSheet("color:#9ab")
+        f.addRow(hint)
+        return w
+
+    def _intro_set(self, attr, value):
+        if self._loading or getattr(self.m.intro, attr) == value:
+            return
+        self.begin_edit("title card")
+        setattr(self.m.intro, attr, value)
+        self.commit_edit()
+        self._refresh()
+        if self.m.intro.enabled and self.timeline.tl:
+            self.timeline.playhead = min(self.timeline.playhead, max(0.0, self.m.intro.seconds - 0.05))
+            self._scrubbed(self.timeline.playhead)
+
+    def _audio_set(self, attr, value):
+        if self._loading or getattr(self.m.audio, attr) == value:
+            return
+        self.begin_edit("music")
+        setattr(self.m.audio, attr, value)
+        self.commit_edit()
+
+    def _pick_image(self):
+        f, _ = QFileDialog.getOpenFileName(self, "Title card picture", self.m.base_dir or "",
+                                           "Pictures (*.png *.jpg *.jpeg *.webp);;All files (*)")
+        if f:
+            self.intro_img.setText(f)
+            self._intro_set("image", f)
+
+    def _pick_audio(self):
+        f, _ = QFileDialog.getOpenFileName(self, "Music", self.m.base_dir or "",
+                                           "Audio (*.mp3 *.m4a *.aac *.wav *.flac *.ogg);;All files (*)")
+        if f:
+            self.audio_path.setText(f)
+            self._audio_set("path", f)
 
     # ----------------------------------------------------------- timeline
     def _scrubbed(self, t: float):
@@ -635,7 +758,7 @@ class MatchWindow(QMainWindow):
             QMessageBox.information(self, "Nothing to export",
                                     "Tick at least one stage or clip first.")
             return
-        dlg = MatchExportDialog(self.m, self)
+        dlg = MatchExportDialog(self.m, self.timeline.tl.total if self.timeline.tl else 0.0, self)
         if dlg.exec() != QDialog.Accepted:
             return
         self.begin_edit("export settings")

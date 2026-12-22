@@ -1,6 +1,7 @@
 """Render the final video (overlay + end screen) to MP4 with the original audio."""
 from __future__ import annotations
 
+import os
 import re
 import subprocess
 from typing import Callable, Optional
@@ -33,6 +34,23 @@ def encode_args(ex, width: int, height: int, fps: float, duration: float, with_a
     cap = outputs.quality_cap_kbps(height, fps)
     return ["-c:v", "libx264", "-preset", "veryfast", "-crf", str(ex.crf),
             "-maxrate", f"{cap}k", "-bufsize", f"{int(cap * 2)}k", "-pix_fmt", "yuv420p"]
+
+
+def playable(path: str) -> None:
+    """Make sure what we just wrote actually opens. Better to say so than to hand over a dead file."""
+    import cv2
+    if not os.path.exists(path) or os.path.getsize(path) < 1024:
+        raise RuntimeError("The export produced no usable file.")
+    cap = cv2.VideoCapture(path)
+    try:
+        ok = cap.isOpened() and cap.read()[0]
+    finally:
+        cap.release()
+    if not ok:
+        raise RuntimeError(
+            "The exported file could not be opened after writing, so it would not play. "
+            "This usually means the encoder was interrupted. Please try again, and if it keeps "
+            "happening send the stage file so I can reproduce it.")
 
 
 def export_video(project: Project, out_path: str, progress: Optional[Callable[[float, str], None]] = None,
@@ -98,6 +116,7 @@ def export_video(project: Project, out_path: str, progress: Optional[Callable[[f
 
     proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stderr=subprocess.PIPE, **_popen_kwargs())
     readers = [FrameReader(t.video_path) for t in tracks]
+    finished = False
     try:
         for k in range(total):
             if cancel and cancel():
@@ -116,11 +135,22 @@ def export_video(project: Project, out_path: str, progress: Optional[Callable[[f
         err = proc.stderr.read().decode("utf8", "ignore")
         if proc.wait() != 0:
             raise RuntimeError("ffmpeg failed:\n" + err[-2000:])
+        finished = True
     finally:
         for rd in readers:
             rd.close()
         if proc.poll() is None:
             proc.kill()
+        if not finished:
+            # A half-written mp4 has no moov atom, so nothing will play it. Leaving one behind
+            # looks exactly like "the export produced a broken file" - cancelling is the common
+            # way to get here, since Escape cancels the progress dialog.
+            try:
+                if os.path.exists(out_path):
+                    os.remove(out_path)
+            except OSError:
+                pass
+    playable(out_path)
     if progress:
         progress(1.0, "Done")
     return out_path

@@ -162,12 +162,13 @@ def render_intro(match: Match, out_path: str) -> str:
             if back is not None:
                 p.drawImage((w - back.width()) // 2, (h - back.height()) // 2, back)
                 p.fillRect(QRectF(0, 0, w, h), QColor(0, 0, 0, 120))
+            ty, tx, flag = intro_text_box(intro, w, h)
             if intro.title:
-                draw_text(p, w / 2, h * 0.40, intro.title.upper(), sty.font(96 * s, "xb", spacing=4 * s),
-                          sty.col("text"), Qt.AlignHCenter)
+                draw_text(p, tx, ty, intro.title.upper(), sty.font(96 * s, "xb", spacing=4 * s),
+                          sty.col("text"), flag)
             if intro.subtitle:
-                draw_text(p, w / 2, h * 0.53, intro.subtitle.upper(),
-                          sty.font(42 * s, "sb", spacing=6 * s), sty.col("label"), Qt.AlignHCenter)
+                draw_text(p, tx, ty + h * 0.13, intro.subtitle.upper(),
+                          sty.font(42 * s, "sb", spacing=6 * s), sty.col("label"), flag)
             p.end()
             proc.stdin.write(qimage_to_rgb(frame).tobytes())
         proc.stdin.close()
@@ -178,6 +179,18 @@ def render_intro(match: Match, out_path: str) -> str:
         if proc.poll() is None:
             proc.kill()
     return out_path
+
+
+def intro_text_box(intro, w: int, h: int):
+    """Where the title card's words sit: (y, x, alignment flag) for the chosen placement."""
+    from PySide6.QtCore import Qt
+    y = {"top": 0.16, "center": 0.40, "bottom": 0.66}.get(getattr(intro, "text_pos", "center"), 0.40) * h
+    align = getattr(intro, "text_align", "center")
+    if align == "left":
+        return y, w * 0.07, Qt.AlignLeft
+    if align == "right":
+        return y, w * 0.93, Qt.AlignRight
+    return y, w / 2, Qt.AlignHCenter
 
 
 def concat(parts: List[str], out_path: str) -> str:

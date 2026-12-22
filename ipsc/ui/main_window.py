@@ -788,8 +788,12 @@ class MainWindow(QMainWindow):
 
         def fail(msg):
             dlg.close()
-            if "cancelled" not in msg:
-                QMessageBox.critical(self, "Error", msg[:3000])
+            if "cancelled" in msg:
+                # Escape cancels a progress dialog, which is easy to do by accident. Say so, rather
+                # than leaving the person thinking it finished.
+                self.statusBar().showMessage("Cancelled. Nothing was written.", 6000)
+                return
+            QMessageBox.critical(self, "Error", msg[:3000])
         w.done.connect(fin)
         w.failed.connect(fail)
         w.finished.connect(lambda: self.workers.remove(w) if w in self.workers else None)

@@ -88,6 +88,28 @@ def match(height: int, mode: str, crf: int, target_mb: float, max_fps: int) -> s
 # ---------------------------------------------------------------------------------------------
 # bitrates
 # ---------------------------------------------------------------------------------------------
+# Quality is x264's CRF, which is a number nobody should have to know. These are the steps the UI
+# offers, with what each one actually costs and looks like.
+QUALITY_STEPS = [
+    (16, "Maximum", "Keeps everything, including the grain. Files roughly twice the size of High."),
+    (18, "Very high", "Visually lossless on most footage. For archiving a run you care about."),
+    (20, "High", "The default. No visible loss on a stage video, and a sensible size."),
+    (23, "Good", "A little softer in fast movement. Hard to fault on a phone screen."),
+    (26, "Smaller", "Visible softening when the camera whips. Fine for a quick share."),
+    (29, "Smallest", "Clearly soft. Only when the file size really matters."),
+]
+
+
+def quality_name(crf: int) -> str:
+    best = min(QUALITY_STEPS, key=lambda s: abs(s[0] - int(crf)))
+    return best[1]
+
+
+def quality_note(crf: int) -> str:
+    best = min(QUALITY_STEPS, key=lambda s: abs(s[0] - int(crf)))
+    return best[2]
+
+
 def quality_cap_kbps(height: int, fps: float) -> int:
     """An upper bitrate limit for constant-quality encoding, so a grainy, noisy stage video can't
     produce an absurd file.

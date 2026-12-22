@@ -27,6 +27,9 @@ from typing import Dict, List, Optional
 from .autosave import atomic_write
 from .models import ExportSettings
 
+TEXT_POS = ("top", "center", "bottom")
+TEXT_ALIGN = ("left", "center", "right")
+
 KIND_STAGE = "stage"      # a .ipsc.json the editor can open
 KIND_CLIP = "clip"        # a video file, passed through untouched
 
@@ -91,6 +94,8 @@ class Intro:
     in_ms: int = 600
     out_ms: int = 600
     hud_effect: str = "slide"  # how the text itself arrives; see ipsc/intro.py
+    text_pos: str = "center"   # top / center / bottom - where the words sit in the frame
+    text_align: str = "center"  # left / center / right
 
 
 @dataclass
@@ -186,6 +191,10 @@ class Match:
                                    gain=float(ed.get("gain", 1.0) if ed.get("gain") is not None else 1.0)))
         i = d.get("intro") or {}
         m.intro = Intro(**{k: v for k, v in i.items() if k in Intro.__annotations__})
+        if m.intro.text_pos not in TEXT_POS:
+            m.intro.text_pos = "center"
+        if m.intro.text_align not in TEXT_ALIGN:
+            m.intro.text_align = "center"
         a = d.get("audio") or {}
         m.audio = Audio(**{k: v for k, v in a.items() if k in Audio.__annotations__})
         ex = d.get("export") or {}

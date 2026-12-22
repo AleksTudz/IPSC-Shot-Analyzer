@@ -13,6 +13,24 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ---
 
+## [1.21.0] - 2026-12-22
+
+### Fixed
+- **A cancelled export left an unplayable file behind, and said nothing.** Escape cancels the progress
+  dialog, which is easy to do by accident; the export then stopped partway, leaving an mp4 with no moov atom
+  that no player will open, while the app showed no message at all. A cancelled or failed export now deletes
+  what it had written and says "Cancelled. Nothing was written."
+- **Every export is checked before it is handed over.** If the file cannot be opened after writing, that is
+  reported instead of leaving you to discover it in a player.
+
+### Changed
+- Content choices moved out of the export dialog and into the match window, where the content is: the title
+  card (picture, title, subtitle, **text position and alignment**, how long it holds) and the music (track,
+  level, fades, ducking) are now tabs beside the clip list. Click the card on the timeline to see it.
+- **Export now only asks about export**: where the film is going, and quality.
+- **Quality is named rather than a bare number** - Maximum, Very high, High, Good, Smaller, Smallest - with a
+  line saying what each costs, the exact output size and frame rate, and a rough file size for the film.
+
 ## [1.20.0] - 2026-12-22
 
 ### Added

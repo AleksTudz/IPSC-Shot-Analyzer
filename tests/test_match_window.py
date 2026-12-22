@@ -97,19 +97,52 @@ assert "1 file missing" in w3.status.text()
 assert len(w3.m.entries) == 3, "it stays so it can be relinked"
 os.rename(s2 + ".gone", s2)
 
-# --- the export dialog carries the settings into the match ----------------
-d = MatchExportDialog(w2.m)
-d.intro_on.setChecked(True)
-d.title.setText("Jul-matchen 2026")
-d.secs.setValue(6.0)
-d.gain.setValue(0.25)
+# --- content choices live in the window, not in the export dialog ---------
+w2.intro_on.setChecked(True)
+w2.intro_title.setText("Jul-matchen 2026")
+w2._intro_set("title", "Jul-matchen 2026")
+w2.intro_secs.setValue(6.0)
+w2.intro_pos.setCurrentIndex(w2.intro_pos.findData("bottom"))
+w2.intro_align.setCurrentIndex(w2.intro_align.findData("left"))
+assert w2.m.intro.enabled and w2.m.intro.title == "Jul-matchen 2026" and w2.m.intro.seconds == 6.0
+assert w2.m.intro.text_pos == "bottom" and w2.m.intro.text_align == "left", "text placement is a choice"
+assert w2.history.can_undo(), "changing the card is undoable like anything else"
+w2.undo()
+assert w2.m.intro.text_align == "center", "and undoes"
+
+w2.audio_gain.setValue(0.25)
+w2.audio_duck.setChecked(False)
+w2.audio_out.setValue(3.0)
+assert w2.m.audio.gain == 0.25 and w2.m.audio.duck is False and w2.m.audio.fade_out == 3.0
+
+# the title card appears on the timeline, so it can be previewed like any other block
+w2._refresh()
+assert w2.timeline.tl.slots[0].kind == "intro" and w2.timeline.tl.slots[0].length == 6.0
+
+# --- the export dialog is only about encoding -----------------------------
+d = MatchExportDialog(w2.m, seconds=120.0)
+for gone in ("intro_on", "title", "secs", "gain", "audio", "image", "duck"):
+    assert not hasattr(d, gone), f"{gone} is a content choice and must not be in the export dialog"
 d.preset.setCurrentIndex(d.preset.findData("instagram"))
 d.apply()
-assert w2.m.intro.enabled and w2.m.intro.title == "Jul-matchen 2026" and w2.m.intro.seconds == 6.0
-assert w2.m.audio.gain == 0.25
 assert w2.m.export.preset == "instagram" and w2.m.export.aspect == "9:16", \
     "choosing Instagram must set the vertical shape"
+assert "1080×1920" in d.what.text() and "30 fps" in d.what.text(), "say what you are actually getting"
+assert "MB" in d.what.text(), "and roughly how big it will be"
 assert "3 minutes" in d.note.text(), "and warn about the length Instagram stops promoting"
+
+# quality is named, not a bare number, and explains itself
+from ipsc import outputs
+names = [d.quality.itemText(i) for i in range(d.quality.count())]
+assert "High" in names and "Smallest" in names, f"quality should be named: {names}"
+assert all(isinstance(d.quality.itemData(i), int) for i in range(d.quality.count()))
+d.quality.setCurrentIndex(d.quality.findData(20))
+d.apply()
+assert w2.m.export.crf == 20
+assert "constant-rate factor" in d.note.text(), "explain what the number actually does"
+assert outputs.quality_name(20) == "High" and outputs.quality_name(29) == "Smallest"
+assert outputs.quality_name(21) == "High", "an in-between value snaps to the nearest step"
+assert outputs.quality_name(19) == "Very high", "a tie goes to the better quality, not the smaller file"
 print("OK")
 
 # --- closing asks about the match and the open stage together -------------

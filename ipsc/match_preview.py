@@ -222,10 +222,20 @@ class Preview:
                 pic = cv2.resize(pic, (int(pic.shape[1] * sc) + 1, int(pic.shape[0] * sc) + 1))
                 y, x = (pic.shape[0] - self.h) // 2, (pic.shape[1] - w) // 2
                 img = cv2.convertScaleAbs(pic[y:y + self.h, x:x + w], alpha=0.55)
-        if self.m.intro.title:
-            cv2.putText(img, self.m.intro.title.upper(), (int(w * 0.07), int(self.h * 0.46)),
-                        cv2.FONT_HERSHEY_DUPLEX, self.h / 420.0, (235, 235, 240), 2, cv2.LINE_AA)
-        if self.m.intro.subtitle:
-            cv2.putText(img, self.m.intro.subtitle.upper(), (int(w * 0.07), int(self.h * 0.60)),
-                        cv2.FONT_HERSHEY_DUPLEX, self.h / 900.0, (130, 160, 190), 1, cv2.LINE_AA)
+        intro = self.m.intro
+        fy = {"top": 0.22, "center": 0.46, "bottom": 0.72}.get(getattr(intro, "text_pos", "center"), 0.46)
+        align = getattr(intro, "text_align", "center")
+
+        def put(text, y_frac, scale, colour, thick):
+            if not text:
+                return
+            sc = self.h / scale
+            (tw, _th), _ = cv2.getTextSize(text.upper(), cv2.FONT_HERSHEY_DUPLEX, sc, thick)
+            x = int(w * 0.07) if align == "left" else (
+                int(w * 0.93 - tw) if align == "right" else int((w - tw) / 2))
+            cv2.putText(img, text.upper(), (x, int(self.h * y_frac)),
+                        cv2.FONT_HERSHEY_DUPLEX, sc, colour, thick, cv2.LINE_AA)
+
+        put(intro.title, fy, 420.0, (235, 235, 240), 2)
+        put(intro.subtitle, fy + 0.14, 900.0, (130, 160, 190), 1)
         return img
