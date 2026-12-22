@@ -36,8 +36,28 @@ CLASSES = {
     "USPSA": ["", "GM", "M", "A", "B", "C", "D", "U"],
     "IDPA": ["", "DM", "MA", "EX", "SS", "MM", "NV", "UN"],
     "SRA": ["", "A", "B", "C"],
-    "DMR": ["", "A", "B", "C"],
+    # DMR: results carry a Cls column but it was empty in the stage this was checked against, and
+    # the rulebook defines no classes. Left open rather than inventing a set - the field is editable.
+    "DMR": [""],
 }
+
+# Who the competitor is entered as, which is a different thing from how well they shoot. Note IDPA
+# uses SS for Sharpshooter, a classification, where everyone else uses it for Super Senior.
+CATEGORIES = {
+    "IPSC": ["", "Lady", "Junior", "Senior", "Super Senior"],
+    "USPSA": ["", "Lady", "Junior", "Senior", "Super Senior", "Military", "Law Enforcement"],
+    "IDPA": ["", "Lady", "Junior", "Senior", "Distinguished Senior"],
+    "SRA": ["", "Lady", "Junior", "Senior", "Super Senior"],
+    "DMR": ["", "Lady", "Junior", "Senior", "Super Senior"],
+}
+
+# what results print in the Cat column
+CAT_SHORT = {"Lady": "L", "Junior": "J", "Senior": "S", "Super Senior": "SS",
+             "Distinguished Senior": "DS", "Military": "MIL", "Law Enforcement": "LEO"}
+
+
+def cat_short(name: str) -> str:
+    return CAT_SHORT.get(name, name)
 
 
 def is_hit_factor(sport: str) -> bool:
@@ -242,6 +262,7 @@ METRICS: Dict[str, Metric] = {m.key: m for m in [
     _m("dmr_hits", "HITS", "DMR", lambda c: str(c.sh.dmr_hits), sports={"DMR"}),
     _m("dmr_no_shoots", "NO-SHOOTS", "DMR", lambda c: str(c.sh.dmr_no_shoots), sports={"DMR"}),
     _m("dmr_excess", "EXCESS ROUNDS", "DMR", lambda c: str(c.sh.dmr_excess), sports={"DMR"}),
+    _m("category", "CATEGORY", "Shooter", lambda c: cat_short(getattr(c.sh, "category", "")) or "-"),
     _m("dmr_deductions", "DEDUCTIONS", "DMR",
        lambda c: f"{float(getattr(c.sh, 'dmr_deductions', 0.0) or 0.0):g}", sports={"DMR"}),
     _m("dmr_limit", "PAR TIME", "DMR",

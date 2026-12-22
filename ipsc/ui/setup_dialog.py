@@ -107,6 +107,11 @@ class ShooterForm(QGroupBox):
         self.cls = QComboBox()
         self.cls.setEditable(True)
         lay.addRow("Classification", self.cls)
+        self.cat = QComboBox()
+        self.cat.setEditable(True)
+        self.cat.setToolTip("How the shooter is entered, rather than how well they shoot:\n"
+                            "Lady, Junior, Senior, Super Senior. Results print it as L / J / S / SS.")
+        lay.addRow("Category", self.cat)
 
         # hit-factor scoring (IPSC / USPSA / SRA)
         self.hf_box = QWidget()
@@ -392,6 +397,10 @@ class ShooterForm(QGroupBox):
             cur = self.profile.classifications[sport]
         self.cls.clear()
         self.cls.addItems(scoring.CLASSES.get(sport, [""]))
+        keep = self.cat.currentText() or getattr(sh, "category", "")
+        self.cat.clear()
+        self.cat.addItems(scoring.CATEGORIES.get(sport, [""]))
+        self.cat.setCurrentText(keep)
         self.cls.setCurrentText(cur)
         hf = scoring.is_hit_factor(sport)
         for w in (self.hf_box, self.points_row, self.points_label, self.hf_label):
@@ -485,6 +494,7 @@ class ShooterForm(QGroupBox):
         sh.display_name = self.display.text().strip()
         sh.club, sh.discipline = self.club.text().strip(), self.disc.currentText().strip()
         sh.classification = self.cls.currentText().strip()
+        sh.category = self.cat.currentText().strip()
         for attr, sp in list(self.spins.items()) + list(self.idpa.items()):
             setattr(sh, attr, sp.value())
         sh.power_factor = self.pf.currentText()

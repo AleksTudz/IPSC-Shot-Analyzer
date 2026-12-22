@@ -109,3 +109,30 @@ assert back.tracks[0].shooter.dmr_hits == 20
 assert Project().dmr_time_factor == 0.05, "a factor that matches real matches, not a placeholder 1.0"
 assert Project().dmr_time_limit == 0.0, "no par time until one is entered"
 print("OK")
+
+# --- competitor categories -------------------------------------------------
+# "SS" in the Cat column of a DMR result sheet is Super Senior.
+assert "Super Senior" in scoring.CATEGORIES["DMR"]
+assert scoring.cat_short("Super Senior") == "SS"
+assert scoring.cat_short("Lady") == "L" and scoring.cat_short("Junior") == "J"
+assert scoring.cat_short("") == "" and scoring.cat_short("Something else") == "Something else", \
+    "an unknown category is printed as written rather than dropped"
+# IDPA uses SS for Sharpshooter, a classification - the two must not be confused
+assert "SS" in scoring.CLASSES["IDPA"] and "SS" not in scoring.CATEGORIES["IDPA"]
+assert scoring.CLASSES["DMR"] == [""], "the rulebook defines no DMR classes; the field stays open"
+
+sh2 = Shooter("A", "B")
+assert sh2.category == "", "nobody is in a category unless entered in one"
+sh2.category = "Super Senior"
+t2 = Track(video_path="x", shooter=sh2)
+t2.beep_time = 0.0
+t2.set_shots([1.0])
+c2 = scoring.Ctx(t2, __import__("ipsc.overlay", fromlist=["HudState"]).HudState(t2, 1e9), "DMR", "", 0)
+assert scoring.value("category", c2) == "SS", "the result screen prints the short form"
+assert scoring.value("category", scoring.Ctx(
+    track(8), __import__("ipsc.overlay", fromlist=["HudState"]).HudState(track(8), 1e9), "DMR", "", 0)) == "-"
+
+from ipsc.models import Project as _P
+pr2 = _P(sport="DMR", tracks=[t2])
+assert _P.from_json(pr2.to_json()).tracks[0].shooter.category == "Super Senior", "it must survive a save"
+print("OK (categories)")

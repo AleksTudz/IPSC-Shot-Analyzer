@@ -38,6 +38,7 @@ class Shooter:
     display_name: str = ""          # e.g. "J. Andersson" – auto-filled, editable
     club: str = ""
     discipline: str = "Production"
+    category: str = ""              # Lady / Junior / Senior / Super Senior - who they are entered as
     score: float = 0.0              # final stage points
     alpha: int = 0
     charlie: int = 0

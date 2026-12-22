@@ -13,6 +13,21 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ---
 
+## [1.19.0] - 2026-12-22
+
+### Added
+- **Competitor categories.** A Category field beside Division and Classification: Lady, Junior, Senior,
+  Super Senior - the Cat column on a result sheet, where SS means Super Senior. Printed short (L / J / S / SS)
+  on the result screen through the new `category` metric, and available to every sport, with Military and Law
+  Enforcement for USPSA and Distinguished Senior for IDPA.
+- A category the app does not know is printed as written rather than dropped, since the field is editable.
+
+### Notes
+- IDPA already uses **SS** for *Sharpshooter*, a classification. Categories and classifications are separate
+  fields, and a test pins that down so the two can never be merged by accident.
+- The invented A/B/C classes for DMR are gone. The rulebook defines none and the Cls column was empty in the
+  stage this was checked against, so the field is left open rather than offering made-up options.
+
 ## [1.18.0] - 2026-12-22
 
 ### Fixed
