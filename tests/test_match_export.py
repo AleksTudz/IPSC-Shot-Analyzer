@@ -56,8 +56,10 @@ m.intro.subtitle = "Stockholms PK"
 m.intro.seconds = 1.0
 
 # --- one shape for the whole match ----------------------------------------
+# The frame rate comes from the footage, not from the preset: this match has a 25 fps clip in it,
+# so 25 is the fastest it can honestly be exported at.
 w, h, fps = ME.spec_for(m)
-assert (w, h, fps) == (640, 360, 30.0), f"got {(w, h, fps)}"
+assert (w, h) == (640, 360) and fps == 25.0, f"got {(w, h, fps)}"
 
 out = os.path.join(root, "match.mp4")
 seen = []
@@ -65,7 +67,7 @@ ME.export_match(m, out, progress=lambda f, msg: seen.append((round(f, 2), msg)))
 assert os.path.exists(out) and os.path.getsize(out) > 20000
 mw, mh, mfps, mn = shape(out)
 assert (mw, mh) == (640, 360), f"the match must come out in one shape, got {mw}x{mh}"
-assert abs(mfps - 30.0) < 0.1
+assert abs(mfps - 25.0) < 0.1, f"the slowest clip sets the rate, got {mfps}"
 assert seen and seen[-1][1] == "Done" and seen[0][0] <= 0.3, "progress should run from near zero to done"
 assert any("Stage 1" in msg for _, msg in seen), "the user should see which stage is rendering"
 assert any("Bloopers" in msg for _, msg in seen), "and which extra clip"
@@ -175,7 +177,7 @@ mixed = os.path.join(root, "mixed.mp4")
 ME.export_match(m2, mixed)
 mw2, mh2, mfps2, mn2 = shape(mixed)
 assert (mw2, mh2) == (640, 360)
-assert abs(mfps2 - 30.0) < 0.2, f"every part must end up at the match's frame rate, got {mfps2}"
+assert abs(mfps2 - 24.0) < 0.2, f"every part lands on the slowest clip's rate, got {mfps2}"
 dur = mn2 / max(1.0, mfps2)
 expect = 1.0 + sum(ME.spec_for(m2) and 0 for _ in ())   # placeholder, computed below
 from ipsc.match_preview import Timeline
@@ -201,3 +203,38 @@ try:
 except RuntimeError as e:
     assert "do not match" in str(e), str(e)
 print("OK (mixed frame rates)")
+
+# --- the frame rate on offer comes from the footage -----------------------
+from ipsc import outputs as _O
+assert _O.fps_ceiling([60, 60, 60]) == 60, "all-60 footage can be exported at 60"
+assert _O.fps_ceiling([60, 30, 60, 60]) == 30, "one 30 fps clip caps the whole match at 30"
+assert _O.fps_ceiling([24, 24]) == 24
+assert _O.fps_choices([24]) == [24], "24 fps footage offers nothing but 24"
+assert _O.fps_choices([60]) == [24, 25, 30, 50, 60], "slower is always allowed; faster is not"
+assert _O.fps_ceiling([]) == 30 and _O.fps_choices([]) == [24, 25, 30], "unknown footage is cautious"
+# NTSC rates must snap up to the whole number they stand for, not fall to the step below:
+# 59.94 is 60p, 29.97 is 30p, 23.976 is 24p. Dropping those to 50 / 25 / 24 would throw away
+# frames for no reason.
+assert _O.fps_ceiling([59.94]) == 60, "59.94 is 60p"
+assert _O.fps_ceiling([29.97]) == 30, "29.97 is 30p"
+assert _O.fps_ceiling([23.976]) == 24, "23.976 is 24p"
+assert _O.fps_ceiling([48.0]) == 30, "a genuinely odd rate falls to the step below it"
+
+m3 = Match(name="Rates", base_dir=root)
+m3.add_stage(odd_stage)                      # 24 fps
+assert ME.source_rates(m3) == [24.0]
+assert ME.fps_for(m3) == 24.0, "with nothing chosen, use the fastest the footage supports"
+m3.export.fps = 60                            # asking for more than the footage has
+assert ME.fps_for(m3) == 24.0, "a rate the footage cannot produce is ignored"
+m3.export.fps = 24
+assert ME.spec_for(m3)[2] == 24.0
+m3.add_stage(s1)                              # 30 fps alongside 24
+assert ME.fps_ceiling(ME.source_rates(m3)) == 24 if hasattr(ME, "fps_ceiling") else True
+assert _O.fps_ceiling(ME.source_rates(m3)) == 24, "the slowest clip still decides"
+
+# and the whole match really comes out at that rate
+m3.export.max_height, m3.export.crf, m3.export.fps = 360, 28, 24
+out24 = os.path.join(root, "at24.mp4")
+ME.export_match(m3, out24)
+assert abs(shape(out24)[2] - 24.0) < 0.2, f"expected 24 fps out, got {shape(out24)[2]}"
+print("OK (frame rate from the footage)")

@@ -171,7 +171,8 @@ class ExportSettings:
     size_mode: str = "quality"    # "quality" (crf) or "size" (aim at target_mb)
     target_mb: float = 24.0       # wanted file size when size_mode == "size"
     max_fps: int = 0
-    aspect: str = ""              # "" = as composed; "9:16" = vertical output for Instagram              # cap the output frame rate; 0 = keep the source rate
+    aspect: str = ""              # "" = as composed; "9:16" = vertical output for Instagram
+    fps: int = 0                  # 0 = as fast as the footage allows; otherwise an exact rate              # cap the output frame rate; 0 = keep the source rate
     preset: str = "youtube"       # which output preset these settings came from
     # trim: where the exported clip starts and where the action ends, in seconds from the beep.
     # None = work it out from preroll / postroll as before.

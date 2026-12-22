@@ -167,3 +167,16 @@ risky.m.add_stage(s1)
 risky._refresh()
 assert risky.path == "" and (risky.m.entries or risky.m.name), "this is the at-risk case"
 print("OK (close prompt)")
+
+# --- the frame rate offered comes from the footage ------------------------
+d2 = MatchExportDialog(w2.m, seconds=60.0)
+offered = [d2.fps.itemData(i) for i in range(d2.fps.count())]
+assert offered, "there must always be at least one rate to pick"
+assert offered == sorted(offered), "slowest first"
+assert max(offered) <= 60
+d2.apply()
+assert w2.m.export.fps in offered, "whatever is applied must be one of the offered rates"
+assert "Frame rate" in [d2.layout().itemAt(0).layout().itemAt(i * 2).widget().text()
+                        for i in range(d2.layout().itemAt(0).layout().rowCount())], \
+    "the control needs a visible label"
+print("OK (frame rate control)")

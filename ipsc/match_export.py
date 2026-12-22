@@ -36,14 +36,46 @@ def _run(cmd: List[str], what: str) -> None:
         raise RuntimeError(f"{what} failed: {err[-1] if err else 'ffmpeg gave no reason'}")
 
 
+def source_fps(entry: Entry, match: Match) -> float:
+    """The frame rate of the footage behind an entry, 0 when it cannot be read."""
+    p = entry.abs_path(match.base_dir)
+    if not p or not os.path.exists(p):
+        return 0.0
+    try:
+        if entry.kind == KIND_CLIP:
+            return float(probe(p).fps or 0.0)
+        with open(p, encoding="utf-8") as f:
+            d = json.load(f)
+        rates = [float(probe(t["video_path"]).fps or 0.0) for t in d.get("tracks", [])[:2]
+                 if t.get("video_path") and os.path.exists(t["video_path"])]
+        return min(rates) if rates else 0.0
+    except Exception:
+        return 0.0
+
+
+def source_rates(match: Match) -> List[float]:
+    """Every included entry's frame rate, for working out what the film can honestly be."""
+    return [r for r in (source_fps(e, match) for e in match.ordered()) if r > 0]
+
+
+def fps_for(match: Match) -> float:
+    """What this match exports at: the chosen rate, or the fastest the footage supports."""
+    chosen = int(getattr(match.export, "fps", 0) or 0)
+    allowed = outputs.fps_choices(source_rates(match))
+    if chosen and chosen in allowed:
+        return float(chosen)
+    return float(allowed[-1])
+
+
 def spec_for(match: Match) -> Tuple[int, int, float]:
     """The one shape every part of this match is made in: width, height, frame rate."""
     ex = match.export
+    fps = fps_for(match)
     if getattr(ex, "aspect", "") == "9:16":
-        return vertical.REEL_W, vertical.REEL_H, float(ex.max_fps or 30)
+        return vertical.REEL_W, vertical.REEL_H, fps
     h = int(ex.max_height or 1080)
     w = int(round(h * 16 / 9))
-    return w - (w % 2), h - (h % 2), float(ex.max_fps or 30)
+    return w - (w % 2), h - (h % 2), fps
 
 
 def _encode_args(crf: int) -> List[str]:

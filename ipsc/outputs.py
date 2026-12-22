@@ -110,6 +110,31 @@ def quality_note(crf: int) -> str:
     return best[2]
 
 
+STANDARD_FPS = (24, 25, 30, 50, 60)
+
+
+def fps_ceiling(source_rates) -> int:
+    """The highest frame rate worth offering for a set of source clips: the slowest of them.
+
+    Going above it would mean inventing frames that were never filmed - duplicating them, which
+    judders on a pan and makes the file bigger for nothing. Going below only drops frames, which is
+    a real choice. So one 30 fps clip among 60 fps ones caps the whole export at 30.
+    """
+    rates = [float(r) for r in source_rates if r and r > 0]
+    if not rates:
+        return 30
+    low = min(rates)
+    usable = [f for f in STANDARD_FPS if f <= low + 0.3]
+    return usable[-1] if usable else int(round(low))
+
+
+def fps_choices(source_rates):
+    """Every frame rate that can honestly be produced from this footage, slowest first."""
+    top = fps_ceiling(source_rates)
+    out = [f for f in STANDARD_FPS if f <= top]
+    return out or [top]
+
+
 def quality_cap_kbps(height: int, fps: float) -> int:
     """An upper bitrate limit for constant-quality encoding, so a grainy, noisy stage video can't
     produce an absurd file.

@@ -56,6 +56,19 @@ class MatchExportDialog(QDialog):
         self.preset.setCurrentIndex(max(0, self.preset.findData(match.export.preset or "youtube")))
         f.addRow("Where it is going", self.preset)
 
+        # only rates this footage can actually produce: going above the slowest clip would mean
+        # duplicating frames that were never filmed
+        from ..match_export import source_rates
+        self.rates = source_rates(match)
+        self.fps = QComboBox()
+        for v in outputs.fps_choices(self.rates):
+            self.fps.addItem(f"{v} fps", v)
+        want = int(getattr(match.export, "fps", 0) or 0)
+        i = self.fps.findData(want)
+        self.fps.setCurrentIndex(i if i >= 0 else self.fps.count() - 1)
+        f.addRow("Frame rate", self.fps)
+        self.fps.currentIndexChanged.connect(self._update)
+
         self.quality = QComboBox()
         for crf, name, _note in outputs.QUALITY_STEPS:
             self.quality.addItem(f"{name}", crf)
@@ -87,9 +100,9 @@ class MatchExportDialog(QDialog):
 
     def _spec(self):
         p = next((x for x in outputs.PRESETS if x.key == self.preset.currentData()), None)
+        fps = float(self.fps.currentData() or 30)
         if p is None:
-            return 1920, 1080, 30.0
-        fps = float(p.max_fps or 30)
+            return 1920, 1080, fps
         if p.aspect == "9:16":
             from ..vertical import REEL_H, REEL_W
             return REEL_W, REEL_H, fps
@@ -111,6 +124,15 @@ class MatchExportDialog(QDialog):
         if p is not None and p.key == "instagram":
             extra = ("  Instagram does not push a reel over 3 minutes to people who do not already follow "
                      "you, so a long match may be worth splitting.")
+            if fps < 30:
+                extra += (f"  It also asks for at least 30 fps, and this footage is {fps:g} - the only way "
+                          "to reach 30 would be to duplicate frames that were never filmed, which judders "
+                          "on a pan. It will still upload.")
+        cap = outputs.fps_ceiling(self.rates)
+        if self.rates and cap < 60:
+            slow = min(self.rates)
+            extra += (f"  Frame rate is capped at {cap} because the slowest clip in the match is "
+                      f"{slow:g} fps.")
         self.note.setText(f"{outputs.quality_note(crf)} "
                           "Quality is the encoder's constant-rate factor: it aims for a consistent "
                           "look rather than a fixed bitrate, so a still stage costs little and a "
@@ -123,9 +145,9 @@ class MatchExportDialog(QDialog):
         p = next((x for x in outputs.PRESETS if x.key == key), None)
         m.export.preset = key
         m.export.crf = int(self.quality.currentData())
+        m.export.fps = int(self.fps.currentData() or 0)
         if p is not None:
             m.export.max_height = p.height
-            m.export.max_fps = p.max_fps or 30
             m.export.aspect = p.aspect
 
 

@@ -13,6 +13,20 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ---
 
+## [1.23.0] - 2026-12-22
+
+### Added
+- **A frame-rate choice on export, limited to what the footage can actually produce.** The slowest clip in
+  the match sets the ceiling: all-60 fps footage offers 24, 25, 30, 50 and 60; one 30 fps clip among 60 fps
+  ones caps everything at 30; 24 fps footage offers only 24. Slower is always allowed, since it only drops
+  frames. NTSC rates snap up to what they stand for - 59.94 is 60p, 29.97 is 30p, 23.976 is 24p.
+- The dialog says why the ceiling is where it is, and warns when a preset asks for more than the footage has.
+
+### Changed
+- **A match no longer forces 30 fps.** Yesterday's fix pinned every part to the match's rate, which was
+  right, but the rate itself was fixed at 30 - so 24 fps footage was exported with duplicated frames. It now
+  takes the fastest rate the footage supports, so a match of 24 fps clips exports at 24 with nothing invented.
+
 ## [1.22.0] - 2026-12-22
 
 ### Fixed

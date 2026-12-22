@@ -275,6 +275,25 @@ never get an overlay, and they sit anywhere in the order, not just at the end.
 Undo covers everything here, with the same engine the stage editor uses: reordering, ticking, trimming,
 levels, adding and removing. **Ctrl+Z** and **Ctrl+Shift+Z**.
 
+### Frame rate
+
+The export offers only frame rates the footage can honestly produce. Going above the slowest clip in the
+match would mean duplicating frames that were never filmed, which judders on a pan and makes the file bigger
+for nothing, so the slowest clip sets the ceiling:
+
+| The clips are | You can export at |
+|---|---|
+| all 60 fps | 24, 25, 30, 50 or 60 |
+| three at 60, one at 30 | 24, 25 or 30 |
+| 24 fps | 24 |
+
+Going slower is always allowed - it only drops frames, which is a real choice. NTSC rates snap up to the
+number they stand for: 59.94 is 60p, 29.97 is 30p, 23.976 is 24p.
+
+The dialog says why the ceiling is where it is, and warns when a preset wants more than the footage has -
+Instagram asks for at least 30 fps, so 24 fps footage will upload but cannot meet that without inventing
+frames.
+
 ### The timeline
 
 The match window shows the film as a strip, with every entry as a block as wide as it is long - a stage that
