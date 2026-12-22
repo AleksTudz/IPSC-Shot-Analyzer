@@ -65,22 +65,58 @@ def render_stage(entry: Entry, match: Match, out_path: str,
     pr.export.max_fps = int(fps)
     pr.export.size_mode = outputs.MODE_QUALITY
     pr.export.crf = int(match.export.crf or 20)
-    export_video(pr, out_path, progress=progress, cancel=cancel, force_audio=True)
+    if abs(float(entry.gain) - 1.0) < 1e-6:
+        export_video(pr, out_path, progress=progress, cancel=cancel, force_audio=True)
+        return out_path
+    raw = out_path + ".raw.mp4"
+    export_video(pr, raw, progress=progress, cancel=cancel, force_audio=True)
+    try:
+        apply_gain(raw, entry.gain, out_path)
+    finally:
+        try:
+            os.remove(raw)
+        except OSError:
+            pass
+    return out_path
+
+
+def _vol(gain: float) -> str:
+    return f"volume={max(0.0, float(gain)):.3f}"
+
+
+def apply_gain(path: str, gain: float, out_path: str) -> str:
+    """Change a finished part's sound level without touching its picture.
+
+    The video is copied, so this costs an audio re-encode and nothing else - which is why a stage
+    can have its level set without being rendered again.
+    """
+    _run([ffmpeg_exe(), "-y", "-v", "error", "-i", path, "-c:v", "copy", "-af", _vol(gain),
+          "-c:a", "aac", "-b:a", f"{AUDIO_KBPS}k", "-ar", str(AUDIO_RATE), "-ac", str(AUDIO_CH),
+          "-movflags", "+faststart", out_path], "setting the sound level")
     return out_path
 
 
 def render_clip(entry: Entry, match: Match, out_path: str) -> str:
-    """A video that is not a stage: fitted to the match's shape, never cropped, never analysed."""
+    """A video that is not a stage: trimmed, levelled, fitted to the match's shape, never cropped."""
     src = entry.abs_path(match.base_dir)
     w, h, fps = spec_for(match)
     # scale to fit and pad - the same reasoning as the vertical reframe: cutting the sides off
     # someone's footage to make it fit is not ours to do
     vf = (f"scale={w}:{h}:force_original_aspect_ratio=decrease,"
           f"pad={w}:{h}:(ow-iw)/2:(oh-ih)/2:color=black,setsar=1,fps={fps:g}")
-    cmd = [ffmpeg_exe(), "-y", "-v", "error", "-i", src,
-           "-f", "lavfi", "-i", f"anullsrc=r={AUDIO_RATE}:cl=stereo",
-           "-filter_complex", f"[0:v]{vf}[v]", "-map", "[v]"]
-    cmd += ["-map", "0:a:0?"] if has_audio(src) else ["-map", "1:a"]
+    start, length = entry.span()
+    cmd = [ffmpeg_exe(), "-y", "-v", "error"]
+    if start > 0:
+        cmd += ["-ss", f"{start:.3f}"]          # before -i: seeks rather than decoding and throwing away
+    cmd += ["-i", src]
+    if length:
+        cmd += ["-t", f"{length:.3f}"]
+    cmd += ["-f", "lavfi", "-i", f"anullsrc=r={AUDIO_RATE}:cl=stereo"]
+    if has_audio(src):
+        cmd += ["-filter_complex", f"[0:v]{vf}[v];[0:a]{_vol(entry.gain)},aresample={AUDIO_RATE}[a]",
+                "-map", "[v]", "-map", "[a]"]
+    else:
+        cmd += ["-filter_complex", f"[0:v]{vf}[v]", "-map", "[v]", "-map", "1:a"]
     cmd += _encode_args(int(match.export.crf or 20)) + ["-shortest", "-movflags", "+faststart", out_path]
     _run(cmd, f"preparing “{entry.label or entry.title}”")
     return out_path

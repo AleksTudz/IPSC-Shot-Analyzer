@@ -52,6 +52,15 @@ class Entry:
     title: str = ""           # what to show in the list; filled in when added
     include: bool = True      # part of the next export
     caption: bool = False     # draw the label on screen during this entry
+    trim_in: float = 0.0      # seconds to drop from the start (clips only; a stage trims its own)
+    trim_out: float = 0.0     # where to stop, in seconds from the clip's start; 0 = run to the end
+    gain: float = 1.0         # this entry's own sound: 1 as recorded, 0 silent, above 1 louder
+
+    def span(self) -> tuple:
+        """(start, length) for ffmpeg, or (start, None) when it runs to the end."""
+        a = max(0.0, float(self.trim_in or 0.0))
+        b = float(self.trim_out or 0.0)
+        return (a, (b - a) if b > a else None)
 
     def abs_path(self, base_dir: str) -> str:
         if not self.path:
@@ -171,7 +180,10 @@ class Match:
             m.entries.append(Entry(kind=ed.get("kind", KIND_STAGE), path=ed.get("path", ""),
                                    label=ed.get("label", ""), title=ed.get("title", ""),
                                    include=bool(ed.get("include", True)),
-                                   caption=bool(ed.get("caption", False))))
+                                   caption=bool(ed.get("caption", False)),
+                                   trim_in=float(ed.get("trim_in", 0.0) or 0.0),
+                                   trim_out=float(ed.get("trim_out", 0.0) or 0.0),
+                                   gain=float(ed.get("gain", 1.0) if ed.get("gain") is not None else 1.0)))
         i = d.get("intro") or {}
         m.intro = Intro(**{k: v for k, v in i.items() if k in Intro.__annotations__})
         a = d.get("audio") or {}

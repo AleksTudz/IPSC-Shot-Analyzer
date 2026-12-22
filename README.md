@@ -244,6 +244,49 @@ For top-down and fixed-camera video the app follows the shooter and draws their 
   overlay editor, 0-100 %. At 100 % it stays as it was; at 0 % it disappears once the shooter stops shooting.
   The default is 35 %, which keeps the path readable without fighting the result screen.
 
+## Matches
+
+**Ctrl+M** opens the match window: the stages of a match in order, plus anything else that belongs in the film.
+
+A match **references** stage files rather than swallowing them. A stage you analysed before matches existed
+drops straight in; editing a stage updates every match that uses it, with nothing to re-add; and the match
+file stays small. Paths are stored relative to the match file, so moving the whole folder keeps the links. A
+file that does go missing is marked **missing** and stays in the list with a **Relink…** button - never
+quietly dropped.
+
+Work either way round:
+
+* **Bottom-up** - analyse stages as you do today, then **Add stage…** them into a match.
+* **Top-down** - save the match first, then **New stage…** makes an empty stage beside it, adds it to the
+  list and opens it in the analysis window. Repeat as you work through the match.
+
+Each row carries:
+
+| | |
+|---|---|
+| Tick | whether it goes into the next export |
+| Name | the stage's own name; for a clip, your own label - double-click to rename |
+| From / To | trim, for extra clips (a stage trims itself, in its own export settings) |
+| Level | that entry's sound: 1.00 as recorded, 0 silent, above 1 louder - stages included |
+
+**Extra clips** are videos that are not stages - an outro, bloopers, a drone pass. They are never analysed and
+never get an overlay, and they sit anywhere in the order, not just at the end.
+
+Undo covers everything here, with the same engine the stage editor uses: reordering, ticking, trimming,
+levels, adding and removing. **Ctrl+Z** and **Ctrl+Shift+Z**.
+
+### Exporting a match
+
+**Export match…** gives you a title card (picture, title, subtitle, how long it holds), a music bed with its
+own level and optional ducking so gunfire is never buried under it, and the output preset - including
+Instagram, which sets the vertical shape for the whole film.
+
+Each stage is rendered through the ordinary stage export, so a match inherits trim, result screens, bullet
+holes, intro animations and the stage-win treatment with nothing reimplemented. The parts are then joined by
+**copying streams rather than re-encoding**, so nothing is compressed twice. That is also why a match applies
+one output shape to everything: extra clips are fitted and padded to it rather than cropped, and a silent
+audio track is added where one is missing, because stream copying needs every part to match.
+
 ## Undo and redo
 
 **Ctrl+Z** and **Ctrl+Shift+Z** (or **Ctrl+Y**) step through everything that changes the stage - shot

@@ -118,3 +118,36 @@ plain = os.path.join(root, "withbed-noduck.mp4")
 ME.export_match(m, plain)
 assert os.path.getsize(plain) > 20000, "the bed without ducking must work too"
 print("OK (music bed)")
+
+# --- trimming a clip really shortens the film -----------------------------
+for e in m.entries:
+    e.include = False
+m.entries[2].include = True                       # the bloopers clip alone
+m.intro.enabled = False
+m.audio.path = ""
+whole = os.path.join(root, "clip-whole.mp4")
+ME.export_match(m, whole)
+n_whole = shape(whole)[3]
+m.entries[2].trim_in, m.entries[2].trim_out = 0.4, 1.0
+cut = os.path.join(root, "clip-cut.mp4")
+ME.export_match(m, cut)
+n_cut = shape(cut)[3]
+assert n_cut < n_whole, f"trimming must shorten the clip ({n_cut} vs {n_whole})"
+assert abs(n_cut / 30.0 - 0.6) < 0.25, f"0.4s to 1.0s should be about 0.6s, got {n_cut / 30.0:.2f}s"
+m.entries[2].trim_in = m.entries[2].trim_out = 0.0
+
+# --- a level change leaves the picture alone ------------------------------
+m.entries[2].gain = 0.25
+quiet = os.path.join(root, "clip-quiet.mp4")
+ME.export_match(m, quiet)
+assert shape(quiet)[:3] == shape(whole)[:3], "setting a level must not change the picture"
+assert abs(shape(quiet)[3] - n_whole) <= 2
+
+# a stage level is applied without re-rendering the stage
+m.entries[2].gain = 1.0
+m.entries[2].include = False
+m.entries[0].include, m.entries[0].gain = True, 0.4
+louder = os.path.join(root, "stage-quiet.mp4")
+ME.export_match(m, louder)
+assert os.path.getsize(louder) > 20000 and shape(louder)[:2] == (640, 360)
+print("OK (trim and levels in the export)")

@@ -111,3 +111,31 @@ open(bad, "w").write("{ not json")
 m4 = Match(base_dir=root)
 assert m4.add_stage(bad).title == "bad.ipsc", "fall back to the file name rather than raising"
 print("OK")
+
+# --- trimming a clip and setting levels -----------------------------------
+m5 = Match(base_dir=root)
+c = m5.add_clip(clip, label="Bloopers")
+assert c.span() == (0.0, None), "untrimmed runs the whole clip"
+c.trim_in, c.trim_out = 2.0, 7.5
+assert c.span() == (2.0, 5.5), "start and length, the way ffmpeg wants them"
+c.trim_out = 0.0
+assert c.span() == (2.0, None), "no end set means run to the end"
+c.trim_in, c.trim_out = 5.0, 3.0            # end before start: ignore the end rather than go negative
+assert c.span() == (5.0, None)
+c.trim_in, c.trim_out, c.gain = 1.0, 4.0, 0.3
+st = m5.add_stage(s1)
+st.gain = 1.6                                # a stage can be lifted too
+p5 = os.path.join(root, "levels.ipscmatch.json")
+m5.save(p5)
+m6 = Match.load(p5)
+assert (m6.entries[0].trim_in, m6.entries[0].trim_out) == (1.0, 4.0), "trim survives saving"
+assert m6.entries[0].gain == 0.3 and m6.entries[1].gain == 1.6, "so do the levels"
+assert Entry().gain == 1.0 and Entry().trim_in == 0.0, "defaults leave a clip as recorded"
+# an older match file without these fields still loads
+old = json.loads(open(p5, encoding="utf-8").read())
+for e in old["entries"]:
+    e.pop("gain", None); e.pop("trim_in", None); e.pop("trim_out", None)
+m7 = Match.from_json(json.dumps(old), root)
+assert m7.entries[0].gain == 1.0 and m7.entries[0].span() == (0.0, None), \
+    "a match saved before these existed must open unchanged"
+print("OK (trim and levels)")

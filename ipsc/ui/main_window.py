@@ -350,6 +350,8 @@ class MainWindow(QMainWindow):
         act(m, "Revert to opened version…", self.revert_to_opened)
         act(m, "Recover unsaved work…", self.offer_recovery)
         m.addSeparator()
+        act(m, "Match…", self.open_match_window, "Ctrl+M")
+        m.addSeparator()
         act(m, "Export video…", self.export, "Ctrl+E")
         m.addSeparator()
         act(m, "Settings…", self.open_settings, "Ctrl+,")
@@ -560,6 +562,30 @@ class MainWindow(QMainWindow):
         self.load_project(pr, analyze=False)
         autosave.clear_recovery(r.path)
         self.statusBar().showMessage("Recovered. Save it somewhere to keep it.", 8000)
+
+    def open_match_window(self):
+        """The match window is its own thing; this is the only place the editor knows about it."""
+        from .match_window import MatchWindow
+        w = getattr(self, "_match_win", None)
+        if w is None:
+            w = MatchWindow(self, open_stage=self.open_stage_file)
+            self._match_win = w
+        w.show()
+        w.raise_()
+        w.activateWindow()
+
+    def open_stage_file(self, path: str):
+        """Open a stage the match window picked, in this editor."""
+        try:
+            with open(path, encoding="utf-8") as f:
+                pr = Project.from_json(f.read())
+        except Exception as e:
+            QMessageBox.warning(self, "Could not open", f"{os.path.basename(path)}: {e}")
+            return
+        self.project_path = path
+        self.load_project(pr, analyze=False)
+        self.raise_()
+        self.activateWindow()
 
     def save_project(self, as_new=False):
         if not self.project:

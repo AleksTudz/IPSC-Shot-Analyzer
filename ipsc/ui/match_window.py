@@ -1,0 +1,584 @@
+"""The match window: the stages of a match in order, and everything else that goes in the film.
+
+A separate window on purpose. The analysis page is where the detailed work happens and it is busy
+enough; a match is a different job - arranging, not analysing - and clicking a stage here opens it in
+the ordinary editor rather than duplicating any of it.
+
+Undo and autosave come from ipsc/history.py and ipsc/autosave.py, which work on plain JSON state and
+know nothing about matches, so there is nothing match-specific in either.
+"""
+from __future__ import annotations
+
+import json
+import os
+from typing import Callable, Optional
+
+from PySide6.QtCore import Qt
+from PySide6.QtGui import QAction, QKeySequence
+from PySide6.QtWidgets import (QAbstractItemView, QCheckBox, QDialog, QDialogButtonBox, QDoubleSpinBox,
+                               QFileDialog, QFormLayout, QGroupBox, QHBoxLayout, QHeaderView, QLabel,
+                               QLineEdit, QMainWindow, QMessageBox, QProgressDialog, QPushButton,
+                               QSpinBox, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget)
+
+from .. import autosave, history as hist, outputs
+from ..match import KIND_CLIP, KIND_STAGE, SUFFIX, Match, default_name
+from ..models import Project
+from .export_dialog import ExportDialog  # noqa: F401  (kept for parity of output settings)
+
+VIDEO_FILTER = "Video (*.mp4 *.mov *.m4v *.avi *.mkv);;All files (*)"
+STAGE_FILTER = "IPSC analysis (*.ipsc.json *.json);;All files (*)"
+MATCH_FILTER = f"IPSC match (*{SUFFIX});;All files (*)"
+
+COLS = ["", "Name", "Kind", "From", "To", "Level", ""]
+
+
+class MatchExportDialog(QDialog):
+    """Title card, music and output settings for the whole film."""
+
+    def __init__(self, match: Match, parent=None):
+        super().__init__(parent)
+        self.m = match
+        self.setWindowTitle("Export match")
+        self.setMinimumWidth(560)
+        lay = QVBoxLayout(self)
+
+        g1 = QGroupBox("Title card")
+        f1 = QFormLayout(g1)
+        self.intro_on = QCheckBox("Open the film with a title card")
+        self.intro_on.setChecked(match.intro.enabled)
+        f1.addRow(self.intro_on)
+        self.title = QLineEdit(match.intro.title or match.name)
+        self.subtitle = QLineEdit(match.intro.subtitle or match.club)
+        f1.addRow("Title", self.title)
+        f1.addRow("Subtitle", self.subtitle)
+        pic = QHBoxLayout()
+        self.image = QLineEdit(match.intro.image)
+        self.image.setPlaceholderText("optional background picture")
+        b = QPushButton("Choose…")
+        b.clicked.connect(self._pick_image)
+        pic.addWidget(self.image, 1)
+        pic.addWidget(b)
+        w = QWidget()
+        w.setLayout(pic)
+        f1.addRow("Picture", w)
+        self.secs = QDoubleSpinBox()
+        self.secs.setRange(0.5, 30.0)
+        self.secs.setSuffix(" s")
+        self.secs.setValue(float(match.intro.seconds))
+        f1.addRow("On screen for", self.secs)
+        lay.addWidget(g1)
+
+        g2 = QGroupBox("Music")
+        f2 = QFormLayout(g2)
+        row = QHBoxLayout()
+        self.audio = QLineEdit(match.audio.path)
+        self.audio.setPlaceholderText("no music")
+        ab = QPushButton("Choose…")
+        ab.clicked.connect(self._pick_audio)
+        row.addWidget(self.audio, 1)
+        row.addWidget(ab)
+        w2 = QWidget()
+        w2.setLayout(row)
+        f2.addRow("Track", w2)
+        self.gain = QDoubleSpinBox()
+        self.gain.setRange(0.0, 1.0)
+        self.gain.setSingleStep(0.05)
+        self.gain.setValue(float(match.audio.gain))
+        f2.addRow("Level", self.gain)
+        self.duck = QCheckBox("Drop the music while a clip has sound of its own")
+        self.duck.setChecked(bool(match.audio.duck))
+        f2.addRow(self.duck)
+        lay.addWidget(g2)
+
+        g3 = QGroupBox("Output")
+        f3 = QFormLayout(g3)
+        from PySide6.QtWidgets import QComboBox
+        self.preset = QComboBox()
+        for p in outputs.PRESETS:
+            if p.key != "custom":
+                self.preset.addItem(p.name, p.key)
+        i = self.preset.findData(match.export.preset or "youtube")
+        self.preset.setCurrentIndex(max(0, i))
+        f3.addRow("Preset", self.preset)
+        self.crf = QSpinBox()
+        self.crf.setRange(14, 32)
+        self.crf.setValue(int(match.export.crf or 20))
+        self.crf.setToolTip("Lower is better quality and a bigger file.")
+        f3.addRow("Quality", self.crf)
+        self.note = QLabel("")
+        self.note.setWordWrap(True)
+        self.note.setStyleSheet("color:#9ab")
+        f3.addRow(self.note)
+        self.preset.currentIndexChanged.connect(self._note)
+        lay.addWidget(g3)
+        self._note()
+
+        bb = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
+        bb.button(QDialogButtonBox.Ok).setText("Export…")
+        bb.accepted.connect(self.accept)
+        bb.rejected.connect(self.reject)
+        lay.addWidget(bb)
+
+    def _note(self):
+        p = next((x for x in outputs.PRESETS if x.key == self.preset.currentData()), None)
+        n = len(self.m.ordered())
+        extra = ""
+        if p is not None and p.key == "instagram":
+            extra = ("  Instagram does not push a reel over 3 minutes to people who do not follow you, "
+                     "so a long match may be worth splitting.")
+        self.note.setText((p.note if p else "") + extra + f"  ({n} entr{'y' if n == 1 else 'ies'} ticked.)")
+
+    def _pick_image(self):
+        f, _ = QFileDialog.getOpenFileName(self, "Title card picture", "",
+                                           "Pictures (*.png *.jpg *.jpeg *.webp);;All files (*)")
+        if f:
+            self.image.setText(f)
+
+    def _pick_audio(self):
+        f, _ = QFileDialog.getOpenFileName(self, "Music", "",
+                                           "Audio (*.mp3 *.m4a *.aac *.wav *.flac *.ogg);;All files (*)")
+        if f:
+            self.audio.setText(f)
+
+    def apply(self):
+        m = self.m
+        m.intro.enabled = self.intro_on.isChecked()
+        m.intro.title = self.title.text().strip()
+        m.intro.subtitle = self.subtitle.text().strip()
+        m.intro.image = self.image.text().strip()
+        m.intro.seconds = float(self.secs.value())
+        m.audio.path = self.audio.text().strip()
+        m.audio.gain = float(self.gain.value())
+        m.audio.duck = self.duck.isChecked()
+        key = self.preset.currentData()
+        p = next((x for x in outputs.PRESETS if x.key == key), None)
+        m.export.preset = key
+        m.export.crf = int(self.crf.value())
+        if p is not None:
+            m.export.max_height = p.height
+            m.export.max_fps = p.max_fps or 30
+            m.export.aspect = p.aspect
+
+
+class MatchWindow(QMainWindow):
+    """One match. `open_stage` is handed in by the editor so this window never imports it."""
+
+    def __init__(self, parent=None, open_stage: Optional[Callable[[str], None]] = None):
+        super().__init__(parent)
+        self.setWindowTitle("Match")
+        self.resize(940, 620)
+        self.m = Match()
+        self.path = ""
+        self.open_stage = open_stage
+        self.history = hist.History()
+        self._pending = None
+        self._loading = False
+        self._build()
+        self.saver = autosave.AutoSaver(self._body, key="match", interval=45.0)
+        self._refresh()
+
+    # ----------------------------------------------------------------- ui
+    def _build(self):
+        w = QWidget()
+        v = QVBoxLayout(w)
+        head = QFormLayout()
+        self.name = QLineEdit()
+        self.club = QLineEdit()
+        self.date = QLineEdit()
+        self.date.setPlaceholderText("e.g. 2026-12-20")
+        for lab, e in (("Match", self.name), ("Club", self.club), ("Date", self.date)):
+            e.textEdited.connect(self._head_edited)
+            head.addRow(lab, e)
+        v.addLayout(head)
+
+        self.table = QTableWidget(0, len(COLS))
+        self.table.setHorizontalHeaderLabels(COLS)
+        self.table.verticalHeader().setVisible(False)
+        self.table.setSelectionBehavior(QAbstractItemView.SelectRows)
+        self.table.setSelectionMode(QAbstractItemView.SingleSelection)
+        h = self.table.horizontalHeader()
+        h.setSectionResizeMode(1, QHeaderView.Stretch)
+        for c in (0, 2, 3, 4, 5, 6):
+            h.setSectionResizeMode(c, QHeaderView.ResizeToContents)
+        self.table.itemDoubleClicked.connect(lambda _i: self.open_selected())
+        self.table.itemChanged.connect(self._renamed)   # once; _refresh guards with _loading
+        v.addWidget(self.table, 1)
+
+        row = QHBoxLayout()
+        for text, slot, tip in (
+                ("Add stage…", self.add_stage, "Add a stage you have already analysed and saved"),
+                ("New stage…", self.new_stage, "Make an empty stage beside this match and open it"),
+                ("Add clip…", self.add_clip, "A video that is not a stage: an outro, bloopers, a drone pass"),
+                ("Open", self.open_selected, "Open the selected stage in the analysis window"),
+                ("Remove", self.remove_selected, "Take it out of the match (the file is left alone)"),
+                ("Up", lambda: self.nudge(-1), "Move it earlier in the film"),
+                ("Down", lambda: self.nudge(1), "Move it later in the film"),
+                ("Relink…", self.relink_selected, "Point this entry at the file's new home")):
+            b = QPushButton(text)
+            b.setToolTip(tip)
+            b.clicked.connect(slot)
+            row.addWidget(b)
+        row.addStretch(1)
+        ex = QPushButton("Export match…")
+        ex.clicked.connect(self.export)
+        row.addWidget(ex)
+        v.addLayout(row)
+        self.status = QLabel("")
+        self.status.setStyleSheet("color:#9ab")
+        v.addWidget(self.status)
+        self.setCentralWidget(w)
+
+        def act(menu, text, slot, key=None):
+            a = QAction(text, self)
+            if key:
+                a.setShortcut(QKeySequence(key))
+            a.triggered.connect(slot)
+            menu.addAction(a)
+            self.addAction(a)
+            return a
+
+        m = self.menuBar().addMenu("&File")
+        act(m, "New match", self.new_match, "Ctrl+N")
+        act(m, "Open match…", self.open_match, "Ctrl+O")
+        act(m, "Save match", self.save, "Ctrl+S")
+        act(m, "Save match as…", lambda: self.save(True), "Ctrl+Shift+S")
+        m.addSeparator()
+        act(m, "Export match…", self.export)
+        e = self.menuBar().addMenu("&Edit")
+        self.act_undo = act(e, "Undo", self.undo, "Ctrl+Z")
+        self.act_redo = act(e, "Redo", self.redo, "Ctrl+Shift+Z")
+
+    # ------------------------------------------------------------- history
+    def _state(self) -> dict:
+        return self.m.state()
+
+    def _body(self) -> str:
+        self.m.history = self.history.to_blob()
+        return self.m.to_json()
+
+    def begin_edit(self, label="edit"):
+        if self._pending is None and not self._loading:
+            self._pending = (self._state(), label)
+
+    def commit_edit(self):
+        if not self._pending:
+            return
+        old, label = self._pending
+        self._pending = None
+        if self.history.push(old, self._state(), label):
+            self.saver.touch()
+        self._update_actions()
+
+    def _apply_state(self, state: dict):
+        base, blob = self.m.base_dir, self.m.history
+        self.m = Match.from_json(json.dumps(state), base)
+        self.m.history = blob
+        self._refresh()
+
+    def undo(self):
+        self._pending = None
+        s = self.history.undo(self._state())
+        if s is None:
+            self.status.setText("Nothing left to undo.")
+            return
+        self._apply_state(s)
+        self.saver.touch()
+
+    def redo(self):
+        self._pending = None
+        s = self.history.redo(self._state())
+        if s is None:
+            self.status.setText("Nothing to redo.")
+            return
+        self._apply_state(s)
+        self.saver.touch()
+
+    def _update_actions(self):
+        self.act_undo.setEnabled(self.history.can_undo())
+        self.act_redo.setEnabled(self.history.can_redo())
+
+    # --------------------------------------------------------------- edits
+    def _head_edited(self):
+        self.begin_edit("match details")
+        self.m.name = self.name.text().strip()
+        self.m.club = self.club.text().strip()
+        self.m.date = self.date.text().strip()
+        self.commit_edit()
+
+    def _row(self) -> int:
+        return self.table.currentRow()
+
+    def add_stage(self):
+        start = self.m.base_dir or ""
+        files, _ = QFileDialog.getOpenFileNames(self, "Add stages", start, STAGE_FILTER)
+        if not files:
+            return
+        self.begin_edit("add stage")
+        for f in files:
+            self.m.add_stage(f)
+        self.commit_edit()
+        self._refresh()
+
+    def new_stage(self):
+        if not self.path:
+            QMessageBox.information(self, "Save the match first",
+                                    "Save the match somewhere first, so the new stage can go beside it.")
+            return
+        name, _ = QFileDialog.getSaveFileName(self, "New stage", self.m.base_dir, STAGE_FILTER)
+        if not name:
+            return
+        if not name.endswith(".json"):
+            name += ".ipsc.json"
+        autosave.atomic_write(name, Project().to_json())
+        self.begin_edit("new stage")
+        self.m.add_stage(name)
+        self.commit_edit()
+        self._refresh()
+        if self.open_stage:
+            self.open_stage(name)
+
+    def add_clip(self):
+        files, _ = QFileDialog.getOpenFileNames(self, "Add clips", self.m.base_dir or "", VIDEO_FILTER)
+        if not files:
+            return
+        self.begin_edit("add clip")
+        for f in files:
+            self.m.add_clip(f, label=os.path.splitext(os.path.basename(f))[0])
+        self.commit_edit()
+        self._refresh()
+
+    def open_selected(self):
+        i = self._row()
+        if i < 0:
+            return
+        e = self.m.entries[i]
+        if e.kind != KIND_STAGE:
+            QMessageBox.information(self, "Not a stage",
+                                    "That is an extra clip, not an analysed stage, so there is nothing "
+                                    "to open in the analysis window.")
+            return
+        if not e.exists(self.m.base_dir):
+            QMessageBox.warning(self, "File missing", "That stage file is not where the match expects it. "
+                                                      "Use Relink to point at its new home.")
+            return
+        if self.open_stage:
+            self.open_stage(e.abs_path(self.m.base_dir))
+
+    def remove_selected(self):
+        i = self._row()
+        if i < 0:
+            return
+        self.begin_edit("remove entry")
+        self.m.remove(i)
+        self.commit_edit()
+        self._refresh()
+        self.table.selectRow(min(i, self.table.rowCount() - 1))
+
+    def nudge(self, d: int):
+        i = self._row()
+        if i < 0:
+            return
+        j = max(0, min(len(self.m.entries) - 1, i + d))
+        if i == j:
+            return
+        self.begin_edit("reorder")
+        self.m.move(i, j)
+        self.commit_edit()
+        self._refresh()
+        self.table.selectRow(j)
+
+    def relink_selected(self):
+        i = self._row()
+        if i < 0:
+            return
+        e = self.m.entries[i]
+        filt = STAGE_FILTER if e.kind == KIND_STAGE else VIDEO_FILTER
+        f, _ = QFileDialog.getOpenFileName(self, "Find this entry", self.m.base_dir or "", filt)
+        if not f:
+            return
+        self.begin_edit("relink")
+        self.m.relink(e, f)
+        self.commit_edit()
+        self._refresh()
+
+    # --------------------------------------------------------------- table
+    def _refresh(self):
+        self._loading = True
+        self.name.setText(self.m.name)
+        self.club.setText(self.m.club)
+        self.date.setText(self.m.date)
+        self.table.setRowCount(len(self.m.entries))
+        for r, e in enumerate(self.m.entries):
+            tick = QCheckBox()
+            tick.setChecked(e.include)
+            tick.setToolTip("Include this in the next export")
+            tick.toggled.connect(lambda v, _e=e: self._set(_e, "include", v, "include"))
+            self.table.setCellWidget(r, 0, tick)
+
+            name = QTableWidgetItem(e.display(self.m.base_dir))
+            if e.kind == KIND_CLIP:
+                name.setFlags(name.flags() | Qt.ItemIsEditable)
+                name.setToolTip("Double-click the Name cell to rename this clip - it is your own label.")
+            self.table.setItem(r, 1, name)
+            self.table.setItem(r, 2, QTableWidgetItem("Stage" if e.kind == KIND_STAGE else "Clip"))
+
+            if e.kind == KIND_CLIP:
+                for col, attr, tip in ((3, "trim_in", "Drop this many seconds from the start"),
+                                       (4, "trim_out", "Stop here, in seconds from the clip's start; "
+                                                       "0 runs to the end")):
+                    sp = QDoubleSpinBox()
+                    sp.setRange(0.0, 36000.0)
+                    sp.setDecimals(2)
+                    sp.setSuffix(" s")
+                    sp.setToolTip(tip)
+                    sp.setValue(float(getattr(e, attr)))
+                    sp.valueChanged.connect(lambda v, _e=e, _a=attr: self._set(_e, _a, float(v), "trim"))
+                    self.table.setCellWidget(r, col, sp)
+            else:
+                for col in (3, 4):
+                    it = QTableWidgetItem("—")
+                    it.setToolTip("A stage is trimmed in its own export settings.")
+                    self.table.setItem(r, col, it)
+
+            gain = QDoubleSpinBox()
+            gain.setRange(0.0, 2.0)
+            gain.setSingleStep(0.05)
+            gain.setDecimals(2)
+            gain.setToolTip("Sound level for this entry: 1.00 as recorded, 0 silent, above 1 louder.")
+            gain.setValue(float(e.gain))
+            gain.valueChanged.connect(lambda v, _e=e: self._set(_e, "gain", float(v), "level"))
+            self.table.setCellWidget(r, 5, gain)
+
+            miss = QTableWidgetItem("missing" if not e.exists(self.m.base_dir) else "")
+            self.table.setItem(r, 6, miss)
+        self._loading = False       # _renamed ignores everything until this point
+        n = len(self.m.ordered())
+        miss = len(self.m.missing())
+        self.status.setText(f"{n} of {len(self.m.entries)} ticked for export"
+                            + (f" · {miss} file{'s' if miss != 1 else ''} missing" if miss else ""))
+        self._update_actions()
+        self.setWindowTitle(f"Match – {self.m.name or default_name(self.path) if self.path else 'untitled'}")
+
+    def _renamed(self, item: QTableWidgetItem):
+        if self._loading or item.column() != 1:
+            return
+        e = self.m.entries[item.row()]
+        if e.kind != KIND_CLIP:
+            return
+        self._set(e, "label", item.text().strip(), "rename")
+
+    def _set(self, entry, attr, value, label):
+        if self._loading or getattr(entry, attr) == value:
+            return
+        self.begin_edit(label)
+        setattr(entry, attr, value)
+        self.commit_edit()
+        if attr in ("include", "label"):
+            n = len(self.m.ordered())
+            self.status.setText(f"{n} of {len(self.m.entries)} ticked for export")
+
+    # ------------------------------------------------------------- the file
+    def new_match(self):
+        if not self.confirm_close():
+            return
+        self.m, self.path = Match(), ""
+        self.history = hist.History()
+        self.saver.set_path(None)
+        self._refresh()
+
+    def open_match(self):
+        if not self.confirm_close():
+            return
+        f, _ = QFileDialog.getOpenFileName(self, "Open match", "", MATCH_FILTER)
+        if not f:
+            return
+        self.load(f)
+
+    def load(self, path: str):
+        self.m = Match.load(path)
+        self.path = path
+        self.history = hist.History.from_blob(self.m.history)
+        self.saver.key = default_name(path)
+        self.saver.set_path(path)
+        self.saver.clean()
+        self._refresh()
+
+    def save(self, as_new: bool = False) -> bool:
+        if as_new or not self.path:
+            start = self.path or (self.m.name or "match") + SUFFIX
+            f, _ = QFileDialog.getSaveFileName(self, "Save match", start, MATCH_FILTER)
+            if not f:
+                return False
+            if not f.endswith(".json"):
+                f += SUFFIX
+            self.path = f
+        self.commit_edit()
+        self.history.mark_saved()
+        self.m.history = self.history.to_blob()
+        self.m.save(self.path)
+        self.saver.key = default_name(self.path)
+        self.saver.set_path(self.path)
+        self.saver.clean()
+        self.status.setText(f"Saved {os.path.basename(self.path)}")
+        self._refresh()
+        return True
+
+    def confirm_close(self) -> bool:
+        if not self.m.entries and not self.m.name:
+            return True
+        if self.path and not self.saver.dirty:
+            return True
+        box = QMessageBox(self)
+        box.setWindowTitle("Save the match?")
+        box.setIcon(QMessageBox.Warning)
+        box.setText(f"“{self.m.name or 'This match'}” has changes that are not saved.")
+        box.setInformativeText("Any stage open in the analysis window is saved separately, and will be "
+                               "offered when you close that window.")
+        box.setStandardButtons(QMessageBox.Save | QMessageBox.Discard | QMessageBox.Cancel)
+        box.setDefaultButton(QMessageBox.Save)
+        c = box.exec()
+        if c == QMessageBox.Cancel:
+            return False
+        return self.save() if c == QMessageBox.Save else True
+
+    def closeEvent(self, e):
+        if not self.confirm_close():
+            e.ignore()
+            return
+        self.saver.save_now("force")
+        super().closeEvent(e)
+
+    # ------------------------------------------------------------- export
+    def export(self):
+        if not self.m.ordered():
+            QMessageBox.information(self, "Nothing to export",
+                                    "Tick at least one stage or clip first.")
+            return
+        dlg = MatchExportDialog(self.m, self)
+        if dlg.exec() != QDialog.Accepted:
+            return
+        self.begin_edit("export settings")
+        dlg.apply()
+        self.commit_edit()
+        base = (self.m.name or default_name(self.path) or "match").replace(" ", "_")
+        out, _ = QFileDialog.getSaveFileName(self, "Export match", f"{base}.mp4",
+                                             "Video (*.mp4);;All files (*)")
+        if not out:
+            return
+        from ..match_export import export_match
+        prog = QProgressDialog("Starting…", "Cancel", 0, 100, self)
+        prog.setWindowTitle("Exporting the match")
+        prog.setWindowModality(Qt.WindowModal)
+        prog.setMinimumDuration(0)
+        prog.setValue(0)
+        try:
+            export_match(self.m, out,
+                         progress=lambda f, msg: (prog.setValue(int(f * 100)), prog.setLabelText(msg)),
+                         cancel=prog.wasCanceled)
+        except Exception as e:                      # ffmpeg and missing files both land here
+            prog.close()
+            QMessageBox.warning(self, "Export stopped", str(e))
+            return
+        prog.setValue(100)
+        prog.close()
+        self.status.setText(f"Exported {os.path.basename(out)}")

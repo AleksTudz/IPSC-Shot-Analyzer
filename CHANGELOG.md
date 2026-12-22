@@ -13,6 +13,21 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ---
 
+## [1.17.0] - 2026-12-22
+
+### Added
+- **The match window** (**Ctrl+M**): the stages of a match in order, with extra clips among them. Add stages
+  you already analysed, or save the match and let **New stage…** make one beside it and open it. Tick what
+  goes into the next export, reorder, rename a clip, relink a file that moved. Double-clicking a stage opens
+  it in the analysis window.
+- **Extra clips can be trimmed** from the start and the end, and **every entry has its own sound level** -
+  stages included, so a loud stage can be brought down next to a quiet one. A stage's level is applied by
+  re-encoding its audio alone; the picture is copied untouched.
+- **Export match…** - title card, music bed with ducking, and the output preset for the whole film.
+- Undo and redo in the match window, from the same engine the editor uses: reordering, ticking, trimming,
+  levels, adding and removing all step back.
+- Autosave and a save prompt on closing the match window, matching the editor's.
+
 ## [1.16.0] - 2026-12-22
 
 ### Added
