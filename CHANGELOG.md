@@ -26,7 +26,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **Export match…** - title card, music bed with ducking, and the output preset for the whole film.
 - Undo and redo in the match window, from the same engine the editor uses: reordering, ticking, trimming,
   levels, adding and removing all step back.
-- Autosave and a save prompt on closing the match window, matching the editor's.
+- Autosave and a save prompt on closing the match window. It covers the match **and** whatever stage is open
+  in the analysis window, in one dialog rather than two in a row, and Save saves both. Backing out of either
+  file dialog leaves the window open.
 
 ## [1.16.0] - 2026-12-22
 

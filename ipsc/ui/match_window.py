@@ -523,23 +523,43 @@ class MatchWindow(QMainWindow):
         self._refresh()
         return True
 
+    def _editor(self):
+        """The analysis window this match was opened from, if it is still around."""
+        p = self.parent()
+        return p if hasattr(p, "unsaved_reason") else None
+
     def confirm_close(self) -> bool:
-        if not self.m.entries and not self.m.name:
+        """Ask once about the match and about whatever stage is open, rather than twice over."""
+        ed = self._editor()
+        stage_why = ed.unsaved_reason() if ed is not None else ""
+        match_dirty = (self.m.entries or self.m.name) and (not self.path or self.saver.dirty)
+        if not match_dirty and not stage_why:
             return True
-        if self.path and not self.saver.dirty:
-            return True
+        bits = []
+        if match_dirty:
+            bits.append(f"“{self.m.name or 'This match'}” has changes that are not saved.")
+        if stage_why:
+            name = (ed.project.stage_name or "the open stage") if ed.project else "the open stage"
+            bits.append(f"“{name}” is open in the analysis window. {stage_why}")
         box = QMessageBox(self)
-        box.setWindowTitle("Save the match?")
+        box.setWindowTitle("Save before closing?")
         box.setIcon(QMessageBox.Warning)
-        box.setText(f"“{self.m.name or 'This match'}” has changes that are not saved.")
-        box.setInformativeText("Any stage open in the analysis window is saved separately, and will be "
-                               "offered when you close that window.")
+        box.setText(bits[0])
+        box.setInformativeText(("\n\n".join(bits[1:]) + "\n\nSave will save "
+                                + ("both." if len(bits) > 1 else "it.")) if len(bits) > 1
+                               else "Analysing takes a while - saving is cheap.")
         box.setStandardButtons(QMessageBox.Save | QMessageBox.Discard | QMessageBox.Cancel)
         box.setDefaultButton(QMessageBox.Save)
         c = box.exec()
         if c == QMessageBox.Cancel:
             return False
-        return self.save() if c == QMessageBox.Save else True
+        if c != QMessageBox.Save:
+            return True
+        if stage_why and ed is not None:
+            ed.save_project()
+            if ed.unsaved_reason():          # they backed out of the stage's file dialog
+                return False
+        return self.save() if match_dirty else True
 
     def closeEvent(self, e):
         if not self.confirm_close():

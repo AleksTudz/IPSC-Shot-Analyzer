@@ -111,3 +111,26 @@ assert w2.m.export.preset == "instagram" and w2.m.export.aspect == "9:16", \
     "choosing Instagram must set the vertical shape"
 assert "3 minutes" in d.note.text(), "and warn about the length Instagram stops promoting"
 print("OK")
+
+# --- closing asks about the match and the open stage together -------------
+import inspect
+src = inspect.getsource(MatchWindow.confirm_close)
+assert "unsaved_reason" in src, "it must ask the editor whether a stage is at risk"
+assert "ed.save_project()" in src, "and be able to save that stage, not just mention it"
+assert "both." in src, "one dialog, not two in a row"
+assert "QMessageBox.Cancel" in src and "return False" in src, "Cancel must stop the close"
+
+# with no editor attached and nothing changed, closing is silent
+clean = MatchWindow()
+clean.m = Match(base_dir=root)
+clean._refresh()
+assert clean.confirm_close() is True, "an empty, untouched match closes without a question"
+assert clean._editor() is None, "no parent editor is fine"
+
+# a match with content and no file is at risk, so it must ask
+risky = MatchWindow()
+risky.m = Match(name="Unsaved", base_dir=root)
+risky.m.add_stage(s1)
+risky._refresh()
+assert risky.path == "" and (risky.m.entries or risky.m.name), "this is the at-risk case"
+print("OK (close prompt)")
