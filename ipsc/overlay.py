@@ -76,11 +76,47 @@ def text_box_h(f: QFont) -> float:
     return fm.ascent() + fm.descent()
 
 
+MIN_FIT = 0.52          # how far a font may be shrunk to fit before anything is cut
+
+
+def fit_font(f: QFont, s: str, max_w: float, floor: float = MIN_FIT) -> QFont:
+    """The same font, small enough that `s` fits in `max_w` - down to `floor` of its size.
+
+    Shrinking beats cutting. A club name read as "S:T ESKIL..." tells you nothing and is
+    wrong on screen for the club, where a couple of points smaller is barely noticeable.
+    """
+    if max_w is None or max_w <= 0:
+        return f
+    w = QFontMetricsF(f).horizontalAdvance(s)
+    if w <= max_w or w <= 0:
+        return f
+    size = f.pointSizeF() if f.pointSizeF() > 0 else float(f.pixelSize())
+    use_px = f.pointSizeF() <= 0
+    want = max(size * floor, size * float(max_w) / float(w))
+    g = QFont(f)
+    for _ in range(8):                      # letter spacing is not linear in size, so close in
+        if use_px:
+            g.setPixelSize(max(1, int(round(want))))
+        else:
+            g.setPointSizeF(max(1.0, want))
+        if QFontMetricsF(g).horizontalAdvance(s) <= max_w or want <= size * floor + 1e-6:
+            break
+        want = max(size * floor, want * 0.94)
+    return g
+
+
 def draw_text(p: QPainter, x: float, y: float, s: str, f: QFont, color: QColor, align=Qt.AlignLeft,
-              max_w: Optional[float] = None) -> float:
-    """y = top of the text box. Returns drawn width."""
+              max_w: Optional[float] = None, shrink: bool = False, elide: bool = True,
+              floor: float = MIN_FIT) -> float:
+    """y = top of the text box. Returns drawn width.
+
+    With `shrink`, text too wide for `max_w` is made smaller rather than cut. With
+    `elide=False` it is never cut at all - for text that means nothing abbreviated.
+    """
+    if max_w is not None and shrink:
+        f = fit_font(f, s, max_w, floor)
     fm = QFontMetricsF(f)
-    if max_w is not None and fm.horizontalAdvance(s) > max_w:
+    if max_w is not None and elide and fm.horizontalAdvance(s) > max_w:
         s = fm.elidedText(s, Qt.ElideRight, max_w)
     w = fm.horizontalAdvance(s)
     if align == Qt.AlignRight:
@@ -1135,7 +1171,9 @@ def draw_result_card(p: QPainter, sty: Style, r: QRectF, track: Track, idx: int,
     clogo = sty.image(sh.club_logo_id) if end.show_logo else None
     if clogo:
         ix += sty.draw_image(p, clogo, ix, y, 28 * s) + 10 * s
-    draw_text(p, ix, y, info, sty.font(23 * s, "b", spacing=0.8 * s), sty.col("text"), max_w=(x1 - x0) * 0.62)
+    # No cap: the club is written out in full, at its proper size. "S:T ESKIL..." is simply
+    # wrong on screen for that club, and nothing else is laid out in this space to compete.
+    draw_text(p, ix, y, info, sty.font(23 * s, "b", spacing=0.8 * s), sty.col("text"))
     draw_text(p, x1, y + 3 * s, f"{sport} STAGE SCORE", sty.font(17 * s, "sb", spacing=1.3 * s), sty.col("label"),
               Qt.AlignRight)
     y += 48 * s
