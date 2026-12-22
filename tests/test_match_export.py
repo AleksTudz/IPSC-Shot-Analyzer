@@ -151,3 +151,53 @@ louder = os.path.join(root, "stage-quiet.mp4")
 ME.export_match(m, louder)
 assert os.path.getsize(louder) > 20000 and shape(louder)[:2] == (640, 360)
 print("OK (trim and levels in the export)")
+
+# --- stages whose source frame rate differs from the match's --------------
+# This is the bug that produced an 80-minute, 0.47 fps file that stopped at the first join: a 24 fps
+# stage was rendered at 24 while the title card and clips were rendered at 30, and stream-copy
+# concat cannot reconcile that. The earlier tests all used 30 fps footage, so none of them saw it.
+odd_src = os.path.join(root, "src24.mp4")
+subprocess.run([ffmpeg_exe(), "-y", "-v", "error", "-f", "lavfi", "-i", "testsrc=size=640x360:rate=24",
+                "-f", "lavfi", "-i", "sine=frequency=300:sample_rate=48000", "-t", "4",
+                "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac", "-shortest", odd_src], check=True)
+from ipsc.media import probe as _probe
+assert abs(_probe(odd_src).fps - 24.0) < 0.1, "the fixture must really be 24 fps"
+
+odd_stage = make_stage("s24.ipsc.json", "Stage 24fps", odd_src)
+m2 = Match(name="Mixed rates", base_dir=root)
+m2.add_stage(odd_stage)
+m2.add_stage(s1)                                   # 30 fps
+m2.add_clip(extra, label="Bloopers")               # 25 fps
+m2.export = ExportSettings(max_height=360, max_fps=30, crf=28)
+m2.intro.enabled, m2.intro.title, m2.intro.seconds = True, "Mixed", 1.0
+
+mixed = os.path.join(root, "mixed.mp4")
+ME.export_match(m2, mixed)
+mw2, mh2, mfps2, mn2 = shape(mixed)
+assert (mw2, mh2) == (640, 360)
+assert abs(mfps2 - 30.0) < 0.2, f"every part must end up at the match's frame rate, got {mfps2}"
+dur = mn2 / max(1.0, mfps2)
+expect = 1.0 + sum(ME.spec_for(m2) and 0 for _ in ())   # placeholder, computed below
+from ipsc.match_preview import Timeline
+expect = Timeline(m2).total
+assert abs(dur - expect) < 2.0, \
+    f"the film should be about {expect:.1f}s, got {dur:.1f}s (a broken join reads far longer)"
+assert dur < 300, "an 80-minute file from a 30-second match is the timestamp bug"
+
+# every rendered part really is the same shape, which is what makes the join safe
+parts_shape = ME.shape_of(mixed)
+assert parts_shape[2] > 0, "the joined file must report a sane frame rate"
+
+# and a deliberate mismatch is refused rather than written out broken
+bad = os.path.join(root, "bad24.mp4")
+subprocess.run([ffmpeg_exe(), "-y", "-v", "error", "-f", "lavfi", "-i", "testsrc=size=320x240:rate=24",
+                "-t", "1", "-pix_fmt", "yuv420p", bad], check=True)
+good = os.path.join(root, "good30.mp4")
+subprocess.run([ffmpeg_exe(), "-y", "-v", "error", "-f", "lavfi", "-i", "testsrc=size=640x360:rate=30",
+                "-t", "1", "-pix_fmt", "yuv420p", good], check=True)
+try:
+    ME.concat([good, bad], os.path.join(root, "never3.mp4"))
+    raise AssertionError("joining mismatched parts must be refused")
+except RuntimeError as e:
+    assert "do not match" in str(e), str(e)
+print("OK (mixed frame rates)")

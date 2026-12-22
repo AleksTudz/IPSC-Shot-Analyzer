@@ -54,12 +54,18 @@ def playable(path: str) -> None:
 
 
 def export_video(project: Project, out_path: str, progress: Optional[Callable[[float, str], None]] = None,
-                 cancel: Optional[Callable[[], bool]] = None, force_audio: bool = False):
+                 cancel: Optional[Callable[[], bool]] = None, force_audio: bool = False,
+                 force_fps: float = 0.0):
     """Render one stage.
 
     force_audio adds a silent track when the video has none. Joining a match copies streams rather
     than re-encoding, and that only works if every part has the same streams - so a silent stage
     still needs an audio track to sit next to one that has sound.
+
+    force_fps pins the output frame rate exactly, up or down. max_fps only ever caps, which is
+    right for a stage on its own but wrong inside a match: a 24 fps stage next to a 30 fps title
+    card cannot be joined by copying streams, and the result is a file with nonsense timestamps
+    that plays until the first join and then stops.
     """
     n = 2 if project.mode == "sbs" else 1
     tracks = project.tracks[:n]
@@ -78,7 +84,8 @@ def export_video(project: Project, out_path: str, progress: Optional[Callable[[f
     start, end_action, end_all = comp.tau_range()
     fps = infos[0].fps
     cap_fps = project.export.max_fps
-    out_fps = float(cap_fps) if cap_fps and cap_fps < fps else fps
+    out_fps = float(force_fps) if force_fps else (
+        float(cap_fps) if cap_fps and cap_fps < fps else fps)
     total = int((end_all - start) * fps)
     W, H = comp.W, comp.H
     # a vertical output is a reframe of the composed picture, not a different composition: the
@@ -110,7 +117,7 @@ def export_video(project: Project, out_path: str, progress: Optional[Callable[[f
         cmd += ["-map", "0:v"]
     ex = project.export
     cmd += encode_args(ex, W, H, out_fps, end_all - start, bool(audio_inputs))
-    if out_fps < fps - 0.01:                      # frame-rate cap: ffmpeg drops the extra frames
+    if force_fps or out_fps < fps - 0.01:         # pinned exactly, or capped by dropping frames
         cmd += ["-r", f"{out_fps:.6f}"]
     cmd += ["-movflags", "+faststart", out_path]
 

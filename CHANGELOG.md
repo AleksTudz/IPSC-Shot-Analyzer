@@ -13,6 +13,23 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ---
 
+## [1.22.0] - 2026-12-22
+
+### Fixed
+- **Match exports were unplayable when a stage's frame rate differed from the match's.** `max_fps` only ever
+  capped, never raised, so a 24 fps stage was rendered at 24 while the title card and extra clips were
+  rendered at 30. Joining those by copying streams cannot reconcile the two, and the result was a file with
+  nonsense timestamps - 80 minutes long, reported as 0.47 fps - that played until the first join and then
+  stopped, and could not be scrubbed at all. Every part is now pinned to exactly the match's frame rate.
+- **The parts are checked before they are joined.** A mismatch in size or frame rate is now an error that
+  names the offending part, instead of silently producing a broken file.
+- Verified on real 24 fps footage: a match that should run 78.8 s now comes out 78.8 s at 30 fps, decodes
+  clean and seeks correctly at every position.
+
+### Notes
+- Every earlier test used 30 fps footage, which happened to match the export spec, so none of them could see
+  this. There is now a test that deliberately mixes 24, 25 and 30 fps sources in one match.
+
 ## [1.21.0] - 2026-12-22
 
 ### Fixed

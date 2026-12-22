@@ -65,11 +65,13 @@ def render_stage(entry: Entry, match: Match, out_path: str,
     pr.export.max_fps = int(fps)
     pr.export.size_mode = outputs.MODE_QUALITY
     pr.export.crf = int(match.export.crf or 20)
+    # fps is pinned, not capped: a 24 fps stage beside a 30 fps title card cannot be joined by
+    # copying streams, and the join produces a file that stops at the first boundary
     if abs(float(entry.gain) - 1.0) < 1e-6:
-        export_video(pr, out_path, progress=progress, cancel=cancel, force_audio=True)
+        export_video(pr, out_path, progress=progress, cancel=cancel, force_audio=True, force_fps=fps)
         return out_path
     raw = out_path + ".raw.mp4"
-    export_video(pr, raw, progress=progress, cancel=cancel, force_audio=True)
+    export_video(pr, raw, progress=progress, cancel=cancel, force_audio=True, force_fps=fps)
     try:
         apply_gain(raw, entry.gain, out_path)
     finally:
@@ -193,10 +195,35 @@ def intro_text_box(intro, w: int, h: int):
     return y, w / 2, Qt.AlignHCenter
 
 
+def shape_of(path: str):
+    """(width, height, fps) as the container reports them."""
+    import cv2
+    c = cv2.VideoCapture(path)
+    try:
+        return (int(c.get(cv2.CAP_PROP_FRAME_WIDTH)), int(c.get(cv2.CAP_PROP_FRAME_HEIGHT)),
+                round(float(c.get(cv2.CAP_PROP_FPS) or 0.0), 2))
+    finally:
+        c.release()
+
+
 def concat(parts: List[str], out_path: str) -> str:
-    """Join by copying streams - no second compression pass."""
+    """Join by copying streams - no second compression pass.
+
+    Copying only works when every part has the same shape and frame rate. A mismatch does not fail
+    here, it produces a file with nonsense timestamps that plays up to the first join and then
+    stops, so the parts are checked first and a mismatch is an error rather than a bad file.
+    """
     if not parts:
         raise RuntimeError("Nothing to export: no entries are ticked.")
+    shapes = {p: shape_of(p) for p in parts}
+    first = shapes[parts[0]]
+    odd = [p for p in parts if shapes[p] != first]
+    if odd:
+        got = ", ".join(f"{os.path.basename(p)} {shapes[p][0]}x{shapes[p][1]} @ {shapes[p][2]}" for p in odd)
+        raise RuntimeError(
+            f"The parts of this match do not match each other, so they cannot be joined without "
+            f"re-encoding: expected {first[0]}x{first[1]} @ {first[2]} fps, but got {got}. "
+            f"This is a bug - please report it with the stage files.")
     lst = out_path + ".parts.txt"
     with open(lst, "w", encoding="utf-8") as f:
         for p in parts:
