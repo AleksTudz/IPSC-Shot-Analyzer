@@ -83,6 +83,14 @@ def selftest() -> int:
 def main():
     if "--selftest" in sys.argv:
         sys.exit(selftest())
+    from ipsc import applog, settings as _st
+    # Crashes are recorded whatever the setting says; verbose adds the commentary. Started
+    # before the window, so a failure while building it still lands in the log.
+    applog.install_excepthook()
+    try:
+        applog.setup(bool(_st.get().verbose_log))
+    except Exception:
+        applog.setup(False)
     app = QApplication(sys.argv)
     app.setApplicationName("IPSC Shot Analyzer")
     app.setWindowIcon(app_icon())

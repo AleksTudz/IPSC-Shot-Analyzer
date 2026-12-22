@@ -19,7 +19,7 @@ from PySide6.QtCore import QByteArray, QPointF, QRectF, Qt
 from PySide6.QtGui import (QColor, QFont, QFontDatabase, QFontMetricsF, QImage, QLinearGradient, QPainter,
                            QPainterPath, QPen, QPolygonF, QRadialGradient)
 
-from . import scoring
+from . import brand, scoring
 from .models import (CAMERA_TOPDOWN, LAYOUT_GHOST, MODE_HUD, MODE_SBS, MODE_TOPDOWN, Project, Track,
                      camera_of)
 from . import intro as intro_fx
@@ -348,24 +348,52 @@ def _logo_ref(rc: RC, src: str) -> str:
     return ""
 
 
+ESKILS_BLUE = QColor(9, 48, 82)          # the club's deep sea blue
+
+
 def el_name_plate(p, rc: RC, el: Element, s: float, x=None, y=None):
     sty, sh, pr = rc.sty, rc.track.shooter, el.params
     H = 78 * s
     tag_h = H - 26 * s
     name = sh.name().upper()
     fname = sty.font(42 * s, "xb")
-    tag_w = text_w(fname, name) + tag_h * 0.9
+    show_club = pr.get("show_club", True) and bool(sh.club)
+
+    # S:t Eskils Skyttar supplied their own lettering and their gripen, so a shooter entered
+    # under that club gets both instead of the plain club line.
+    eskils = show_club and brand.is_eskils(sh.club)
+    # Two places it can go: in the name frame beside the shooter, where it needs its dark
+    # edge to read against the gold, or out on the dark panel after the club's own
+    # lettering, where plain white is cleaner.
+    where = str(pr.get("gripen", "frame")).lower()
+    in_frame = eskils and where != "club"
+    # On the club's own deep blue the gripen reads in plain white; the dark rim it needs
+    # against gold would only muddy it here.
+    grip = brand.gripen(int(max(8, tag_h * 0.74)), outline=False) if in_frame else None
+    grip_w = (grip.width() + 16 * s) if grip is not None else 0.0
+
+    name_w = text_w(fname, name) + tag_h * 0.9
+    tag_w = name_w + grip_w
     logo = sty.image(_logo_ref(rc, pr.get("logo", "")))
     logo_w = (tag_h * logo.width() / max(1, logo.height()) + 10 * s) if logo else 0
     lines = []
     if pr.get("show_division", True) and sh.discipline:
-        lines.append((sh.discipline.upper(), sty.font(25 * s, "b", spacing=0.8 * s), sty.col("text"), None))
-    if pr.get("show_club", True) and sh.club:
+        lines.append((sh.discipline.upper(), sty.font(25 * s, "b", spacing=0.8 * s),
+                      sty.col("text"), None, None))
+    if show_club:
         clogo = sty.image(sh.club_logo_id) if pr.get("club_logo", True) else None
-        lines.append((sh.club.upper(), sty.font(20 * s, "sb", spacing=0.8 * s), sty.col("label"), clogo))
+        fclub = sty.font(20 * s, "sb", spacing=0.8 * s)
+        mark = brand.wordmark(int(max(6, text_box_h(fclub))), sty.col("label")) if eskils else None
+        lines.append((sh.club.upper(), fclub, sty.col("label"),
+                      None if mark is not None else clogo, mark))
+    club_grip = (brand.gripen(int(max(8, text_box_h(sty.font(20 * s, "sb")) * 1.7)), outline=False)
+                 if (eskils and not in_frame) else None)
     info_w = 0.0
-    for txt, f, _, im in lines:
-        info_w = max(info_w, text_w(f, txt) + (22 * s if im else 0))
+    for txt, f, _c, im, mark in lines:
+        wline = (mark.width() if mark is not None else text_w(f, txt)) + (22 * s if im else 0)
+        if mark is not None and club_grip is not None:
+            wline += club_grip.width() + 12 * s
+        info_w = max(info_w, wline)
     w = 12 * s + logo_w + tag_w + (16 * s + info_w if lines else 0) + 16 * s
     if x is None:
         return w, H
@@ -375,16 +403,38 @@ def el_name_plate(p, rc: RC, el: Element, s: float, x=None, y=None):
     cx = x + 12 * s
     if logo:
         cx += sty.draw_image(p, logo, cx, y + 10 * s, tag_h) + 10 * s
-    sty.fill(p, cx, y + 10 * s, tag_w, tag_h, rc.color, tag_h * 0.35)
-    draw_text(p, cx + tag_w / 2, y + 10 * s + (tag_h - text_box_h(fname)) / 2, name, fname, sty.col("ink"),
-              Qt.AlignHCenter)
+    if eskils:
+        # The club's own colours: deep sea blue inside, the frame's gold kept as the edge,
+        # and the name in white.
+        tag_r = QRectF(cx, y + 10 * s, tag_w, tag_h)
+        path = sty.path(tag_r.x(), tag_r.y(), tag_r.width(), tag_r.height(), tag_h * 0.35, None)
+        p.fillPath(path, ESKILS_BLUE)
+        p.setPen(QPen(rc.color, max(1.5, 2.4 * s)))
+        p.setBrush(Qt.NoBrush)
+        p.drawPath(path)
+        name_col = QColor(255, 255, 255)
+    else:
+        sty.fill(p, cx, y + 10 * s, tag_w, tag_h, rc.color, tag_h * 0.35)
+        name_col = sty.col("ink")
+    # the name keeps the middle of its own part of the frame; the gripen takes the right
+    draw_text(p, cx + name_w / 2, y + 10 * s + (tag_h - text_box_h(fname)) / 2, name, fname,
+              name_col, Qt.AlignHCenter)
+    if grip is not None:
+        sty.draw_image(p, grip, cx + name_w + 2 * s,
+                       y + 10 * s + (tag_h - grip.height()) / 2, grip.height())
     ix = cx + tag_w + 16 * s
     ly = y + 11 * s
-    for txt, f, col, im in lines:
+    for txt, f, col, im, mark in lines:
         tx = ix
         if im:
             tx += sty.draw_image(p, im, ix, ly + 2 * s, text_box_h(f) - 4 * s) + 6 * s
-        draw_text(p, tx, ly, txt, f, col)
+        if mark is not None:
+            mw = sty.draw_image(p, mark, tx, ly, mark.height())
+            if club_grip is not None:
+                sty.draw_image(p, club_grip, tx + mw + 12 * s,
+                               ly + (mark.height() - club_grip.height()) / 2, club_grip.height())
+        else:
+            draw_text(p, tx, ly, txt, f, col)
         ly += 30 * s
     return w, H
 

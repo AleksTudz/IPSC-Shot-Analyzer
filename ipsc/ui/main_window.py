@@ -10,13 +10,13 @@ import traceback
 import numpy as np
 
 from PySide6.QtCore import QThread, QTimer, QUrl, Qt, Signal
-from PySide6.QtGui import QAction, QKeySequence
+from PySide6.QtGui import QAction, QKeySequence, QDesktopServices
 from PySide6.QtWidgets import (QAbstractItemView, QApplication, QCheckBox, QComboBox, QFileDialog, QFormLayout,
                                QGroupBox, QHBoxLayout, QHeaderView, QLabel, QMainWindow, QMessageBox,
                                QProgressDialog, QPushButton, QSlider, QSpinBox, QSplitter,
                                QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget)
 
-from .. import autosave, detect, history as hist, learn, media, people, register, scoring, topdown_track
+from .. import applog, autosave, detect, history as hist, learn, media, people, register, scoring, topdown_track
 from .. import settings as app_settings
 from ..export import export_video
 from ..media import FrameReader, FrameStream, envelope_ms, is_file, load_audio, load_playback_audio, probe
@@ -396,6 +396,14 @@ class MainWindow(QMainWindow):
         m = self.menuBar().addMenu("&Help")
         act(m, "Test sound…", lambda: self.open_settings("Sound"))
         act(m, "How to use", self.show_help)
+        m.addSeparator()
+        self.act_verbose = QAction("Verbose logging", self, checkable=True)
+        self.act_verbose.setChecked(bool(app_settings.get().verbose_log))
+        self.act_verbose.setToolTip("Write a running commentary to a log file, to send with a bug report.")
+        self.act_verbose.toggled.connect(self.set_verbose_log)
+        m.addAction(self.act_verbose)
+        act(m, "Open log folder", self.open_log_folder)
+        act(m, "Copy diagnostics", self.copy_diagnostics)
 
     def _update_enabled(self):
         has = self.project is not None
@@ -407,6 +415,35 @@ class MainWindow(QMainWindow):
         # the gun area only feeds the recoil check, which is off unless it's turned on in Settings
         self.gun_group.setVisible(hud and app_settings.get().recoil_check)
         self._update_ai_status()
+
+    # ------------------------------------------------------------- logging
+    def set_verbose_log(self, on: bool):
+        st = app_settings.get()
+        st.verbose_log = bool(on)
+        app_settings.save(st)
+        applog.setup(bool(on))
+        if on:
+            applog.info("verbose logging switched on from the Help menu")
+        self.status.showMessage(
+            f"Verbose logging {'on' if on else 'off'} — {applog.log_path()}", 8000)
+
+    def open_log_folder(self):
+        """Show the log in the file manager, so it can be attached to a mail."""
+        p = applog.log_path()
+        try:
+            p.parent.mkdir(parents=True, exist_ok=True)
+            if not p.exists():
+                p.touch()
+        except OSError:
+            pass
+        QDesktopServices.openUrl(QUrl.fromLocalFile(str(p.parent)))
+
+    def copy_diagnostics(self):
+        """Everything about this machine, on the clipboard, ready to paste into a report."""
+        text = applog.environment()
+        QApplication.clipboard().setText(text)
+        QMessageBox.information(self, "Diagnostics copied",
+                                "Paste this into your bug report:\n\n" + text)
 
     # ============================================================ project io
     def new_stage(self):

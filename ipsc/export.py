@@ -7,6 +7,7 @@ import subprocess
 from typing import Callable, Optional
 
 from . import outputs, vertical
+from . import applog
 from .media import FrameReader, _popen_kwargs, ffmpeg_exe, probe
 from .models import Project
 from .overlay import Composer, qimage_to_rgb
@@ -67,6 +68,12 @@ def export_video(project: Project, out_path: str, progress: Optional[Callable[[f
     card cannot be joined by copying streams, and the result is a file with nonsense timestamps
     that plays until the first join and then stops.
     """
+    applog.step("export start", out=os.path.basename(out_path),
+                mode=getattr(project.export, "size_mode", "?"),
+                crf=getattr(project.export, "crf", "?"),
+                aspect=getattr(project.export, "aspect", "") or "16:9",
+                fps=force_fps or getattr(project.export, "max_fps", 0),
+                tracks=len(project.tracks))
     n = 2 if project.mode == "sbs" else 1
     tracks = project.tracks[:n]
     for t in tracks:

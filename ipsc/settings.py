@@ -36,6 +36,7 @@ class AppSettings:
     # video
     preview_max_w: int = 1280            # preview decoding width cap (lower = smoother on slow PCs)
     hwaccel: bool = True                 # use the graphics card to decode video
+    verbose_log: bool = False            # Help ▸ Verbose logging: a running commentary for bug reports
     # new stages
     autosave: bool = True            # keep the open stage written to disk without being asked
     autosave_secs: int = 45          # how often, at most, while it keeps changing

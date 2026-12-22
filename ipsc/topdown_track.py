@@ -19,6 +19,7 @@ import cv2
 import numpy as np
 from scipy import ndimage
 
+from . import applog
 from .media import iter_frames, probe
 
 Box = Tuple[float, float, float, float]          # x, y, w, h as fractions of the frame
@@ -494,12 +495,15 @@ def track_topdown(path: str, t_start: float, t_end: float, seed: Box, seed_t: Op
         return out
 
     heights: List[float] = []
+    applog.step("topdown track", frames=len(frames), fps=round(use_fps, 2),
+                person=f"{pw}x{ph}", seed=f"{seed_xy[0]:.0f},{seed_xy[1]:.0f}")
     fwd = run(list(range(k0, len(frames)), ))
     back = run(list(range(k0, -1, -1)))
     # The caller measures the shooter's on-screen height from this, to size the trace and
     # to look for the draw in the right place, so it must come back filled.
     if sizes is not None:
         sizes.append(float(np.median(heights)) if heights else ph / float(H))
+    applog.step("topdown done", points=len(fwd) + len(back), detected=len(heights))
     seen = {}
     for t, x, y in back + fwd:                 # forwards wins where both ran (the seed frame)
         seen[round(t, 4)] = (t, x, y)
