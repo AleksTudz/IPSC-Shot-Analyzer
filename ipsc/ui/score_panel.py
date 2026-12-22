@@ -22,6 +22,7 @@ IDPA_FIELDS = [("−0", "idpa_down0", "Down zero"), ("−1", "idpa_down1", "Down
                ("HNT", "idpa_hnt", "Hit on non-threat – 5 seconds"),
                ("FTDR", "idpa_ftdr", "Failure to do right – 20 seconds")]
 DMR_FIELDS = [("Hits", "dmr_hits", "Hits on scoring targets – one point each"),
+              ("Deduct", "dmr_deductions", "The Deductions column in DMR results, taken off the points"),
               ("No-shoot", "dmr_no_shoots", "Impacts on a no-shoot – minus one point each"),
               ("Excess", "dmr_excess", "Rounds fired over the stage limit – minus one point each,\n"
                                        "and the time factor is forfeited")]
@@ -87,8 +88,8 @@ class ScorePanel(QGroupBox):
         inner = _grid(DMR_FIELDS, self.spins, self._changed)
         dg.addWidget(inner)
         self.dmr_clean = QCheckBox("All targets hit")
-        self.dmr_clean.setToolTip("Every scoring target was hit inside the time limit.\n"
-                                  "Only then does the time factor count towards the score.")
+        self.dmr_clean.setToolTip("Every scoring target was hit inside the par time.\n"
+                                  "Only then do the par-time points count towards the score.")
         self.dmr_clean.toggled.connect(self._changed)
         dg.addWidget(self.dmr_clean)
         dg.addStretch(1)
@@ -307,11 +308,11 @@ class ScorePanel(QGroupBox):
             bonus = scoring.dmr_time_points(tr, lim, fac)
             why = ""
             if lim and not bonus:
-                why = (" – no time factor: not all targets hit" if not sh.dmr_all_hit else
-                       (" – no time factor: over the round limit" if sh.dmr_excess else
-                        " – no time factor: over the time limit"))
-            self.result.setText(f"<b>{hitp + bonus:.2f}</b> points · {hitp} from hits"
-                                + (f" + <b>{bonus:.2f}</b> for {lim - t:.2f} s left" if bonus else why)
+                why = (" – no par-time points: not all targets hit" if not sh.dmr_all_hit else
+                       (" – no par-time points: over the round limit" if sh.dmr_excess else
+                        " – no par-time points: over the par time"))
+            self.result.setText(f"<b>{hitp + bonus:.2f}</b> points · {hitp:g} from hits"
+                                + (f" + <b>{bonus:.1f}</b> par-time for {lim - t:.2f} s left" if bonus else why)
                                 + (f" · {t:.2f} s" if t > 0 else " – no time yet"))
         else:
             pen = scoring.idpa_penalty_seconds(sh)

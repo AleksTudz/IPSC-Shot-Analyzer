@@ -23,11 +23,13 @@ DIVISIONS = {
               "PCC", "Limited 10"],
     "IDPA": ["SSP", "ESP", "CDP", "CCP", "REV", "BUG", "CO", "PCC", "Limited", "Optics"],
     "SRA": ["Pistol", "Rifle", "Shotgun", "Sniper"],
-    # SDSSF DMR 2024 ed. 1.1. Service Rifle is open to active MIL/LEO only; its sub-classes are
-    # listed separately because a competitor enters one of them, not "Service Rifle" at large.
-    "DMR": ["Open", "5.56", "7.62", "Rimfire Semi-Auto", "Rimfire Bolt", "Magnum Semi-Auto",
-            "Magnum Bolt", "Service Rifle 5.56 Semi-Auto", "Service Rifle 7.62 Semi-Auto",
-            "Service Rifle 7.62 Bolt", "Service Rifle 12.7 Semi-Auto", "Service Rifle 12.7 Bolt"],
+    # SDSSF DMR 2024 ed. 1.1. The rulebook writes these out in full ("Semi-Automatic Open
+    # Division"); match results use the short forms, so those are what appear here and on the result
+    # screen. Semi-auto and bolt are separate divisions throughout - the earlier single "Open" was
+    # wrong. Service Rifle is open to active MIL/LEO only.
+    "DMR": ["SA Open", "Bolt Open", "5.56 SA", "5.56 SA LPVO", "7.62 SA",
+            "22LR SA", "22LR Bolt", "Magnum SA", "Magnum Bolt",
+            "SR 5.56 SA", "SR 7.62 SA", "SR 7.62 Bolt", "SR 12.7 SA", "SR 12.7 Bolt"],
 }
 CLASSES = {
     "IPSC": ["", "Grand Master", "Master", "A", "B", "C", "D"],
@@ -62,15 +64,24 @@ def is_points(sport: str) -> bool:
 
 
 # --- DMR (SDSSF) ----------------------------------------------------------
-def dmr_hit_points(sh) -> int:
-    """A point a hit, less one per no-shoot impact and one per round over the stage limit."""
-    return int(sh.dmr_hits) - int(sh.dmr_no_shoots) - int(sh.dmr_excess)
+PAR_STEP = 0.1          # par-time points are awarded in tenths, as match results show them
+
+
+def dmr_hit_points(sh) -> float:
+    """A point a hit, less no-shoot impacts, rounds over the limit, and any deductions given."""
+    return (int(sh.dmr_hits) - int(sh.dmr_no_shoots) - int(sh.dmr_excess)
+            - float(getattr(sh, "dmr_deductions", 0.0) or 0.0))
 
 
 def dmr_time_points(track, limit: float, factor: float) -> float:
-    """Seconds left on the clock times the factor - but only on a clean stage inside the limit.
+    """Par-time points: seconds left on the clock times the factor, on a clean stage only.
 
-    Going over the round limit also forfeits it (9.4.6), which is why dmr_excess blocks it here.
+    Rounded to a tenth. A real stage - 20.00 s par, times of 15.15 / 18.25 / 18.65 / 19.95 - was
+    scored 0.2 / 0.1 / 0.1 / 0.0, which only comes out if the product is rounded; unrounded it would
+    have read 0.2425 and the published score would have been 8.24 rather than 8.20.
+
+    Going over the round limit forfeits these points as well (9.4.6), which is why dmr_excess
+    blocks them here.
     """
     sh = track.shooter
     if not sh.dmr_all_hit or sh.dmr_excess or limit <= 0 or factor <= 0:
@@ -78,7 +89,7 @@ def dmr_time_points(track, limit: float, factor: float) -> float:
     t = track.result_time()
     if t <= 0 or t >= limit:
         return 0.0
-    return (limit - t) * float(factor)
+    return round((limit - t) * float(factor) / PAR_STEP) * PAR_STEP
 
 
 def dmr_score(track, limit: float = 0.0, factor: float = 1.0) -> float:
@@ -225,13 +236,15 @@ METRICS: Dict[str, Metric] = {m.key: m for m in [
     # DMR (SDSSF)
     _m("dmr_final", "STAGE SCORE", "DMR",
        lambda c: f"{dmr_score(c.track, c.dmr_limit, c.dmr_factor):.2f}", sports={"DMR"}),
-    _m("dmr_points", "HIT POINTS", "DMR", lambda c: str(dmr_hit_points(c.sh)), sports={"DMR"}),
-    _m("dmr_time_bonus", "TIME FACTOR", "DMR",
+    _m("dmr_points", "POINTS", "DMR", lambda c: f"{dmr_hit_points(c.sh):g}", sports={"DMR"}),
+    _m("dmr_time_bonus", "PAR-TIME POINTS", "DMR",
        lambda c: f"+{dmr_time_points(c.track, c.dmr_limit, c.dmr_factor):.2f}", sports={"DMR"}),
     _m("dmr_hits", "HITS", "DMR", lambda c: str(c.sh.dmr_hits), sports={"DMR"}),
     _m("dmr_no_shoots", "NO-SHOOTS", "DMR", lambda c: str(c.sh.dmr_no_shoots), sports={"DMR"}),
     _m("dmr_excess", "EXCESS ROUNDS", "DMR", lambda c: str(c.sh.dmr_excess), sports={"DMR"}),
-    _m("dmr_limit", "TIME LIMIT", "DMR",
+    _m("dmr_deductions", "DEDUCTIONS", "DMR",
+       lambda c: f"{float(getattr(c.sh, 'dmr_deductions', 0.0) or 0.0):g}", sports={"DMR"}),
+    _m("dmr_limit", "PAR TIME", "DMR",
        lambda c: f"{c.dmr_limit:.0f}" if c.dmr_limit else "-", sports={"DMR"}, unit="s"),
     _m("dmr_left", "TIME LEFT", "DMR",
        lambda c: (f"{max(0.0, c.dmr_limit - c.track.result_time()):.2f}"

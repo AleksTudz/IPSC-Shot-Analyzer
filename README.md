@@ -340,9 +340,6 @@ you - worth keeping in mind when choosing the trim.
 Pick **DMR** as the sport and the app scores the Swedish Designated Marksman Rifle rules
 (SDSSF/NROI Sweden, 2024 edition 1.1) rather than a hit factor.
 
-**Divisions** — Open, 5.56, 7.62, Rimfire (semi-auto and bolt), Magnum (semi-auto and bolt), and the five
-Service Rifle classes, which the rulebook restricts to active MIL/LEO.
-
 **Scoring** — points, highest wins:
 
 | | |
@@ -350,12 +347,21 @@ Service Rifle classes, which the rulebook restricts to active MIL/LEO.
 | Each hit on a scoring target | +1 |
 | Each impact on a no-shoot | −1 |
 | Each round over the stage limit | −1 |
-| Time factor | seconds left × the factor (0.01–2.00) |
+| Each deduction given | −1 each |
+| Par-time points | seconds left × the factor, **rounded to a tenth** |
 
-The time factor counts **only on a clean stage**: every target hit, inside the time limit, and no excess
-rounds. The scoring panel says which of those cost it when it is not awarded. Set the stage's **time limit**
-and **time factor** in stage setup; they appear only when the sport is DMR. The rulebook suggests keeping the
-time factor under about a fifth of a stage's score.
+Par-time points count **only on a clean stage**: every target hit, inside the par time, and no excess rounds.
+The scoring panel says which of those cost them when they are not awarded. Set the stage's **par time** and
+**factor** in stage setup; they appear only when the sport is DMR. The rulebook suggests keeping par-time
+points under about a fifth of a stage's score.
+
+Checked against a published stage - "200m Speed", 20.00 s par, times of 15.15 / 18.25 / 18.65 / 19.95 scored
+0.2 / 0.1 / 0.1 / 0.0 - all seven rows come out at the published score. That stage is a permanent test.
+
+Divisions use the short forms results are written in: **SA Open**, **Bolt Open**, **5.56 SA**, **5.56 SA
+LPVO**, **7.62 SA**, **22LR SA**, **22LR Bolt**, **Magnum SA**, **Magnum Bolt**, and the five **SR** Service
+Rifle divisions, which the rulebook limits to active MIL/LEO. Semi-auto and bolt are separate divisions
+throughout.
 
 Tie-break is on time, as the rules have it.
 

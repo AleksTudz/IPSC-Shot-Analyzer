@@ -564,24 +564,25 @@ class SetupDialog(QDialog):
         self.dmr_limit.setSuffix(" s")
         self.dmr_limit.setSpecialValueText("no limit")
         self.dmr_limit.setValue(float(getattr(self.project, "dmr_time_limit", 0.0) or 0.0))
-        self.dmr_limit.setToolTip("DMR: the stage's time limit. Seconds left on the clock earn the time "
-                                  "factor, but only on a clean stage.")
+        self.dmr_limit.setToolTip("DMR: the stage's par time. Seconds left on the clock earn par-time "
+                                  "points, but only on a clean stage.")
         self.dmr_factor = QDoubleSpinBox()
         self.dmr_factor.setRange(0.01, 2.0)
         self.dmr_factor.setDecimals(2)
         self.dmr_factor.setSingleStep(0.05)
         self.dmr_factor.setValue(float(getattr(self.project, "dmr_time_factor", 1.0) or 1.0))
-        self.dmr_factor.setToolTip("DMR: points per second remaining, 0.01 to 2.00.\n"
-                                   "The rulebook suggests keeping the time factor under about a fifth "
-                                   "of a stage's score.")
-        dmr_row.addWidget(QLabel("Time limit"))
+        self.dmr_factor.setToolTip("DMR: par-time points per second remaining, 0.01 to 2.00, awarded in\n"
+                                   "tenths. A 20 s par at 0.05 gives 0.2 for finishing in 15.15 s.\n"
+                                   "The rulebook suggests keeping them under about a fifth of a stage's "
+                                   "score.")
+        dmr_row.addWidget(QLabel("Par time"))
         dmr_row.addWidget(self.dmr_limit)
-        dmr_row.addWidget(QLabel("Time factor"))
+        dmr_row.addWidget(QLabel("Factor"))
         dmr_row.addWidget(self.dmr_factor)
         dmr_row.addStretch(1)
         self.dmr_row_w = QWidget()
         self.dmr_row_w.setLayout(dmr_row)
-        self.dmr_label = QLabel("DMR time factor")
+        self.dmr_label = QLabel("DMR par time")
         top.addRow(self.dmr_label, self.dmr_row_w)
         lay.addLayout(top)
 

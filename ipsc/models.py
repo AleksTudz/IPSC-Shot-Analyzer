@@ -56,6 +56,7 @@ class Shooter:
     dmr_no_shoots: int = 0
     dmr_excess: int = 0
     dmr_all_hit: bool = True
+    dmr_deductions: float = 0.0   # the Deductions column in DMR results, subtracted from the points
 
     idpa_down0: int = 0
     idpa_down1: int = 0
@@ -217,8 +218,8 @@ class Project:
     layout: str = LAYOUT_PANELS   # side-by-side only
     stage_name: str = ""
     min_shots: int = 0            # rounds the stage requires as a minimum (0 = not entered)
-    dmr_time_limit: float = 0.0   # DMR: the stage's time limit in seconds (0 = none set)
-    dmr_time_factor: float = 1.0  # DMR: points per second remaining, 0.01-2.0
+    dmr_time_limit: float = 0.0    # DMR: the stage's par time in seconds (0 = none set)
+    dmr_time_factor: float = 0.05  # DMR: par-time points per second remaining, 0.01-2.0
     cross_trace: bool = True      # side-by-side panels: also draw the other shooter's path (70 % translucent)
     tracks: List[Track] = field(default_factory=lambda: [Track()])
     export: ExportSettings = field(default_factory=ExportSettings)
@@ -251,7 +252,7 @@ class Project:
             stage_name=d.get("stage_name", ""),
             min_shots=int(d.get("min_shots", 0) or 0),
             dmr_time_limit=float(d.get("dmr_time_limit", 0.0) or 0.0),
-            dmr_time_factor=float(d.get("dmr_time_factor", 1.0) or 1.0),
+            dmr_time_factor=float(d.get("dmr_time_factor", 0.05) or 0.05),
             cross_trace=d.get("cross_trace", True),
             tracks=tracks or [Track()],
             export=ExportSettings(**d.get("export", {})),

@@ -16,8 +16,10 @@ d.sport.setCurrentText("DMR")
 assert d.dmr_row_w.isVisibleTo(d), "choosing DMR reveals it"
 d.dmr_limit.setValue(30.0)
 d.dmr_factor.setValue(0.8)
-assert "Open" in [d.f1.disc.itemText(i) for i in range(d.f1.disc.count())], "DMR divisions must load"
-assert any("Service Rifle" in d.f1.disc.itemText(i) for i in range(d.f1.disc.count()))
+divs = [d.f1.disc.itemText(i) for i in range(d.f1.disc.count())]
+for want in ("SA Open", "Bolt Open", "5.56 SA LPVO"):
+    assert want in divs, f"{want} must be selectable - it appears in real match results"
+assert any(x.startswith("SR ") for x in divs), "Service Rifle (MIL/LEO) must be selectable"
 
 # --- the panel swaps its fields with the sport ----------------------------
 sh = Shooter("Johan", "Andersson")
@@ -34,9 +36,11 @@ p.set_tracks([tr], "DMR")
 assert p.dmr_box.isVisibleTo(p), "DMR gets its own fields"
 assert not p.hf_box.isVisibleTo(p) and not p.idpa_box.isVisibleTo(p)
 assert p.spins["dmr_hits"].value() == 20 and p.spins["dmr_no_shoots"].value() == 1
+assert "dmr_deductions" in p.spins, "DMR results have a Deductions column"
 assert p.dmr_clean.isChecked()
 txt = p.result.text()
 assert "31.00" in txt, f"20 hits - 1 no-shoot + 12 s left = 31 points; got {txt!r}"
+assert "par-time" in txt, "the panel should say par-time, the way results do"
 
 # a stage that was not clean loses the factor, and the panel says why
 p.dmr_clean.setChecked(False)

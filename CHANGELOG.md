@@ -13,6 +13,23 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ---
 
+## [1.18.0] - 2026-12-22
+
+### Fixed
+- **DMR par-time points were not rounded.** Match results award them in tenths: a 20.00 s par finished in
+  15.15 s scores **0.2**, not the 0.2425 the unrounded product gives, which would have published 8.24 where
+  the match published 8.20. Checked against a real stage - all seven rows now come out at the published score,
+  and that stage is a permanent test.
+- **DMR divisions were wrong.** A single "Open" collapsed two divisions that are separate throughout the
+  rulebook. They are now the short forms results are actually written in: SA Open, Bolt Open, 5.56 SA,
+  5.56 SA LPVO, 7.62 SA, 22LR SA, 22LR Bolt, Magnum SA, Magnum Bolt, and five SR Service Rifle divisions.
+- The default factor is 0.05, which matches real matches, rather than a placeholder 1.00.
+
+### Added
+- **A Deductions field for DMR**, the column real results carry, taken off the points before par-time points.
+- "Time limit" and "time factor" are called **par time** and **par-time points** throughout, which is what
+  shooters and result sheets call them.
+
 ## [1.17.0] - 2026-12-22
 
 ### Added
