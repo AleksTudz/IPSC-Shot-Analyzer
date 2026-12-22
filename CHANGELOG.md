@@ -13,6 +13,40 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ---
 
+## [1.27.0] - 2026-12-23
+
+### Added
+- **The match and the stage are on the overlay.** Two objects of their own, so each can be
+  placed where you like: the match name, and the stage's number in a tab beside its name. The
+  stats bar gives up the height they take, so the bottom of the frame is no taller than before.
+  Both are entered when a stage is set up, and filled in for you when a match is fetched.
+- **A placing box**, when the results have been fetched: where they came on that stage in
+  their own division, large, with their combined placing smaller beneath. It is only drawn
+  when those placings are known, which means they came from Shoot'n Score It - there is
+  nowhere else they could come from, and an empty box on every other stage would be worse
+  than none. The placings are worked out by ranking the stage's rows on hit factor rather
+  than read off the page's place column, because that column means "in this division" on a
+  division page and "overall" on the combined one.
+- **The tracker remembers a shooter between stages.** A shooter wears the same thing all day,
+  so having pointed at them once on stage one there is no reason to point again on stage two:
+  the colours that identified them then are blended into the model that identifies them now.
+  Kept per shooter as a running mean over the stages they have been tracked on, so one stage
+  shot into the sun does not become who they are.
+- **The S:t Eskils plate** now dresses the name box in the club's deep sea blue with the gold
+  kept as its edge and the name in white, with the gripen beside the name and the club in its
+  own lettering.
+
+### Changed
+- The stage's number is its own field, separate from its name, so "3" and "Ladder" can be
+  laid out separately. A fetched stage fills both.
+- The stats bar measures its insides against its own height instead of a fixed 126, so it can
+  be made shorter without its contents spilling out of the bottom.
+
+### Fixed
+- Both club vectors were rendered by drawing the whole 612x792 page and cropping afterwards,
+  which left the lettering about nine pixels tall before being scaled back up. The ink box is
+  found first and only that is drawn, at full size.
+
 ## [1.25.0] - 2026-12-22
 
 ### Added

@@ -16,7 +16,7 @@ from PySide6.QtWidgets import (QAbstractItemView, QApplication, QCheckBox, QComb
                                QProgressDialog, QPushButton, QSlider, QSpinBox, QSplitter,
                                QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget)
 
-from .. import applog, autosave, detect, history as hist, learn, media, people, register, scoring, topdown_track
+from .. import applog, autosave, detect, history as hist, learn, media, people, register, scoring, topdown_track, track_memory
 from .. import settings as app_settings
 from ..export import export_video
 from ..media import FrameReader, FrameStream, envelope_ms, is_file, load_audio, load_playback_audio, probe
@@ -1397,8 +1397,17 @@ class MainWindow(QMainWindow):
                     pts = people.track_person(path, t_seed, end, hit, progress, sizes=sizes)
             if not pts:                            # straight down: background + clothing colours
                 sizes = []
+                # What was learned about this shooter on earlier stages. They wear the same
+                # thing all day, so the colours that identified them then identify them now.
+                mem = track_memory.TrackMemory()
+                sh = self.active_track().shooter if self.active_track() else None
+                known = mem.hist(sh) if sh is not None else None
+                learned = []
                 pts = topdown_track.track_topdown(path, lo, hi, seed_box, seed_t=t_seed, progress=progress,
-                                                  sizes=sizes)
+                                                  sizes=sizes, known=known, learned=learned)
+                if pts and learned and sh is not None:
+                    mem.remember(sh, learned[0], float(np.median(sizes)) if sizes else 0.0,
+                                 list(learned[0].shape))
             size = float(np.median(sizes)) if sizes else 0.1
             start = topdown_track.movement_start(path, pts, size) if need_start and pts else None
             return pts, size, start

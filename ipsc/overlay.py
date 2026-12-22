@@ -319,7 +319,8 @@ class RC:
 
     def __init__(self, sty: Style, track: Track, idx: int, tau: float, sport: str, stage: str, pulse_ms: int,
                  region: QRectF, tracks: Sequence[Track] = (), min_shots: int = 0,
-                 dmr_limit: float = 0.0, dmr_factor: float = 1.0):
+                 dmr_limit: float = 0.0, dmr_factor: float = 1.0,
+                 match_name: str = "", stage_no: str = ""):
         self.sty, self.track, self.idx, self.tau = sty, track, idx, tau
         self.st = HudState(track, tau)
         self.sport, self.stage, self.pulse_ms, self.region = sport, stage, pulse_ms, region
@@ -327,6 +328,7 @@ class RC:
         self.ctx = scoring.Ctx(track, self.st, sport, stage, int(min_shots or 0),
                               float(dmr_limit or 0.0), float(dmr_factor or 1.0))
         self.tracks = list(tracks)
+        self.match_name, self.stage_no = match_name or "", stage_no or ""
         self.intro = ("none", 1.0)        # (effect, 0..1 progress) for the elements along the top
         self.split_anim = ("none", 1.0)   # ditto for a split that has just joined the list
 
@@ -437,6 +439,107 @@ def el_name_plate(p, rc: RC, el: Element, s: float, x=None, y=None):
             draw_text(p, tx, ly, txt, f, col)
         ly += 30 * s
     return w, H
+
+
+def el_match_name(p, rc: RC, el: Element, s: float, x=None, y=None):
+    """The match this stage belongs to. Its own object, so it can be placed anywhere."""
+    sty, pr = rc.sty, el.params
+    txt = (rc.match_name or pr.get("fallback", "")).upper()
+    f = sty.font(pr.get("size", 26) * s, "b", spacing=1.6 * s)
+    lab = pr.get("label", "")
+    fl = sty.font(15 * s, "sb", spacing=1.6 * s)
+    pad = 14 * s
+    w = max(text_w(f, txt), text_w(fl, lab)) + pad * 2
+    h = (text_box_h(fl) + 4 * s if lab else 0) + text_box_h(f) + 16 * s
+    if x is None or not txt:
+        return (w, h) if txt else (0.0, 0.0)
+    if pr.get("background", True):
+        sty.fill(p, x, y, w, h, sty.col("panel"), 8 * s)
+        p.fillRect(QRectF(x, y + 6 * s, 4 * s, h - 12 * s), rc.color)
+    ty = y + 8 * s
+    if lab:
+        draw_text(p, x + pad, ty, lab, fl, sty.col("label"))
+        ty += text_box_h(fl) + 4 * s
+    draw_text(p, x + pad, ty, txt, f, sty.col("text"))
+    return w, h
+
+
+def el_stage_name(p, rc: RC, el: Element, s: float, x=None, y=None):
+    """The stage: its number in a tab, its name beside it."""
+    sty, pr = rc.sty, el.params
+    num = (rc.stage_no or "").strip()
+    name = (rc.stage or "").upper()
+    if not num and not name:
+        return (0.0, 0.0) if x is None else (0.0, 0.0)
+    fn = sty.font(pr.get("size", 26) * s, "xb", spacing=0.6 * s)
+    ft = sty.font(pr.get("size", 26) * s * 0.92, "xb", spacing=1.0 * s)
+    pad = 14 * s
+    h = text_box_h(fn) + 16 * s
+    tab_w = (text_w(ft, f"STAGE {num}") + 20 * s) if num else 0.0
+    w = pad + tab_w + (10 * s + text_w(fn, name) if name else 0) + pad
+    if x is None:
+        return w, h
+    if pr.get("background", True):
+        sty.fill(p, x, y, w, h, sty.col("panel"), 8 * s)
+    cx = x + pad
+    if num:
+        sty.fill(p, cx, y + 5 * s, tab_w, h - 10 * s, rc.color, (h - 10 * s) * 0.3)
+        draw_text(p, cx + tab_w / 2, y + 5 * s + ((h - 10 * s) - text_box_h(ft)) / 2,
+                  f"STAGE {num}", ft, sty.col("ink"), Qt.AlignHCenter)
+        cx += tab_w + 10 * s
+    if name:
+        draw_text(p, cx, y + 8 * s, name, fn, sty.col("text"))
+    return w, h
+
+
+def el_placement(p, rc: RC, el: Element, s: float, x=None, y=None):
+    """Where they came on this stage: their division large, combined small beneath.
+
+    Only drawn when the placings are known, which means they were fetched from Shoot'n
+    Score It - there is nowhere else they could come from, and an empty box on every other
+    stage would be worse than no box.
+    """
+    sty, sh, pr = rc.sty, rc.track.shooter, el.params
+    place = int(getattr(sh, "stage_place", 0) or 0)
+    comb = int(getattr(sh, "combined_place", 0) or 0)
+    if not place and not comb:
+        return 0.0, 0.0
+    of = int(getattr(sh, "stage_place_of", 0) or 0)
+    comb_of = int(getattr(sh, "combined_place_of", 0) or 0)
+    div = (sh.discipline or "DIVISION").upper()
+    big = f"{_ordinal(place)}" if place else "–"
+    sub = f"{_ordinal(comb)} COMBINED" if comb else ""
+    if comb and comb_of:
+        sub += f" OF {comb_of}"
+    fl = sty.font(15 * s, "sb", spacing=1.4 * s)
+    fb = sty.font(pr.get("size", 54) * s, "xb")
+    fs = sty.font(18 * s, "b", spacing=0.8 * s)
+    label = div + (f" · OF {of}" if of else "")
+    pad = 18 * s
+    w = max(text_w(fl, label), text_w(fb, big) + (10 * s), text_w(fs, sub)) + pad * 2
+    h = text_box_h(fl) + 6 * s + text_box_h(fb) + (4 * s + text_box_h(fs) if sub else 0) + 18 * s
+    if x is None:
+        return w, h
+    if pr.get("background", True):
+        sty.fill(p, x, y, w, h, sty.col("panel"), 10 * s)
+        p.fillRect(QRectF(x + 10 * s, y + 12 * s, 5 * s, h - 24 * s), rc.color)
+    ty = y + 9 * s
+    draw_text(p, x + pad, ty, label, fl, sty.col("label"))
+    ty += text_box_h(fl) + 6 * s
+    draw_text(p, x + pad, ty, big, fb, rc.color)
+    ty += text_box_h(fb) + 4 * s
+    if sub:
+        draw_text(p, x + pad, ty, sub, fs, sty.col("text"))
+    return w, h
+
+
+def _ordinal(n: int) -> str:
+    """1st, 2nd, 3rd, 4th - including the teens, which do not follow the rule."""
+    if n <= 0:
+        return "–"
+    if 11 <= (n % 100) <= 13:
+        return f"{n}TH"
+    return f"{n}{ {1: 'ST', 2: 'ND', 3: 'RD'}.get(n % 10, 'TH') }"
 
 
 def el_clock(p, rc: RC, el: Element, s: float, x=None, y=None):
@@ -571,28 +674,38 @@ def el_splits_list(p, rc: RC, el: Element, s: float, x=None, y=None):
     return w, h
 
 
+BAR_H = 126.0            # the height the stats bar's insides were drawn for
+
+
 def _slot(p, rc: RC, key: str, x, y, w, h, s, pulse: bool):
-    """One cell of the stats bar."""
+    """One cell of the stats bar.
+
+    Everything vertical is measured against the cell's own height rather than a fixed 126,
+    so the bar can be made shorter to free a strip for the match and stage without its
+    contents spilling out of the bottom of it.
+    """
     sty, st = rc.sty, rc.st
-    fl = sty.font(17 * s, "sb", spacing=1.4 * s)
+    v = s * (h / (BAR_H * s)) if s > 0 else s        # vertical unit: shrinks with the bar
+    fl = sty.font(17 * v, "sb", spacing=1.4 * s)
     label = scoring.label(key)
     if key == "split" and len(st.fired) == 1:
         label = "DRAW"
-    draw_text(p, x, y + 14 * s, label, fl, sty.col("label"), max_w=w - 10 * s)
+    draw_text(p, x, y + 14 * v, label, fl, sty.col("label"), max_w=w - 10 * s)
     k = pulse_k(st, rc.pulse_ms) if pulse else 0.0
-    fv = sty.font(74 * s, "xb")
-    ty = y + 36 * s
+    fv = sty.font(74 * v, "xb")
+    ty = y + 36 * v
     val = rc.value(key)
     if key in ("shots", "shots_of_total"):
         num = str(len(st.fired))
-        fv2 = sty.font(62 * s, "xb")
-        boxw = max(88 * s, text_w(fv2, num) + 40 * s)
+        fv2 = sty.font(62 * v, "xb")
+        boxw = max(88 * v, text_w(fv2, num) + 40 * s)
         kk = pulse_k(st, rc.pulse_ms)
-        sty.fill(p, x, y + 44 * s, boxw, 66 * s, sty.col("shot") if kk > 0 else sty.col("text"), 12 * s)
-        draw_text(p, x + boxw / 2, y + 44 * s + (66 * s - text_box_h(fv2)) / 2, num, fv2,
+        sty.fill(p, x, y + 44 * v, boxw, 66 * v, sty.col("shot") if kk > 0 else sty.col("text"), 12 * v)
+        draw_text(p, x + boxw / 2, y + 44 * v + (66 * v - text_box_h(fv2)) / 2, num, fv2,
                   sty.col("text") if kk > 0 else sty.col("ink"), Qt.AlignHCenter)
         if key == "shots_of_total" and st.rel:
-            draw_text(p, x + boxw + 10 * s, y + 76 * s, f"/ {len(st.rel)}", sty.font(24 * s, "b"), sty.col("label"))
+            draw_text(p, x + boxw + 10 * s, y + 76 * v, f"/ {len(st.rel)}", sty.font(24 * v, "b"),
+                      sty.col("label"))
         return
     color = sty.col("text")
     if key == "split" and st.split is not None:
@@ -611,20 +724,22 @@ def _slot(p, rc: RC, key: str, x, y, w, h, s, pulse: bool):
     if key == "split" and len(st.splits) >= 3:
         d = st.split - st.splits[-2]
         arrow, word, dc = ("▼", "QUICKER", sty.col("fast")) if d < 0 else ("▲", "SLOWER", sty.col("shot"))
-        draw_text(p, x + vw + 10 * s, ty + 14 * s, f"{arrow}{abs(d):.2f}", sty.font(24 * s, "xb"), dc)
-        draw_text(p, x + vw + 10 * s, ty + 42 * s, word, sty.font(15 * s, "sb", spacing=1.2 * s), dc)
+        draw_text(p, x + vw + 10 * s, ty + 14 * v, f"{arrow}{abs(d):.2f}", sty.font(24 * v, "xb"), dc)
+        draw_text(p, x + vw + 10 * s, ty + 42 * v, word, sty.font(15 * v, "sb", spacing=1.2 * s), dc)
     else:
         unit = scoring.METRICS.get(key).unit if key in scoring.METRICS else ""
         if unit and val not in ("-", ""):
-            draw_text(p, x + vw * sc + 6 * s, ty + fm.ascent() - 26 * s, unit, sty.font(24 * s, "sb"),
+            draw_text(p, x + vw * sc + 6 * s, ty + fm.ascent() - 26 * v, unit, sty.font(24 * v, "sb"),
                       sty.col("label"))
 
 
 def el_stats_bar(p, rc: RC, el: Element, s: float, x=None, y=None):
+    """The bar along the bottom. Its height is a parameter so a layout can free a strip
+    above it for the match and the stage without the whole thing growing taller."""
     sty = rc.sty
     slots = el.params.get("slots", ["shots_of_total", "shot_time", "split"]) or ["shot_time"]
     w = min(rc.region.width() - 36 * s, 330 * s * len(slots))
-    h = 126 * s
+    h = float(el.params.get("height", BAR_H)) * s
     if x is None:
         return w, h
     sty.fill(p, x, y, w, h, sty.col("panel"), 22 * s)
@@ -785,6 +900,7 @@ def el_gap(p, rc: RC, el: Element, s: float, x=None, y=None):
 
 
 RENDERERS = {"name_plate": el_name_plate, "clock": el_clock, "shot_timeline": el_shot_timeline,
+             "match_name": el_match_name, "stage_name": el_stage_name, "placement": el_placement,
              "splits_list": el_splits_list, "stats_bar": el_stats_bar, "metric": el_metric, "text": el_text,
              "logo": el_logo, "sponsors": el_sponsors, "shape": el_shape, "gap": el_gap}
 
@@ -1791,6 +1907,7 @@ class Composer:
         for i, (t, reg) in enumerate(zip(tracks, self.regions(W, H, scale))):
             rc = RC(sty, t, i, tau, pr.sport, pr.stage_name, ex.pulse_ms, reg, tracks,
                     min_shots=getattr(pr, "min_shots", 0),
+                    match_name=getattr(pr, "match_name", ""), stage_no=getattr(pr, "stage_no", ""),
                     dmr_limit=getattr(pr, "dmr_time_limit", 0.0),
                     dmr_factor=getattr(pr, "dmr_time_factor", 1.0))
             rc.intro = (ex.intro_hud, intro_prog)
@@ -1802,6 +1919,7 @@ class Composer:
         if pr.mode == MODE_SBS and len(tracks) == 2:
             rc = RC(sty, tracks[0], 0, tau, pr.sport, pr.stage_name, ex.pulse_ms, QRectF(0, 0, W, H), tracks,
                     min_shots=getattr(pr, "min_shots", 0),
+                    match_name=getattr(pr, "match_name", ""), stage_no=getattr(pr, "stage_no", ""),
                     dmr_limit=getattr(pr, "dmr_time_limit", 0.0),
                     dmr_factor=getattr(pr, "dmr_time_factor", 1.0))
             rc.intro = (ex.intro_hud, intro_prog)
@@ -1825,6 +1943,7 @@ def compose_edit_view(track: Track, idx: int, frame: np.ndarray, src_t: float, p
     tau = src_t - track.beep_time if track.beep_time is not None else -1.0
     rc = RC(sty, track, idx, tau, project.sport, project.stage_name, project.export.pulse_ms, r, [track],
             min_shots=getattr(project, "min_shots", 0),
+            match_name=getattr(project, "match_name", ""), stage_no=getattr(project, "stage_no", ""),
             dmr_limit=getattr(project, "dmr_time_limit", 0.0),
             dmr_factor=getattr(project, "dmr_time_factor", 1.0))
     draw_elements(p, rc, project.theme.elements, hits, selected)

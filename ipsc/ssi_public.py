@@ -327,6 +327,35 @@ class PublicClient:
         return next((r for r in rows if _norm(r.last_name) == l_ and _norm(r.first_name).startswith(f[:1])), None)
 
 
+def _rank_key(r: PublicRow) -> float:
+    """What a stage is ranked on, best first: hit factor, else the stage percentage, else points."""
+    for v in (r.hit_factor, r.stage_pct, r.points):
+        if v is not None:
+            return float(v)
+    return -1.0
+
+
+def placings(rows: List[PublicRow], row: PublicRow) -> Tuple[int, int, int, int]:
+    """(place in their division, out of, place combined, out of) on this stage.
+
+    Worked out from the hit factors rather than read off the page's own place column: the
+    column means "in this division" on a division page and "overall" on the combined one,
+    and which page the rows came from depends on what the match published. Ranking the rows
+    we have gives the same answer whichever it was.
+    """
+    def rank(subset: List[PublicRow]) -> Tuple[int, int]:
+        ordered = sorted(subset, key=_rank_key, reverse=True)
+        for i, r in enumerate(ordered, 1):
+            if r is row:
+                return i, len(ordered)
+        return 0, len(ordered)
+
+    comb_place, comb_of = rank(rows)
+    same = [r for r in rows if _norm(r.division) == _norm(row.division)] if row.division else list(rows)
+    div_place, div_of = rank(same)
+    return div_place, div_of, comb_place, comb_of
+
+
 def apply_row(sh, row: PublicRow):
     """Time, points, division, club and power factor into a stage's Shooter.
 
@@ -342,3 +371,10 @@ def apply_row(sh, row: PublicRow):
         sh.power_factor = row.power_factor
     if row.club:
         sh.club = row.club
+
+
+def apply_placings(sh, rows: List[PublicRow], row: PublicRow) -> None:
+    """Where they came on this stage, for the placing box on the overlay."""
+    d, d_of, c, c_of = placings(rows, row)
+    sh.stage_place, sh.stage_place_of = int(d), int(d_of)
+    sh.combined_place, sh.combined_place_of = int(c), int(c_of)

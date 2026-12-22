@@ -162,10 +162,20 @@ d.f1._fetch_ssi()
 f = d.f1
 assert (f.score.value(), f.otime.value(), f.disc.currentText(), f.pf.currentText(), f.club.text()) == \
     (60.0, 10.52, "Open", "Major", "Göteborgs SK")
-assert f.spins["alpha"].value() == 9 and not f.auto.isChecked() and d.stage.text() == "Stage 2 – Gropen"
+assert f.spins["alpha"].value() == 9 and not f.auto.isChecked()
+# The stage's number is its own field now, so that it can be its own object on the overlay;
+# the name field holds just the name rather than "Stage 2 – Gropen".
+assert d.stage_no.text() == "2" and d.stage.text() == "Gropen", (d.stage_no.text(), d.stage.text())
+assert d.match_name.text() == "Punishment Forest challenge", d.match_name.text()
+# and the placings came back with the row
+sh2 = d.f1.track.shooter
+d.f1.apply()
+assert sh2.stage_place >= 1 and sh2.combined_place >= 1, \
+    f"a fetched stage should know where they came ({sh2.stage_place}, {sh2.combined_place})"
 out = Path(tempfile.mkdtemp())
 shots["dlg"].save(str(out / "public_dialog.png"))
-print("Stage setup (public): time 10.52 s, 60 pts, Open Major, club, stage name; typed hits kept")
+print(f"Stage setup (public): time 10.52 s, 60 pts, Open Major, club, match + stage 2 'Gropen', "
+      f"placed {sh2.stage_place} in division / {sh2.combined_place} combined; typed hits kept")
 print("screens:", out)
 srv.shutdown()
 print("OK")

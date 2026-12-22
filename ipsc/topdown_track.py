@@ -281,7 +281,9 @@ def _refine(d: dict, mask: np.ndarray, bp: np.ndarray, pw: int, ph: int,
 def track_topdown(path: str, t_start: float, t_end: float, seed: Box, seed_t: Optional[float] = None,
                   progress: Optional[Callable[[float, str], None]] = None,
                   fps: float = 12.0, max_gap: float = 2.5,
-                  sizes: Optional[List[float]] = None) -> List[Tuple[float, float, float]]:
+                  sizes: Optional[List[float]] = None,
+                  known: Optional[np.ndarray] = None,
+                  learned: Optional[List[np.ndarray]] = None) -> List[Tuple[float, float, float]]:
     """Trace the shooter from t_start to t_end, running forwards AND backwards from the seed.
 
     Detection-led rather than colour-led. Each frame the shooter is chosen from the
@@ -332,8 +334,19 @@ def track_topdown(path: str, t_start: float, t_end: float, seed: Box, seed_t: Op
     if cv2.countNonZero(own_m) < 12:
         own_m = inside
     own0 = _hist(lab0, own_m)
+    # What is already known about this shooter, from the stages they have been tracked on
+    # before. They wear the same thing all day, so last stage's colours are this stage's:
+    # it is blended in rather than replacing what this frame says, because the light at this
+    # bay is this bay's.
+    if known is not None and known.size == own0.size:
+        k = known.reshape(own0.shape).astype(np.float32)
+        tot = float(k.sum())
+        if tot > 1e-9:
+            own0 = 0.6 * own0 + 0.4 * (k / tot)
     others0 = _hist(lab0, cv2.bitwise_and(fg0, cv2.bitwise_not(inside))) + 1e-4
     ratio0 = _ratio(own0, others0)
+    if learned is not None:
+        learned.append(own0.copy())
     # How strongly the shooter's own pixels answer to their own colour model. Every candidate
     # from here on is measured against this one number, taken from the person who was pointed
     # at, so the bar cannot drift along with the track.

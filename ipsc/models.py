@@ -66,6 +66,12 @@ class Shooter:
     idpa_pe: int = 0
     idpa_hnt: int = 0
     idpa_ftdr: int = 0
+    # Where they came on this stage, when the results have been fetched. 0 means not known,
+    # which is the usual case - these are only filled in from Shoot'n Score It.
+    stage_place: int = 0            # placing on this stage, in their own division
+    stage_place_of: int = 0         # out of how many in that division
+    combined_place: int = 0         # placing on this stage, combined across divisions
+    combined_place_of: int = 0
     official_time: float = 0.0      # time on the RO's shot timer (0 = not entered)
     rounds_fired: int = 0           # shots actually fired on the stage (0 = not entered)
     # images (asset ids)
@@ -218,6 +224,8 @@ class Project:
     mode: str = MODE_HUD
     sport: str = "IPSC"
     layout: str = LAYOUT_PANELS   # side-by-side only
+    match_name: str = ""          # the match this stage belongs to, for the overlay
+    stage_no: str = ""            # the stage's number as printed, so "3", "3A" and "12" all work
     stage_name: str = ""
     min_shots: int = 0            # rounds the stage requires as a minimum (0 = not entered)
     dmr_time_limit: float = 0.0    # DMR: the stage's par time in seconds (0 = none set)
@@ -251,6 +259,8 @@ class Project:
             assets=assets,
             mode=d.get("mode", MODE_HUD),
             layout=d.get("layout", LAYOUT_PANELS),
+            match_name=d.get("match_name", "") or "",
+            stage_no=str(d.get("stage_no", "") or ""),
             stage_name=d.get("stage_name", ""),
             min_shots=int(d.get("min_shots", 0) or 0),
             dmr_time_limit=float(d.get("dmr_time_limit", 0.0) or 0.0),

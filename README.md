@@ -340,6 +340,24 @@ level or a trim rebuilds it - renaming the match does not.
 Dragging the playhead stops playback rather than fighting it for the position. If the machine has no sound
 output at all, the pictures still play and the Sound box unticks itself with the reason.
 
+### The match, the stage and where you came
+
+The match name and the stage are two objects on the overlay, each placed where you want it:
+the match on one line, the stage's number in a tab beside its name on another. The stats bar
+along the bottom gives up exactly the height they take, so the bottom of the frame is no
+taller than it was. Both are entered when you set a stage up, and filled in for you when you
+fetch a match from Shoot'n Score It.
+
+When a stage's results have been fetched there is also a **placing box**: where you came on
+that stage in your own division in large figures, and your combined placing across all
+divisions smaller beneath. It appears only when those placings are known - a stage typed in by
+hand simply does not have one.
+
+The placings are worked out by ranking the stage's rows on hit factor rather than by reading
+the page's own place column, because that column means "in this division" on a division page
+and "overall" on the combined one, and which of those you get depends on what the match
+published.
+
 ### Exporting a match
 
 **Export match…** gives you a title card (picture, title, subtitle, how long it holds), a music bed with its

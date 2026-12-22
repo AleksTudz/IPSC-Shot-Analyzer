@@ -10,7 +10,7 @@ from PySide6.QtWidgets import (QCheckBox, QComboBox, QDialog, QDialogButtonBox, 
                                QListWidget, QListWidgetItem, QMessageBox, QPushButton, QScrollArea, QSpinBox,
                                QVBoxLayout, QWidget)
 
-from .. import scoring
+from .. import scoring, ssi_public
 from ..media import is_file
 from ..models import LAYOUT_GHOST, LAYOUT_PANELS, MODE_SBS, MODES, Project, Shooter, Track
 from ..roster import Profile, Roster, profile_from_shooter
@@ -269,7 +269,8 @@ class ShooterForm(QGroupBox):
         if not dlg.exec():
             return
         if dlg.public_row is not None:
-            self.apply_ssi_public(dlg.match, dlg.stage, dlg.public_row)
+            self.apply_ssi_public(dlg.match, dlg.stage, dlg.public_row,
+                                  getattr(dlg, "public_rows", []))
         elif dlg.card is not None:
             self.apply_ssi(dlg.match, dlg.stage, dlg.competitor, dlg.card)
 
@@ -305,8 +306,12 @@ class ShooterForm(QGroupBox):
                               + f"{extra}. Enter rounds fired yourself.")
         self.ssi_note.setVisible(True)
 
-    def apply_ssi_public(self, match, stage, row):
-        """Public results: time, points, division, club, power factor. Hits stay as they are."""
+    def apply_ssi_public(self, match, stage, row, rows=()):
+        """Public results: time, points, division, club, power factor, and where they came.
+
+        Hits stay as they are - see ssi_public's module docstring for why this route cannot
+        have them.
+        """
         if not scoring.is_hit_factor(self.dlg.sport.currentText()):
             self.dlg.sport.setCurrentText("IPSC")
         for w, v in ((self.first, row.first_name), (self.last, row.last_name)):
@@ -326,8 +331,20 @@ class ShooterForm(QGroupBox):
             self.score.setValue(row.points)
         if row.time is not None:
             self.otime.setValue(row.time)
+        # the match and the stage, for the overlay
+        if match is not None and getattr(match, "name", "") and not self.dlg.match_name.text().strip():
+            self.dlg.match_name.setText(match.name)
+        if not self.dlg.stage_no.text().strip():
+            self.dlg.stage_no.setText(str(stage.number))
         if not self.dlg.stage.text().strip():
-            self.dlg.stage.setText(f"Stage {stage.number}" + (f" – {stage.name}" if stage.name else ""))
+            self.dlg.stage.setText(stage.name or f"Stage {stage.number}")
+        # where they came on the stage, which only this route can know
+        if rows:
+            try:
+                d, d_of, c, c_of = ssi_public.placings(list(rows), row)
+                self._placings = (d, d_of, c, c_of)
+            except Exception:
+                self._placings = None
         hf = f" · HF {row.hit_factor:.4f}" if row.hit_factor else ""
         self.ssi_note.setText(f"✓ Public results from Shoot'n Score It: stage {stage.number} – {row.points or 0:g} pts, "
                               f"{row.time or 0:.2f} s{hf}. The public result pages carry no A/C/D breakdown, so "
@@ -502,6 +519,11 @@ class ShooterForm(QGroupBox):
         sh.score = self.score.value()
         sh.dq = self.dq.isChecked()
         sh.stage_win = self.win.isChecked()
+        # Only ever set from a fetch: there is nowhere else a placing could come from, so a
+        # stage entered by hand simply has no placing box.
+        got = getattr(self, "_placings", None)
+        if got:
+            sh.stage_place, sh.stage_place_of, sh.combined_place, sh.combined_place_of = got
         sh.official_time = self.otime.value()
         sh.rounds_fired = self.rounds.value()
         sh.logo_id = self.logo_cb.currentData() or ""
@@ -555,9 +577,23 @@ class SetupDialog(QDialog):
         self.layout_box.addItem("Ghost overlay – shooter 2 at 70 % translucency (same camera position)", LAYOUT_GHOST)
         self.layout_box.setCurrentIndex(0 if self.project.layout == LAYOUT_PANELS else 1)
         top.addRow("Side-by-side layout", self.layout_box)
+        self.match_name = QLineEdit(getattr(self.project, "match_name", ""))
+        self.match_name.setPlaceholderText("e.g. Smedjans X-mas 2026")
+        self.match_name.setToolTip("Shown on the overlay. Filled in for you when a match is "
+                                   "fetched from Shoot'n Score It.")
+        top.addRow("Match name", self.match_name)
+        stage_row = QHBoxLayout()
+        self.stage_no = QLineEdit(str(getattr(self.project, "stage_no", "") or ""))
+        self.stage_no.setPlaceholderText("3")
+        self.stage_no.setMaximumWidth(70)
+        self.stage_no.setToolTip("The stage's number as printed - \"3\", \"3A\" and \"12\" all work.")
         self.stage = QLineEdit(self.project.stage_name)
         self.stage.setPlaceholderText("e.g. Stage 4 – Swedish Open")
-        top.addRow("Stage name (end screen title)", self.stage)
+        stage_row.addWidget(self.stage_no)
+        stage_row.addWidget(self.stage, 1)
+        sw = QWidget()
+        sw.setLayout(stage_row)
+        top.addRow("Stage number and name", sw)
         self.min_shots = QSpinBox()
         self.min_shots.setRange(0, 999)
         self.min_shots.setMaximumWidth(80)
@@ -659,6 +695,8 @@ class SetupDialog(QDialog):
         pr.mode = self.mode.currentData()
         pr.sport = self.sport.currentText()
         pr.layout = self.layout_box.currentData()
+        pr.match_name = self.match_name.text().strip()
+        pr.stage_no = self.stage_no.text().strip()
         pr.stage_name = self.stage.text().strip()
         pr.min_shots = int(self.min_shots.value())
         pr.dmr_time_limit = float(self.dmr_limit.value())

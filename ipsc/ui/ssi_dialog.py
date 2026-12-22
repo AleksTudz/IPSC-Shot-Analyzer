@@ -48,6 +48,7 @@ class SSIImportDialog(QDialog):
         self.stage = self.competitor = self.card = None
         self.public_client = public or ssi_public.PublicClient()
         self.public_row: Optional[ssi_public.PublicRow] = None
+        self.public_rows: list = []          # everyone on the stage, for working out placings
         self._jobs = []
 
         lay = QVBoxLayout(self)
@@ -287,7 +288,7 @@ class SSIImportDialog(QDialog):
                 self.status.setText(f"<span style='color:#f88'>No public result for {first} {last} on stage "
                                     f"{stage.number} (not shot yet, or disqualified).</span>")
                 return
-            self.stage, self.public_row = stage, row
+            self.stage, self.public_row, self.public_rows = stage, row, rows
             self.creds.last_competitor["public:" + self.url.text().strip()] = [first, last]
             self.creds.save()
             self.accept()
