@@ -1,0 +1,221 @@
+"""A match: several stages in order, plus whatever else belongs in the film.
+
+A match does not absorb stages - it points at them. Each entry names a stage file that the ordinary
+editor opens, analyses and saves exactly as it does today, so:
+
+* stages made before matches existed drop straight into one;
+* editing a stage updates every match that uses it, with nothing to re-add;
+* a match file stays small enough to read.
+
+The cost of referencing is that a file can move out from under the match, so an entry knows how to
+report itself as missing rather than quietly disappearing, and paths are stored relative to the match
+file wherever possible so moving the whole folder keeps them.
+
+Entries are not all stages. A clip entry is a plain video - an outro, bloopers, a drone pass - that
+is never analysed and carries only a label the user writes themselves.
+
+Nothing here imports Qt. The undo history in ipsc/history.py and the autosaving in ipsc/autosave.py
+both work on plain JSON state, so a match gets both without either knowing a match exists.
+"""
+from __future__ import annotations
+
+import json
+import os
+from dataclasses import asdict, dataclass, field
+from typing import Dict, List, Optional
+
+from .autosave import atomic_write
+from .models import ExportSettings
+
+KIND_STAGE = "stage"      # a .ipsc.json the editor can open
+KIND_CLIP = "clip"        # a video file, passed through untouched
+
+SUFFIX = ".ipscmatch.json"
+
+
+def _rel(path: str, base_dir: str) -> str:
+    """Relative to the match file when that makes sense, so moving the folder keeps the link."""
+    if not path or not base_dir:
+        return path
+    try:
+        rel = os.path.relpath(os.path.abspath(path), os.path.abspath(base_dir))
+    except ValueError:                      # different drive on Windows
+        return path
+    return rel if not rel.startswith(".." + os.sep + ".." + os.sep) else os.path.abspath(path)
+
+
+@dataclass
+class Entry:
+    kind: str = KIND_STAGE
+    path: str = ""
+    label: str = ""           # free text, the user's own words: "Bloopers", "Prize table"
+    title: str = ""           # what to show in the list; filled in when added
+    include: bool = True      # part of the next export
+    caption: bool = False     # draw the label on screen during this entry
+
+    def abs_path(self, base_dir: str) -> str:
+        if not self.path:
+            return ""
+        return self.path if os.path.isabs(self.path) else os.path.normpath(os.path.join(base_dir, self.path))
+
+    def exists(self, base_dir: str) -> bool:
+        p = self.abs_path(base_dir)
+        return bool(p) and os.path.exists(p)
+
+    def display(self, base_dir: str = "") -> str:
+        name = self.title or self.label or os.path.basename(self.path) or "(empty)"
+        if self.kind == KIND_CLIP and self.label and self.label != name:
+            name = f"{self.label} – {name}"
+        return name if (not base_dir or self.exists(base_dir)) else f"{name}  [missing]"
+
+
+@dataclass
+class Intro:
+    """The title card the match opens with."""
+    enabled: bool = False
+    image: str = ""           # a picture to fill the frame behind the text
+    title: str = ""
+    subtitle: str = ""
+    seconds: float = 4.0
+    effect_in: str = "fade"
+    effect_out: str = "fade"
+    in_ms: int = 600
+    out_ms: int = 600
+    hud_effect: str = "slide"  # how the text itself arrives; see ipsc/intro.py
+
+
+@dataclass
+class Audio:
+    """A music bed under the whole film."""
+    path: str = ""
+    gain: float = 0.35        # 0-1, relative to the clips' own sound
+    duck: bool = True         # drop the bed while a clip has sound of its own
+    fade_in: float = 1.0
+    fade_out: float = 2.0
+
+
+@dataclass
+class Match:
+    name: str = ""
+    date: str = ""
+    club: str = ""
+    entries: List[Entry] = field(default_factory=list)
+    intro: Intro = field(default_factory=Intro)
+    audio: Audio = field(default_factory=Audio)
+    export: ExportSettings = field(default_factory=ExportSettings)
+    history: str = ""         # undo steps since the last deliberate save
+    base_dir: str = ""        # where the match file lives; not saved, set on load
+
+    # --- the list ---------------------------------------------------------
+    def add_stage(self, path: str, title: str = "") -> Entry:
+        e = Entry(kind=KIND_STAGE, path=_rel(path, self.base_dir), title=title or _stage_title(path))
+        self.entries.append(e)
+        return e
+
+    def add_clip(self, path: str, label: str = "") -> Entry:
+        e = Entry(kind=KIND_CLIP, path=_rel(path, self.base_dir), label=label,
+                  title=os.path.splitext(os.path.basename(path))[0])
+        self.entries.append(e)
+        return e
+
+    def move(self, i: int, j: int) -> None:
+        """Put entry i at position j. Out-of-range moves are ignored rather than raising."""
+        if not (0 <= i < len(self.entries)):
+            return
+        j = max(0, min(len(self.entries) - 1, j))
+        self.entries.insert(j, self.entries.pop(i))
+
+    def remove(self, i: int) -> None:
+        if 0 <= i < len(self.entries):
+            del self.entries[i]
+
+    def ordered(self) -> List[Entry]:
+        """What this export will actually contain, in order."""
+        return [e for e in self.entries if e.include]
+
+    def missing(self) -> List[Entry]:
+        return [e for e in self.entries if e.path and not e.exists(self.base_dir)]
+
+    def relink(self, entry: Entry, new_path: str) -> None:
+        entry.path = _rel(new_path, self.base_dir)
+        if entry.kind == KIND_STAGE:
+            entry.title = _stage_title(entry.abs_path(self.base_dir)) or entry.title
+
+    def rebase(self, new_dir: str) -> None:
+        """Keep every link working when the match file itself moves."""
+        old = self.base_dir
+        for e in self.entries:
+            if e.path:
+                e.path = _rel(e.abs_path(old), new_dir)
+        self.base_dir = new_dir
+
+    # --- persistence ------------------------------------------------------
+    def state(self) -> dict:
+        """Plain data, for undo. base_dir is where the file is, not part of what it says."""
+        d = asdict(self)
+        d.pop("base_dir", None)
+        d.pop("history", None)
+        return d
+
+    def to_json(self) -> str:
+        d = asdict(self)
+        d.pop("base_dir", None)
+        return json.dumps(d, indent=1)
+
+    @staticmethod
+    def from_json(text: str, base_dir: str = "") -> "Match":
+        d: Dict = json.loads(text)
+        m = Match(name=d.get("name", ""), date=d.get("date", ""), club=d.get("club", ""),
+                  history=d.get("history", "") or "", base_dir=base_dir)
+        for ed in d.get("entries", []):
+            m.entries.append(Entry(kind=ed.get("kind", KIND_STAGE), path=ed.get("path", ""),
+                                   label=ed.get("label", ""), title=ed.get("title", ""),
+                                   include=bool(ed.get("include", True)),
+                                   caption=bool(ed.get("caption", False))))
+        i = d.get("intro") or {}
+        m.intro = Intro(**{k: v for k, v in i.items() if k in Intro.__annotations__})
+        a = d.get("audio") or {}
+        m.audio = Audio(**{k: v for k, v in a.items() if k in Audio.__annotations__})
+        ex = d.get("export") or {}
+        m.export = ExportSettings(**{k: v for k, v in ex.items() if k in ExportSettings.__annotations__})
+        return m
+
+    def save(self, path: str) -> None:
+        new_dir = os.path.dirname(os.path.abspath(path))
+        if self.base_dir and new_dir != self.base_dir:
+            self.rebase(new_dir)
+        else:
+            self.base_dir = new_dir
+        atomic_write(path, self.to_json())
+
+    @staticmethod
+    def load(path: str) -> "Match":
+        with open(path, encoding="utf-8") as f:
+            return Match.from_json(f.read(), os.path.dirname(os.path.abspath(path)))
+
+
+def _stage_title(path: str) -> str:
+    """The stage's own name, read cheaply - the list should not have to open every video."""
+    stem = os.path.splitext(os.path.basename(path))[0]
+    try:
+        with open(path, encoding="utf-8") as f:
+            d = json.load(f)
+    except (OSError, ValueError):
+        return stem        # unreadable or not there yet: the list should still show something
+    if d.get("stage_name"):
+        return d["stage_name"]
+    for t in d.get("tracks", []):
+        sh = t.get("shooter") or {}
+        who = (sh.get("display_name") or
+               " ".join(x for x in (sh.get("first_name", ""), sh.get("last_name", "")) if x)).strip()
+        if who:
+            return who
+    return stem
+
+
+def default_name(path: str) -> str:
+    base = os.path.basename(path)
+    for suf in (SUFFIX, ".json"):
+        if base.endswith(suf):
+            return base[: -len(suf)]
+    return os.path.splitext(base)[0]
