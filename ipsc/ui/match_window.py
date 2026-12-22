@@ -185,7 +185,7 @@ class MatchWindow(QMainWindow):
 
         # the film at the playhead, and the strip you scrub and edit on
         self.preview = QLabel()
-        self.preview.setMinimumHeight(220)
+        self.preview.setMinimumHeight(190)
         self.preview.setAlignment(Qt.AlignCenter)
         self.preview.setStyleSheet("background:#0b0e12; border:1px solid #2a3542;")
         self.preview.setText("Scrub the timeline to see the film")
@@ -215,7 +215,7 @@ class MatchWindow(QMainWindow):
         tabs.addTab(self.table, "Clips && stages")
         tabs.addTab(self._title_panel(), "Title card")
         tabs.addTab(self._music_panel(), "Music")
-        tabs.setMaximumHeight(210)
+        tabs.setMaximumHeight(268)      # the title card form needs the room; less clips its rows
         v.addWidget(tabs)
 
         row = QHBoxLayout()
