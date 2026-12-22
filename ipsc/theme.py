@@ -135,7 +135,7 @@ def default_elements() -> List[Element]:
         Element("clock", 0.976, 0.026, align="right", params={"background": False, "label": "RUN TIME",
                                                                "decimals": 3, "status": True}),
         Element("shot_timeline", 0.014, 0.105, params={"w": 0.972, "caption": "SHOTS"}),
-        Element("splits_list", 0.014, 0.16, params={"rows": 10}),
+        Element("splits_list", 0.023, 0.16, params={"rows": 10}),
         Element("sponsors", 0.986, 0.16, align="right", params={"source": "shooter", "layout": "column",
                                                                  "height": 70, "title": "SPONSORS", "cycle": 0}),
         Element("stats_bar", 0.5, 0.983, align="center", valign="bottom",
