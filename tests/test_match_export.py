@@ -1,0 +1,120 @@
+"""Rendering a whole match: title card, stages in order, extra clips, joined without re-encoding."""
+import os, subprocess, sys, tempfile
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+from PySide6.QtGui import QGuiApplication
+app = QGuiApplication.instance() or QGuiApplication([])
+import cv2
+from ipsc import match_export as ME
+from ipsc.match import Match
+from ipsc.media import ffmpeg_exe
+from ipsc.models import ExportSettings, Project, Shooter, Track
+
+here = os.path.dirname(os.path.abspath(__file__))
+data = os.path.join(here, "testdata")
+root = tempfile.mkdtemp(prefix="ipsc-mexport-")
+
+
+def shape(path):
+    c = cv2.VideoCapture(path)
+    w, h = int(c.get(cv2.CAP_PROP_FRAME_WIDTH)), int(c.get(cv2.CAP_PROP_FRAME_HEIGHT))
+    fps, n = round(c.get(cv2.CAP_PROP_FPS), 2), int(c.get(cv2.CAP_PROP_FRAME_COUNT))
+    c.release()
+    return w, h, fps, n
+
+
+def make_stage(name, stage_name, video):
+    t = Track(video_path=video, shooter=Shooter("Johan", "Andersson"))
+    t.beep_time = 1.0
+    t.set_shots([1.4, 1.8, 2.2])
+    pr = Project(stage_name=stage_name, tracks=[t])
+    pr.export.preroll, pr.export.end_screen = 0.3, 1.0
+    p = os.path.join(root, name)
+    with open(p, "w", encoding="utf-8") as f:
+        f.write(pr.to_json())
+    return p
+
+
+src = os.path.join(data, "shooter1.mp4")
+assert os.path.exists(src), "test footage is required"
+s1 = make_stage("s1.ipsc.json", "Stage 1", src)
+s2 = make_stage("s2.ipsc.json", "Stage 2", src)
+
+# an extra clip in a deliberately different shape and frame rate
+extra = os.path.join(root, "bloopers.mp4")
+subprocess.run([ffmpeg_exe(), "-y", "-v", "error", "-f", "lavfi", "-i", "testsrc=size=640x480:rate=25",
+                "-t", "1.5", "-pix_fmt", "yuv420p", extra], check=True)
+
+m = Match(name="Test Match", base_dir=root)
+m.add_stage(s1)
+m.add_stage(s2)
+m.add_clip(extra, label="Bloopers")
+m.export = ExportSettings(max_height=360, max_fps=30, crf=28)
+m.intro.enabled = True
+m.intro.title = "Test Match"
+m.intro.subtitle = "Stockholms PK"
+m.intro.seconds = 1.0
+
+# --- one shape for the whole match ----------------------------------------
+w, h, fps = ME.spec_for(m)
+assert (w, h, fps) == (640, 360, 30.0), f"got {(w, h, fps)}"
+
+out = os.path.join(root, "match.mp4")
+seen = []
+ME.export_match(m, out, progress=lambda f, msg: seen.append((round(f, 2), msg)))
+assert os.path.exists(out) and os.path.getsize(out) > 20000
+mw, mh, mfps, mn = shape(out)
+assert (mw, mh) == (640, 360), f"the match must come out in one shape, got {mw}x{mh}"
+assert abs(mfps - 30.0) < 0.1
+assert seen and seen[-1][1] == "Done" and seen[0][0] <= 0.3, "progress should run from near zero to done"
+assert any("Stage 1" in msg for _, msg in seen), "the user should see which stage is rendering"
+assert any("Bloopers" in msg for _, msg in seen), "and which extra clip"
+
+# the parts really are all there: intro + two stages + the clip
+parts_dur = mn / mfps
+assert parts_dur > 3.0, f"the whole match should be longer than any one part, got {parts_dur:.1f}s"
+
+# --- order and inclusion are obeyed ---------------------------------------
+m.entries[1].include = False                       # drop stage 2
+short = os.path.join(root, "short.mp4")
+ME.export_match(m, short)
+assert shape(short)[3] < mn, "excluding a stage must make a shorter film"
+m.entries[1].include = True
+
+# --- a missing file is refused with something actionable ------------------
+os.rename(s2, s2 + ".moved")
+try:
+    ME.export_match(m, os.path.join(root, "never.mp4"))
+    raise AssertionError("a missing stage must stop the export")
+except RuntimeError as e:
+    assert "missing" in str(e).lower() and "Stage 2" in str(e), f"unhelpful message: {e}"
+os.rename(s2 + ".moved", s2)
+
+# nothing ticked at all
+for e in m.entries:
+    e.include = False
+try:
+    ME.export_match(m, os.path.join(root, "never2.mp4"))
+    raise AssertionError("an empty export must be refused")
+except RuntimeError as e:
+    assert "tick" in str(e).lower()
+print("OK")
+
+# --- the music bed --------------------------------------------------------
+for e in m.entries:
+    e.include = True
+bed = os.path.join(root, "bed.m4a")
+subprocess.run([ffmpeg_exe(), "-y", "-v", "error", "-f", "lavfi", "-i", "sine=frequency=220:sample_rate=48000",
+                "-t", "3", "-c:a", "aac", bed], check=True)
+m.audio.path, m.audio.gain, m.audio.duck = bed, 0.4, True
+withbed = os.path.join(root, "withbed.mp4")
+ME.export_match(m, withbed)
+assert os.path.exists(withbed) and os.path.getsize(withbed) > 20000
+bw, bh, bfps, bn = shape(withbed)
+assert (bw, bh) == (640, 360) and abs(bn - mn) <= 2, "adding music must not change the picture"
+# the bed is looped to cover a film longer than the music, and ducking must not error out
+m.audio.duck = False
+plain = os.path.join(root, "withbed-noduck.mp4")
+ME.export_match(m, plain)
+assert os.path.getsize(plain) > 20000, "the bed without ducking must work too"
+print("OK (music bed)")

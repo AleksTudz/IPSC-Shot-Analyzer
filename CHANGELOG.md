@@ -13,6 +13,28 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ---
 
+## [1.16.0] - 2026-12-22
+
+### Added
+- **Matches.** `ipsc/match.py`: a match holds stages in order, plus extra clips that are not stages at all.
+  Stages are **referenced, not absorbed** - a stage made before matches existed drops straight in, editing one
+  updates every match that uses it, and the match file stays small. Paths are stored relative to the match
+  file so moving the folder keeps the links; a file that goes missing is reported and kept in the list to be
+  relinked, never silently dropped.
+- **Extra clips** - an outro, bloopers, a drone pass - never analysed, carrying a label you write yourself.
+- **Match export.** `ipsc/match_export.py`: an optional title card, then every ticked entry in order, joined
+  by **copying streams rather than re-encoding**, so nothing is compressed twice. Each stage goes through the
+  ordinary stage export, so a match inherits trim, result screens, bullet holes, intro animations, the
+  stage-win treatment and the Instagram reframe with nothing duplicated.
+- **A music bed** under the whole film, looped to fit, with fades and optional ducking so a stage's gunfire is
+  never buried under it.
+- Extra clips are fitted and padded to the match's shape rather than cropped, and a silent audio track is
+  added where one is missing, which is what makes stream-copy joining possible.
+
+### Changed
+- `export_video` takes `force_audio`, used by match export so a silent stage still carries an audio track and
+  can sit next to one that has sound.
+
 ## [1.15.0] - 2026-12-22
 
 ### Added

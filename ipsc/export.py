@@ -36,7 +36,13 @@ def encode_args(ex, width: int, height: int, fps: float, duration: float, with_a
 
 
 def export_video(project: Project, out_path: str, progress: Optional[Callable[[float, str], None]] = None,
-                 cancel: Optional[Callable[[], bool]] = None):
+                 cancel: Optional[Callable[[], bool]] = None, force_audio: bool = False):
+    """Render one stage.
+
+    force_audio adds a silent track when the video has none. Joining a match copies streams rather
+    than re-encoding, and that only works if every part has the same streams - so a silent stage
+    still needs an audio track to sit next to one that has sound.
+    """
     n = 2 if project.mode == "sbs" else 1
     tracks = project.tracks[:n]
     for t in tracks:
@@ -79,6 +85,9 @@ def export_video(project: Project, out_path: str, progress: Optional[Callable[[f
         a_kbps = outputs.audio_kbps_for(project.export.size_mode)
         cmd += ["-filter_complex", flt, "-map", "0:v", "-map", "[a]", "-c:a", "aac",
                 "-b:a", f"{a_kbps}k", "-shortest"]
+    elif force_audio:
+        cmd += ["-f", "lavfi", "-i", "anullsrc=r=48000:cl=stereo", "-map", "0:v", "-map", "1:a",
+                "-c:a", "aac", "-b:a", "128k", "-shortest"]
     else:
         cmd += ["-map", "0:v"]
     ex = project.export
