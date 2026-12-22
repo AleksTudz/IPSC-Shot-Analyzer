@@ -13,6 +13,24 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ---
 
+## [1.14.0] - 2026-12-22
+
+### Added
+- **Autosave.** A stage with a file is written on a timer and after analysis, a manual shot correction, an
+  export, loading another stage and on close. A stage without one gets a recovery copy in the app data dir,
+  mentioned in the status bar on the next launch and opened from **File ▸ Recover unsaved work…**.
+- **Atomic writes** everywhere a project is saved, autosave and manual alike: written alongside, then renamed
+  over the target, so a crash mid-write cannot leave a half-written project where the work used to be.
+- **File ▸ Revert to opened version.** The first autosave of a session keeps the file as you opened it, so
+  autosave never takes away the ability to back out.
+- **A confirmation on closing** when the stage has never been saved, or when autosave is off and there are
+  unwritten changes: Save, Discard or Cancel. Backing out of the save dialog leaves the window open.
+- Settings ▸ General: autosave on/off and the interval.
+
+### Notes
+- The startup recovery hint is a status-bar message, not a dialog. A modal at startup blocks any unattended
+  run and greets you with a question before you have done anything.
+
 ## [1.13.0] - 2026-12-22
 
 ### Added

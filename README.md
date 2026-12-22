@@ -244,6 +244,24 @@ For top-down and fixed-camera video the app follows the shooter and draws their 
   overlay editor, 0-100 %. At 100 % it stays as it was; at 0 % it disappears once the shooter stops shooting.
   The default is 35 %, which keeps the path readable without fighting the result screen.
 
+## Autosave and recovery
+
+Analysing a stage is slow and losing one hurts, so you do not have to remember to save.
+
+* **Once a stage has a file**, it is written to that file on a timer and at the moments that matter:
+  analysis finishing, a shot corrected by hand, before an export, when you load another stage, and on close.
+* **Before it has one** - the dangerous gap, where nothing is on disk at all - a recovery copy is kept in the
+  app data dir. The status bar mentions it on the next launch, and **File ▸ Recover unsaved work…** opens it.
+* **Every write is atomic.** The file is written alongside and then renamed over the target, so a crash in
+  the middle leaves either the old version or the new one, never half of either. Manual saves go the same way.
+* **There is always a way back.** The first autosave of a session keeps the file exactly as you opened it;
+  **File ▸ Revert to opened version** puts it back.
+* **Closing asks** if the stage has never been saved, or if autosave is off and there are unwritten changes.
+  Save, Discard or Cancel - and if you back out of the save dialog, the window stays open.
+
+Settings ▸ General turns it off or changes how often it writes. It never writes more than once per interval,
+and only when something has actually changed.
+
 ## Instagram export
 
 Pick **Instagram – Reels / Stories** in the export dialog and the output is **1080x1920, 9:16, at 30 fps**,

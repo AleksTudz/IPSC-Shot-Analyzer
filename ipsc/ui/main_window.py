@@ -15,7 +15,7 @@ from PySide6.QtWidgets import (QAbstractItemView, QApplication, QCheckBox, QComb
                                QProgressDialog, QPushButton, QSlider, QSpinBox, QSplitter,
                                QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget)
 
-from .. import detect, learn, media, people, register, scoring, topdown_track
+from .. import autosave, detect, learn, media, people, register, scoring, topdown_track
 from .. import settings as app_settings
 from ..export import export_video
 from ..media import FrameReader, FrameStream, envelope_ms, is_file, load_audio, load_playback_audio, probe
@@ -70,6 +70,7 @@ class MainWindow(QMainWindow):
     def __init__(self):
         super().__init__()
         self.setWindowTitle("IPSC Shot Analyzer")
+        self._init_autosave()
         self.resize(1500, 920)
         self.project: Project | None = None
         self.project_path: str | None = None
@@ -108,6 +109,8 @@ class MainWindow(QMainWindow):
         self.timer.timeout.connect(self._tick)
         self._apply_settings()
         self._update_enabled()
+        # once the window is up: mention anything left unsaved by a previous run, without a modal
+        QTimer.singleShot(600, self.note_recovery)
 
     # ================================================================== UI
     def _build_ui(self):
@@ -342,6 +345,8 @@ class MainWindow(QMainWindow):
         act(m, "Open project…", self.open_project, "Ctrl+O")
         act(m, "Save project", self.save_project, "Ctrl+S")
         act(m, "Save project as…", lambda: self.save_project(as_new=True), "Ctrl+Shift+S")
+        act(m, "Revert to opened version…", self.revert_to_opened)
+        act(m, "Recover unsaved work…", self.offer_recovery)
         m.addSeparator()
         act(m, "Export video…", self.export, "Ctrl+E")
         m.addSeparator()
@@ -414,6 +419,7 @@ class MainWindow(QMainWindow):
         ed = OverlayEditor(self.project, self.readers, self.infos, tau if tau > 0 else 2.0, self)
         if ed.exec():
             self.undo_stack.append(copy.deepcopy(self.project.tracks))
+            self.touch()
             self.project.theme = ed.pr.theme
             self.project.assets = ed.pr.assets
             for t, t2 in zip(self.project.tracks, ed.pr.tracks):
@@ -453,6 +459,102 @@ class MainWindow(QMainWindow):
         self.project_path = f
         self.load_project(pr, analyze=False)
 
+    # ---------------------------------------------------------- autosaving
+    def _autosave_body(self) -> str:
+        return self.project.to_json() if self.project else ""
+
+    def _autosave_key(self) -> str:
+        """Stable per stage, so a recovery copy is replaced rather than piling up."""
+        if self.project_path:
+            return os.path.splitext(os.path.basename(self.project_path))[0]
+        pr = self.project
+        if not pr:
+            return "untitled"
+        vid = pr.tracks[0].video_path if pr.tracks else ""
+        return (pr.stage_name or os.path.splitext(os.path.basename(vid))[0] or "untitled")
+
+    def _init_autosave(self):
+        st = app_settings.get()
+        self.saver = autosave.AutoSaver(self._autosave_body, interval=float(st.autosave_secs),
+                                        enabled=bool(st.autosave))
+        self._auto_timer = QTimer(self)
+        self._auto_timer.setInterval(5000)          # the saver itself decides when it is really due
+        self._auto_timer.timeout.connect(self._autosave_tick)
+        self._auto_timer.start()
+
+    def _autosave_tick(self):
+        if self.saver.tick():
+            self.statusBar().showMessage(self.saver.status(), 3000)
+
+    def touch(self):
+        """Something about the project changed. Cheap: it only sets a flag."""
+        s = getattr(self, "saver", None)
+        if s is not None:
+            s.touch()
+
+    def autosave_now(self, reason: str = ""):
+        s = getattr(self, "saver", None)
+        if s is None or not self.project:
+            return
+        s.key = self._autosave_key()
+        s.name = self.project.stage_name or (self.project.tracks[0].shooter.name()
+                                             if self.project.tracks else "")
+        s.set_path(self.project_path)
+        if s.dirty and s.save_now(reason):
+            self.statusBar().showMessage(self.saver.status(), 3000)
+
+    def revert_to_opened(self):
+        s = getattr(self, "saver", None)
+        bak = s.revert_path() if s else None
+        if not bak:
+            QMessageBox.information(self, "Nothing to revert to",
+                                    "This stage hasn't been autosaved yet, so the file on disk is still "
+                                    "the one you opened.")
+            return
+        if QMessageBox.question(self, "Revert to opened version",
+                                "Throw away every change since you opened this stage, including the ones "
+                                "autosave has already written?") != QMessageBox.Yes:
+            return
+        with open(bak, encoding="utf-8") as fh:
+            text = fh.read()
+        autosave.atomic_write(self.project_path, text)
+        self.saver.clean()
+        self.load_project(Project.from_json(text), analyze=False)
+        self.statusBar().showMessage("Reverted to the version you opened.", 5000)
+
+    def note_recovery(self):
+        """Say that unsaved work is there, without a dialog in the way of starting work."""
+        recs = autosave.list_recoveries()
+        if not recs:
+            return
+        more = f" and {len(recs) - 1} more" if len(recs) > 1 else ""
+        self.statusBar().showMessage(
+            f"Unsaved work from a previous run: “{recs[0].name}”{more}. "
+            f"File ▸ Recover unsaved work… to open it.", 15000)
+
+    def offer_recovery(self):
+        """File ▸ Recover unsaved work: whatever was never saved to a file of its own."""
+        recs = autosave.list_recoveries()
+        if not recs:
+            QMessageBox.information(self, "Nothing to recover",
+                                    "There is no unsaved work waiting. Everything has been saved to a file.")
+            return
+        r = recs[0]
+        more = f" (and {len(recs) - 1} more)" if len(recs) > 1 else ""
+        if QMessageBox.question(
+                self, "Unsaved work found",
+                f"“{r.name}” was never saved to a file.\nLast kept {r.age()}{more}.\n\nOpen it?") != QMessageBox.Yes:
+            return
+        try:
+            pr = Project.from_json(r.text())
+        except Exception as e:
+            QMessageBox.warning(self, "Could not reopen", f"That recovery file could not be read: {e}")
+            return
+        self.project_path = ""
+        self.load_project(pr, analyze=False)
+        autosave.clear_recovery(r.path)
+        self.statusBar().showMessage("Recovered. Save it somewhere to keep it.", 8000)
+
     def save_project(self, as_new=False):
         if not self.project:
             return
@@ -463,14 +565,19 @@ class MainWindow(QMainWindow):
             if not f:
                 return
             self.project_path = f
-        with open(self.project_path, "w", encoding="utf8") as fh:
-            fh.write(self.project.to_json())
+        autosave.atomic_write(self.project_path, self.project.to_json())
+        s = getattr(self, "saver", None)
+        if s is not None:
+            s.key = self._autosave_key()
+            s.set_path(self.project_path)
+            s.clean()
         self.statusBar().showMessage(f"Saved {self.project_path}", 4000)
 
     def n_tracks(self):
         return 2 if self.project and self.project.mode == MODE_SBS else 1
 
     def load_project(self, pr: Project, analyze: bool):
+        self.autosave_now("switching stage")    # never lose the one we are leaving
         self._learn_flush()                 # learn the previous stage's last corrections first
         self.stop_play()
         for r in self.readers:
@@ -494,6 +601,11 @@ class MainWindow(QMainWindow):
         self.pos = 0.0
         self._update_enabled()
         self.setWindowTitle(f"IPSC Shot Analyzer – {pr.stage_name or pr.tracks[0].shooter.name()}")
+        s = getattr(self, "saver", None)
+        if s is not None:                   # the new stage starts clean, under its own name
+            s.key = self._autosave_key()
+            s.set_path(self.project_path)
+            s.clean()
         self._ensure_alignment()
 
         paths = [t.video_path for t in pr.tracks[:n] if t.video_path not in self.audio]
@@ -660,6 +772,7 @@ class MainWindow(QMainWindow):
         if not self.project:
             return
         self.undo_stack.append(copy.deepcopy(self.project.tracks))
+        self.touch()
         self.undo_stack = self.undo_stack[-100:]
         fn(self.active_track())
         if manual:
@@ -668,6 +781,7 @@ class MainWindow(QMainWindow):
             self.refresh()
 
     def _score_edited(self):
+        self.touch()
         """Hits / time changed on the panel: redraw the overlay and the warnings, no reanalysis."""
         if not self.project:
             return
@@ -919,6 +1033,7 @@ class MainWindow(QMainWindow):
 
         def done(res):
             self.undo_stack.append(copy.deepcopy(self.project.tracks))
+            self.touch()
             msgs = []
             for i, (t, msg) in zip(idxs, res):
                 t.hand_edited = False          # fresh detection; learning starts again when you correct it
@@ -966,6 +1081,11 @@ class MainWindow(QMainWindow):
             return
         st = app_settings.get()
         self._apply_settings()
+        s = getattr(self, "saver", None)
+        if s is not None:                   # the setting may have just been changed
+            st2 = app_settings.get()
+            s.enabled = bool(st2.autosave)
+            s.interval = float(st2.autosave_secs)
         # new detection defaults also go into the controls on the analysis page
         if st.sensitivity != old.sensitivity:
             self.sens.setValue(st.sensitivity)
@@ -2012,7 +2132,47 @@ class MainWindow(QMainWindow):
             QMessageBox.warning(self, "Test sound", f"No sound could be played.\n\n{report}\n\n"
                                 f"Details: {data_dir() / 'audio.log'}\nPlease send me that file.")
 
+    def unsaved_reason(self) -> str:
+        """Why closing now would be a risk, or "" when it would not be."""
+        if not self.project:
+            return ""
+        if not self.project_path:
+            return ("This stage has never been saved to a file. A recovery copy is kept, but it is "
+                    "easy to lose track of.")
+        s = getattr(self, "saver", None)
+        if s is not None and s.dirty:
+            return (f"There are changes to {os.path.basename(self.project_path)} that are not written "
+                    "to the file yet.")
+        return ""
+
+    def confirm_close(self) -> bool:
+        """Ask before throwing work away. True to go ahead and close."""
+        why = self.unsaved_reason()
+        if not why:
+            return True
+        name = self.project.stage_name or (self.project.tracks[0].shooter.name()
+                                           if self.project.tracks else "this stage")
+        box = QMessageBox(self)
+        box.setWindowTitle("Quit without saving?")
+        box.setIcon(QMessageBox.Warning)
+        box.setText(f"“{name}” is still open.")
+        box.setInformativeText(why + "\n\nAnalysing a stage takes a while - saving it is cheap.")
+        box.setStandardButtons(QMessageBox.Save | QMessageBox.Discard | QMessageBox.Cancel)
+        box.setDefaultButton(QMessageBox.Save)
+        choice = box.exec()
+        if choice == QMessageBox.Cancel:
+            return False
+        if choice == QMessageBox.Save:
+            self.save_project()
+            # the user can still back out of the file dialog, and then nothing was saved
+            return bool(self.project_path) and not self.saver.dirty
+        return True
+
     def closeEvent(self, e):
+        if not self.confirm_close():
+            e.ignore()
+            return
+        self.autosave_now("force")          # whatever they chose, do not lose it silently
         self._learn_flush()
         self.stop_play()
         self._close_streams()

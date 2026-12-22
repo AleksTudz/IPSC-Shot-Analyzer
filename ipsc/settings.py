@@ -37,6 +37,8 @@ class AppSettings:
     preview_max_w: int = 1280            # preview decoding width cap (lower = smoother on slow PCs)
     hwaccel: bool = True                 # use the graphics card to decode video
     # new stages
+    autosave: bool = True            # keep the open stage written to disk without being asked
+    autosave_secs: int = 45          # how often, at most, while it keeps changing
     start_like_last: bool = True         # new stage starts with the last stage's shooters / type / sport
     default_theme: str = ""              # saved overlay theme file for new stages ("" = built-in look)
     # export defaults for new stages
