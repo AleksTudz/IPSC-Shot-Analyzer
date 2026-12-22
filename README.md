@@ -275,6 +275,26 @@ never get an overlay, and they sit anywhere in the order, not just at the end.
 Undo covers everything here, with the same engine the stage editor uses: reordering, ticking, trimming,
 levels, adding and removing. **Ctrl+Z** and **Ctrl+Shift+Z**.
 
+### The timeline
+
+The match window shows the film as a strip, with every entry as a block as wide as it is long - a stage that
+runs twice as long is twice as wide, so the shape of the film is visible at a glance. Above it, a preview of
+whatever is under the playhead, rendered through the real overlay rather than showing the raw footage.
+
+Three things happen on the strip, decided by where you press:
+
+* **Within a few pixels of a clip's edge** - drag to trim that end. The block shrinks under the cursor and
+  the preview follows, so you see the frame you are cutting to. Dragging the right edge back out past the end
+  of the clip returns it to running to the end.
+* **Anywhere else on a block** - pick it up and drop it elsewhere in the order. A gold line shows where it
+  will land.
+* **On the ruler, or on empty track** - move the playhead.
+
+Stages are not trimmed here - a stage carries its own trim in its export settings, where it belongs with the
+rest of that stage's decisions. The title card always sits first and cannot be dragged.
+
+Every trim and reorder is one undo step.
+
 ### Exporting a match
 
 **Export match…** gives you a title card (picture, title, subtitle, how long it holds), a music bed with its

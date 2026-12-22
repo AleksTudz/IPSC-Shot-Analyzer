@@ -14,7 +14,7 @@ import os
 from typing import Callable, Optional
 
 from PySide6.QtCore import Qt
-from PySide6.QtGui import QAction, QKeySequence
+from PySide6.QtGui import QAction, QImage, QKeySequence, QPixmap
 from PySide6.QtWidgets import (QAbstractItemView, QCheckBox, QDialog, QDialogButtonBox, QDoubleSpinBox,
                                QFileDialog, QFormLayout, QGroupBox, QHBoxLayout, QHeaderView, QLabel,
                                QLineEdit, QMainWindow, QMessageBox, QProgressDialog, QPushButton,
@@ -23,7 +23,9 @@ from PySide6.QtWidgets import (QAbstractItemView, QCheckBox, QDialog, QDialogBut
 from .. import autosave, history as hist, outputs
 from ..match import KIND_CLIP, KIND_STAGE, SUFFIX, Match, default_name
 from ..models import Project
+from ..match_preview import Preview, Timeline, forget
 from .export_dialog import ExportDialog  # noqa: F401  (kept for parity of output settings)
+from .timeline_widget import TimelineWidget
 
 VIDEO_FILTER = "Video (*.mp4 *.mov *.m4v *.avi *.mkv);;All files (*)"
 STAGE_FILTER = "IPSC analysis (*.ipsc.json *.json);;All files (*)"
@@ -170,6 +172,7 @@ class MatchWindow(QMainWindow):
         self.m = Match()
         self.path = ""
         self.open_stage = open_stage
+        self._pv = None
         self.history = hist.History()
         self._pending = None
         self._loading = False
@@ -191,6 +194,22 @@ class MatchWindow(QMainWindow):
             head.addRow(lab, e)
         v.addLayout(head)
 
+        # the film at the playhead, and the strip you scrub and edit on
+        self.preview = QLabel()
+        self.preview.setMinimumHeight(220)
+        self.preview.setAlignment(Qt.AlignCenter)
+        self.preview.setStyleSheet("background:#0b0e12; border:1px solid #2a3542;")
+        self.preview.setText("Scrub the timeline to see the film")
+        v.addWidget(self.preview, 1)
+        self.at = QLabel("")
+        self.at.setStyleSheet("color:#9ab")
+        v.addWidget(self.at)
+        self.timeline = TimelineWidget()
+        self.timeline.scrubbed.connect(self._scrubbed)
+        self.timeline.changed.connect(self._timeline_edit)
+        self.timeline.picked.connect(self._picked)
+        v.addWidget(self.timeline)
+
         self.table = QTableWidget(0, len(COLS))
         self.table.setHorizontalHeaderLabels(COLS)
         self.table.verticalHeader().setVisible(False)
@@ -202,7 +221,9 @@ class MatchWindow(QMainWindow):
             h.setSectionResizeMode(c, QHeaderView.ResizeToContents)
         self.table.itemDoubleClicked.connect(lambda _i: self.open_selected())
         self.table.itemChanged.connect(self._renamed)   # once; _refresh guards with _loading
-        v.addWidget(self.table, 1)
+        self.table.currentCellChanged.connect(lambda r, *_: self.timeline.select(r))
+        self.table.setMaximumHeight(190)
+        v.addWidget(self.table)
 
         row = QHBoxLayout()
         for text, slot, tip in (
@@ -452,12 +473,51 @@ class MatchWindow(QMainWindow):
             miss = QTableWidgetItem("missing" if not e.exists(self.m.base_dir) else "")
             self.table.setItem(r, 6, miss)
         self._loading = False       # _renamed ignores everything until this point
+        self._drop_preview()           # entries may have changed underneath it
+        forget()                       # a stage may have been re-analysed and be a different length
+        self.timeline.set_match(self.m)
         n = len(self.m.ordered())
         miss = len(self.m.missing())
         self.status.setText(f"{n} of {len(self.m.entries)} ticked for export"
                             + (f" · {miss} file{'s' if miss != 1 else ''} missing" if miss else ""))
         self._update_actions()
         self.setWindowTitle(f"Match – {self.m.name or default_name(self.path) if self.path else 'untitled'}")
+
+    # ----------------------------------------------------------- timeline
+    def _scrubbed(self, t: float):
+        """Show the film at the playhead. Rendered small, so dragging stays responsive."""
+        tl = self.timeline.tl
+        if tl is None or not tl.slots:
+            return
+        slot, off = tl.at(t)
+        mm, ss = divmod(t, 60)
+        self.at.setText(f"{int(mm)}:{ss:05.2f} of {tl.total:.1f} s"
+                        + (f"  ·  {slot.label}  ({off:.2f} s in)" if slot else ""))
+        if self._pv is None:
+            self._pv = Preview(self.m, height=240)
+        frame = self._pv.frame(tl, t)
+        if frame is None:
+            self.preview.setText("No picture here — the file may be missing")
+            return
+        h, w = frame.shape[:2]
+        img = QImage(frame.data, w, h, frame.strides[0], QImage.Format.Format_BGR888).copy()
+        self.preview.setPixmap(QPixmap.fromImage(img).scaled(
+            self.preview.width(), self.preview.height(), Qt.KeepAspectRatio, Qt.SmoothTransformation))
+
+    def _timeline_edit(self, what: str):
+        """A trim or a reorder done on the strip, recorded as one undo step."""
+        self.begin_edit(what)
+        self.commit_edit()
+        self._refresh()
+
+    def _picked(self, i: int):
+        if 0 <= i < self.table.rowCount():
+            self.table.selectRow(i)
+
+    def _drop_preview(self):
+        if self._pv is not None:
+            self._pv.close()
+            self._pv = None
 
     def _renamed(self, item: QTableWidgetItem):
         if self._loading or item.column() != 1:
@@ -562,6 +622,7 @@ class MatchWindow(QMainWindow):
         return self.save() if match_dirty else True
 
     def closeEvent(self, e):
+        self._drop_preview()
         if not self.confirm_close():
             e.ignore()
             return

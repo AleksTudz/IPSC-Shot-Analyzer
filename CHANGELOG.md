@@ -13,6 +13,21 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ---
 
+## [1.20.0] - 2026-12-22
+
+### Added
+- **A timeline in the match window.** Every entry is a block as wide as it is long, with a ruler, a playhead
+  and a preview above it rendered through the real overlay. Drag a block to reorder, drag a clip's edge to
+  trim, click the ruler to scrub. Trimming by typing seconds into a box told you nothing about where the cut
+  landed; this shows you the frame.
+- `ipsc/match_preview.py` works out where each entry sits in the finished film and renders a frame from any
+  point in it, cached and rendered small so scrubbing stays responsive.
+
+### Fixed
+- **A trimmed clip could be shortened but never lengthened again.** Its right edge sits at the end of the
+  timeline, so there was nowhere further right to drag. Trim drags are no longer clamped to the timeline's
+  length - only to the clip's real one.
+
 ## [1.19.0] - 2026-12-22
 
 ### Added
