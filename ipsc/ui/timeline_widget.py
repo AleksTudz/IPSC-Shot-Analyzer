@@ -19,6 +19,7 @@ from PySide6.QtCore import QPointF, QRectF, Qt, Signal
 from PySide6.QtGui import QColor, QFont, QLinearGradient, QPainter, QPen
 from PySide6.QtWidgets import QWidget
 
+from .. import waveform
 from ..match import KIND_CLIP, KIND_STAGE, Match
 from ..match_preview import Timeline, entry_length, source_length
 
@@ -26,6 +27,12 @@ RULER_H = 18
 PAD = 6
 HANDLE = 7           # how close to an edge counts as grabbing it
 MIN_LEN = 0.2        # a clip may not be trimmed shorter than this
+AUDIO_H = 58         # the music lane, under the picture
+LANE_GAP = 5
+
+WAVE = QColor(96, 196, 150)
+WAVE_DIM = QColor(96, 196, 150, 90)
+AUDIO_BG = QColor(30, 40, 44)
 
 COL = {KIND_STAGE: QColor(58, 94, 140), KIND_CLIP: QColor(126, 92, 46), "intro": QColor(78, 66, 110)}
 EDGE = {KIND_STAGE: QColor(120, 176, 232), KIND_CLIP: QColor(226, 170, 80), "intro": QColor(160, 140, 220)}
@@ -35,12 +42,13 @@ class TimelineWidget(QWidget):
     """A strip of the whole match. Emits as it goes so the preview can keep up."""
 
     scrubbed = Signal(float)          # playhead moved to this many seconds
-    changed = Signal(str)             # the match was edited: "trim" or "reorder"
+    starting = Signal(str)            # a drag is about to change the match: record the state NOW
+    changed = Signal(str)             # the match was edited: "trim", "reorder" or "audio"
     picked = Signal(int)              # an entry was selected (index into match.entries)
 
     def __init__(self, parent=None):
         super().__init__(parent)
-        self.setMinimumHeight(96)
+        self.setMinimumHeight(150)
         self.setMouseTracking(True)
         self.m: Optional[Match] = None
         self.tl: Optional[Timeline] = None
@@ -68,8 +76,29 @@ class TimelineWidget(QWidget):
 
     # ------------------------------------------------------------- mapping
     def _track_rect(self) -> QRectF:
-        return QRectF(PAD, RULER_H + 4, max(1.0, self.width() - 2 * PAD),
-                      max(10.0, self.height() - RULER_H - 10))
+        """The picture lane. It gives up the bottom of the strip to the music."""
+        top = RULER_H + 4
+        bottom = self.height() - 6 - AUDIO_H - LANE_GAP
+        return QRectF(PAD, top, max(1.0, self.width() - 2 * PAD), max(10.0, bottom - top))
+
+    def _audio_rect(self) -> QRectF:
+        return QRectF(PAD, self.height() - 6 - AUDIO_H,
+                      max(1.0, self.width() - 2 * PAD), AUDIO_H)
+
+    def _music_span(self):
+        """(start, length, full) of the kept part of the music, all in seconds.
+
+        length is 0.0 when there is no music, or none left after the trims, which the
+        caller must treat as "draw an empty lane" rather than as an error.
+        """
+        a = self.m.audio if self.m else None
+        if a is None or not a.path:
+            return 0.0, 0.0, 0.0
+        full = waveform.seconds(a.path)
+        if full <= 0.0:
+            return 0.0, 0.0, 0.0
+        length = max(0.0, full - max(0.0, a.trim_in) - max(0.0, a.trim_out))
+        return max(0.0, a.start), length, full
 
     def _x(self, t: float) -> float:
         r = self._track_rect()
@@ -146,6 +175,8 @@ class TimelineWidget(QWidget):
                 p.drawText(box.adjusted(7, box.height() / 2, -7, -4),
                            Qt.AlignLeft | Qt.AlignVCenter, f"{s.length:.1f} s")
 
+        self._audio_lane(p)
+
         if self._mode == "drag" and self._drop >= 0:
             slots = self.tl.slots
             x = self._x(slots[self._drop].start) if self._drop < len(slots) else self._x(self.tl.total)
@@ -158,6 +189,84 @@ class TimelineWidget(QWidget):
         p.setBrush(QColor(255, 80, 80))
         p.setPen(Qt.NoPen)
         p.drawEllipse(QPointF(px, 6), 4, 4)
+
+    def _audio_lane(self, p: QPainter):
+        """The music, drawn as its own block under the picture."""
+        r = self._audio_rect()
+        p.setPen(Qt.NoPen)
+        p.setBrush(AUDIO_BG)
+        p.drawRoundedRect(r, 4, 4)
+
+        a = self.m.audio if self.m else None
+        start, length, full = self._music_span()
+        f = QFont(self.font())
+        f.setPointSizeF(max(6.5, f.pointSizeF() - 1.5))
+        p.setFont(f)
+
+        if length <= 0.0:
+            p.setPen(QColor(110, 126, 136))
+            p.drawText(r, Qt.AlignCenter,
+                       "No music — choose a track in the Audio tab" if not (a and a.path)
+                       else "That track has no sound in it")
+            return
+
+        x0, x1 = self._x(start), self._x(start + length)
+        box = QRectF(x0 + 1, r.top() + 1, max(3.0, x1 - x0 - 2), r.height() - 2)
+
+        # repeats, so it is obvious the music carries on past its own length
+        if a.loop and start + length < self.tl.total - 0.05:
+            p.setPen(QPen(QColor(96, 196, 150, 70), 1, Qt.DashLine))
+            p.setBrush(Qt.NoBrush)
+            t = start + length
+            while t < self.tl.total - 0.02:
+                end = min(self.tl.total, t + length)
+                p.drawRoundedRect(QRectF(self._x(t) + 1, r.top() + 1,
+                                         max(2.0, self._x(end) - self._x(t) - 2),
+                                         r.height() - 2), 4, 4)
+                t = end
+
+        g = QLinearGradient(0, box.top(), 0, box.bottom())
+        g.setColorAt(0.0, QColor(44, 72, 66))
+        g.setColorAt(1.0, QColor(30, 54, 50))
+        p.setBrush(g)
+        p.setPen(QPen(QColor(96, 196, 150), 1.4))
+        p.drawRoundedRect(box, 4, 4)
+
+        # the shape of the kept part
+        cols = max(1, int(box.width()))
+        env = waveform.envelope(a.path)
+        vals = waveform.buckets(env, cols, max(0.0, a.trim_in), length)
+        mid = box.center().y() + 3
+        half = max(4.0, (box.height() - 16) / 2)
+        p.setPen(QPen(WAVE, 1))
+        for i, v in enumerate(vals):
+            h = float(v) * half
+            x = box.left() + i + 0.5
+            p.drawLine(QPointF(x, mid - h), QPointF(x, mid + h))
+
+        # fades, drawn as the ramps they are
+        if a.fade_in > 0.05:
+            w = min(box.width(), self._x(start + min(a.fade_in, length)) - x0)
+            p.setPen(QPen(QColor(255, 226, 140), 1.6))
+            p.drawLine(QPointF(box.left(), box.bottom() - 2), QPointF(box.left() + w, box.top() + 2))
+        if a.fade_out > 0.05:
+            w = min(box.width(), x1 - self._x(start + length - min(a.fade_out, length)))
+            p.setPen(QPen(QColor(255, 226, 140), 1.6))
+            p.drawLine(QPointF(box.right() - w, box.top() + 2), QPointF(box.right(), box.bottom() - 2))
+
+        if box.width() > 20:                     # grab handles on both edges
+            p.setPen(Qt.NoPen)
+            p.setBrush(QColor(150, 230, 190))
+            for hx in (box.left() + 1, box.right() - 4):
+                p.drawRoundedRect(QRectF(hx, box.top() + 3, 3, box.height() - 6), 1.5, 1.5)
+
+        if box.width() > 60:
+            p.setPen(QColor(190, 236, 214))
+            name = a.path.replace("\\", "/").rsplit("/", 1)[-1]
+            cut = " · cut" if (a.trim_in > 0.05 or a.trim_out > 0.05) else ""
+            p.drawText(box.adjusted(7, 2, -7, -box.height() + 14), Qt.AlignLeft | Qt.AlignVCenter,
+                       p.fontMetrics().elidedText(f"{name}  {length:.1f} s{cut}",
+                                                  Qt.ElideRight, int(box.width()) - 14))
 
     def _ruler(self, p: QPainter, r: QRectF):
         total = max(0.001, self.tl.total)
@@ -185,11 +294,28 @@ class TimelineWidget(QWidget):
             return "trim-r"
         return ""
 
+    def _audio_hit(self, x: float) -> str:
+        start, length, _ = self._music_span()
+        if length <= 0.0:
+            return ""
+        if abs(x - self._x(start)) <= HANDLE:
+            return "a-trim-l"
+        if abs(x - self._x(start + length)) <= HANDLE:
+            return "a-trim-r"
+        if self._x(start) <= x <= self._x(start + length):
+            return "a-move"
+        return ""
+
     def mouseMoveEvent(self, e):
         x = e.position().x()
         if not self.tl:
             return
         if not self._mode:
+            if e.position().y() >= self._audio_rect().top():
+                h = self._audio_hit(x)
+                self.setCursor(Qt.SizeHorCursor if h.startswith("a-trim") else
+                               (Qt.OpenHandCursor if h else Qt.ArrowCursor))
+                return
             h = self._hit_handle(x, self._slot_at(x))
             self.setCursor(Qt.SizeHorCursor if h else
                            (Qt.OpenHandCursor if self._slot_at(x) else Qt.ArrowCursor))
@@ -200,6 +326,8 @@ class TimelineWidget(QWidget):
             self.update()
         elif self._mode.startswith("trim"):
             self._do_trim(x)
+        elif self._mode.startswith("a-"):
+            self._do_audio(x)
         elif self._mode == "drag":
             self._drop = self._drop_index(x)
             self.update()
@@ -212,6 +340,19 @@ class TimelineWidget(QWidget):
             self._mode = "scrub"
             self.playhead = self._t(x)
             self.scrubbed.emit(self.playhead)
+            self.update()
+            return
+        if e.position().y() >= self._audio_rect().top():
+            h = self._audio_hit(x)
+            if h:
+                self._mode = h
+                self._grab_dx = self._t_raw(x) - self._music_span()[0]
+                self.setCursor(Qt.SizeHorCursor if h.startswith("a-trim") else Qt.ClosedHandCursor)
+                self.starting.emit("audio")
+            else:
+                self._mode = "scrub"      # empty music lane still scrubs, like empty track
+                self.playhead = self._t(x)
+                self.scrubbed.emit(self.playhead)
             self.update()
             return
         s = self._slot_at(x)
@@ -232,10 +373,12 @@ class TimelineWidget(QWidget):
         if h:
             self._mode = h
             self.setCursor(Qt.SizeHorCursor)
+            self.starting.emit("trim")
         elif s.entry is not None:
             self._mode = "drag"
             self._drop = self.tl.slots.index(s)
             self.setCursor(Qt.ClosedHandCursor)
+            self.starting.emit("reorder")
         else:
             self._mode = "scrub"          # the title card is not draggable; it is always first
             self.playhead = self._t(x)
@@ -248,6 +391,8 @@ class TimelineWidget(QWidget):
         self.setCursor(Qt.ArrowCursor)
         if mode == "drag" and slot is not None and drop >= 0 and self.m:
             self._do_move(slot, drop)
+        elif mode.startswith("a-"):
+            self.changed.emit("audio")
         elif mode.startswith("trim"):
             self.changed.emit("trim")
         self.update()
@@ -269,6 +414,34 @@ class TimelineWidget(QWidget):
                 e.trim_out = 0.0          # back to "run to the end" rather than pinned at the end
         self.rebuild()
         self.scrubbed.emit(self.playhead)
+
+    def _do_audio(self, x: float):
+        """Move the music, or pull one of its edges.
+
+        Pulling the left edge moves the block and cuts the same amount off the head, so
+        the sound under the cursor stays where it is rather than sliding - which is what
+        makes trimming feel like trimming and not like dragging.
+        """
+        a = self.m.audio
+        start, length, full = self._music_span()
+        if full <= 0.0:
+            return
+        t = self._t_raw(x)
+        if self._mode == "a-move":
+            a.start = max(0.0, t - self._grab_dx)
+        elif self._mode == "a-trim-l":
+            want = max(0.0, t)
+            shift = want - start
+            ti = max(0.0, min(a.trim_in + shift, full - a.trim_out - MIN_LEN))
+            a.start = max(0.0, start + (ti - a.trim_in))
+            a.trim_in = ti
+        else:
+            want = max(start + MIN_LEN, t)
+            keep = min(want - start, full - a.trim_in)
+            a.trim_out = max(0.0, full - a.trim_in - keep)
+            if a.trim_out < 0.05:
+                a.trim_out = 0.0          # back to "run to the end of the track"
+        self.update()
 
     def _drop_index(self, x: float) -> int:
         """Which gap the dragged block would land in."""

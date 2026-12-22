@@ -123,6 +123,22 @@ class Audio:
     fade_out: float = 2.0
     clips: float = 1.0        # every clip's own sound, on top of its individual level
     master: float = 1.0       # the finished film's output level
+    start: float = 0.0        # where in the film the music begins
+    trim_in: float = 0.0      # how much of the music's head to cut
+    trim_out: float = 0.0     # how much of its tail to cut
+    loop: bool = True         # repeat the kept part to fill the film
+
+    def length(self, full: float = 0.0) -> float:
+        """How long the kept part of the music runs, or 0.0 when there is none.
+
+        ``full`` is the track's own length; passing 0.0 means it is not known yet, in
+        which case only the trims are known and the caller gets what they imply.
+        """
+        if not self.path:
+            return 0.0
+        if full <= 0.0:
+            return 0.0
+        return max(0.0, full - max(0.0, self.trim_in) - max(0.0, self.trim_out))
 
 
 @dataclass

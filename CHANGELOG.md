@@ -13,6 +13,35 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ---
 
+## [1.25.0] - 2026-12-22
+
+### Added
+- **A music lane on the timeline.** The track is drawn as a waveform under the picture lane, and the part
+  that plays is a block you can drag to move, or pull by either edge to cut the head or the tail. Pulling the
+  left edge moves the block by the same amount so the sound under the cursor stays put rather than sliding.
+  Repeats show as dashed outlines when *Repeat to fill the film* is on, and the fades show as ramps.
+- **Sound in the preview.** With *Sound* ticked, playback plays the film's audio as well as its pictures -
+  the stages' own sound at their levels, plus the music where the lane puts it. The mix is placed against the
+  same offsets the timeline draws, so the sound sits on the gunshot rather than near it. It is prepared on
+  the first play and reused until something that changes the sound changes.
+- **Reset the music** in the Audio tab, and a line saying in words where the track sits and how much of it
+  is used.
+- `waveform.py`, which decodes a file once into a coarse envelope and serves any pixel width from it, so
+  resizing the window costs nothing.
+
+### Fixed
+- **A clip or music level of zero meant full volume.** `getattr(audio, "clips", 1.0) or 1.0` falls through to
+  the default for `0.0`, because zero is falsy - so dragging the clip-sound slider all the way down left the
+  clips at full level. Levels now come through a helper where zero means zero.
+- **Trimming and reordering on the timeline were not undoable.** The state was recorded after the drag had
+  already changed the entry, leaving nothing to compare against, so no undo step was ever pushed. The strip
+  now announces a drag before it changes anything.
+- **Dragging the playhead during playback** fought the playback tick for the position; it now stops playback.
+- A leaked file descriptor from `mkstemp` when cutting a trimmed music region, which would block the write on
+  Windows.
+- `add_bed` handed the film back on a path its caller did not use when the music was placed past the end of
+  the film, leaving the export with no output file.
+
 ## [1.24.0] - 2026-12-22
 
 ### Added

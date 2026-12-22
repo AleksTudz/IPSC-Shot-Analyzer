@@ -23,6 +23,7 @@ from PySide6.QtWidgets import (QAbstractItemView, QCheckBox, QComboBox, QDialog,
                                QWidget)
 
 from .. import autosave, history as hist, outputs
+from .. import audio_track, waveform
 from ..match import KIND_CLIP, KIND_STAGE, SUFFIX, Match, default_name
 from ..models import Project
 from ..match_preview import Preview, Timeline, forget
@@ -169,6 +170,9 @@ class MatchWindow(QMainWindow):
         self._play_timer.timeout.connect(self._play_tick)
         self.history = hist.History()
         self._pending = None
+        self._player = audio_track.Player()
+        self._mix = None
+        self._mix_sig = None
         self._loading = False
         self._build()
         self.saver = autosave.AutoSaver(self._body, key="match", interval=45.0)
@@ -203,11 +207,19 @@ class MatchWindow(QMainWindow):
         self.play_btn.clicked.connect(self.toggle_play)
         self.at = QLabel("")
         self.at.setStyleSheet("color:#9ab")
+        self.play_sound = QCheckBox("Sound")
+        self.play_sound.setChecked(True)
+        self.play_sound.setToolTip("Play the film's sound as well as its pictures. The mix is "
+                                   "prepared the first time you press play.")
+        self.play_sound.toggled.connect(self._sound_toggled)
         bar.addWidget(self.play_btn)
+        bar.addWidget(self.play_sound)
         bar.addWidget(self.at, 1)
         v.addLayout(bar)
         self.timeline = TimelineWidget()
         self.timeline.scrubbed.connect(self._scrubbed)
+        self.timeline.scrubbed.connect(self._user_scrubbed)
+        self.timeline.starting.connect(self.begin_edit)   # before the drag changes anything
         self.timeline.changed.connect(self._timeline_edit)
         self.timeline.picked.connect(self._picked)
         v.addWidget(self.timeline)
@@ -509,6 +521,8 @@ class MatchWindow(QMainWindow):
         self.audio_in.setValue(float(a.fade_in))
         self.audio_out.setValue(float(a.fade_out))
         self.audio_duck.setChecked(bool(a.duck))
+        self.audio_loop.setChecked(bool(getattr(a, "loop", True)))
+        self._show_placing()
         bits = [f"{e.display()}: {float(e.gain) * float(a.clips) * 100:.0f} %"
                 for e in self.m.ordered()]
         self.clip_levels.setText(("  ·  ".join(bits) or "nothing ticked")
@@ -629,6 +643,34 @@ class MatchWindow(QMainWindow):
         f.addRow(hint)
         return w
 
+    def _show_placing(self):
+        """Say in words where the music sits, since the block on the timeline is small."""
+        a = self.m.audio if self.m else None
+        if a is None or not a.path:
+            self.audio_where.setText("No music chosen")
+            return
+        full = waveform.seconds(a.path)
+        if full <= 0:
+            self.audio_where.setText("That track has no sound in it")
+            return
+        keep = max(0.0, full - max(0.0, a.trim_in) - max(0.0, a.trim_out))
+        bits = [f"starts at {a.start:.1f} s", f"{keep:.1f} s of {full:.1f} s used"]
+        if a.trim_in > 0.05:
+            bits.append(f"{a.trim_in:.1f} s off the head")
+        if a.trim_out > 0.05:
+            bits.append(f"{a.trim_out:.1f} s off the tail")
+        self.audio_where.setText(" · ".join(bits) + "   (drag the green block to move or trim it)")
+
+    def _reset_music(self):
+        if not self.m:
+            return
+        self.begin_edit("reset the music")      # the label belongs on begin, not commit
+        a = self.m.audio
+        a.start, a.trim_in, a.trim_out = 0.0, 0.0, 0.0
+        self.commit_edit()
+        self.timeline.update()
+        self._show_placing()
+
     def _audio_panel(self) -> QWidget:
         """Everything the film sounds like, on sliders - levels are easier to feel than to type."""
         w = QWidget()
@@ -693,7 +735,11 @@ class MatchWindow(QMainWindow):
             sp.setSuffix(" s")
             sp.setMaximumWidth(76)
             sp.valueChanged.connect(lambda v, _a=attr: self._audio_set(_a, float(v)))
+        self.audio_loop = QCheckBox("Repeat to fill the film")
+        self.audio_loop.setToolTip("Plays the kept part over and over until the film ends.")
+        self.audio_loop.toggled.connect(lambda v: self._audio_set("loop", bool(v)))
         fades.addWidget(self.audio_duck)
+        fades.addWidget(self.audio_loop)
         fades.addWidget(QLabel("   Music fade in"))
         fades.addWidget(self.audio_in)
         fades.addWidget(QLabel("out"))
@@ -702,6 +748,18 @@ class MatchWindow(QMainWindow):
         fh = QWidget()
         fh.setLayout(fades)
         f.addRow("", fh)
+
+        place = QHBoxLayout()
+        self.audio_where = QLabel("")
+        self.audio_where.setStyleSheet("color:#9ab")
+        reset = QPushButton("Reset the music")
+        reset.setToolTip("Puts the track back at the start of the film with both edges undone.")
+        reset.clicked.connect(self._reset_music)
+        place.addWidget(self.audio_where, 1)
+        place.addWidget(reset)
+        ph = QWidget()
+        ph.setLayout(place)
+        f.addRow("Placing", ph)
 
         self.clip_levels = QLabel("")
         self.clip_levels.setWordWrap(True)
@@ -772,16 +830,70 @@ class MatchWindow(QMainWindow):
             return
         if self.timeline.playhead >= tl.total - 0.05:
             self.timeline.playhead = 0.0
+        if self.play_sound.isChecked():
+            self._start_sound()
         self._playing = True
         self._play_from = self.timeline.playhead
-        self._play_clock.restart()
+        self._play_clock.restart()       # after the mix, so the clock is not already behind
         self.play_btn.setText("❚❚  Pause")
         self._play_timer.start(33)
 
     def stop_play(self):
         self._playing = False
         self._play_timer.stop()
+        self._player.stop()
         self.play_btn.setText("▶  Play")
+
+    def _user_scrubbed(self, _t: float):
+        """Dragging the playhead by hand stops playback.
+
+        Only a real drag reaches here --- the tick calls _scrubbed directly --- and without
+        this the tick and the drag would fight over the playhead on every frame, and the
+        sound would have to be restarted on every mouse move.
+        """
+        if self._playing:
+            self.stop_play()
+
+    def _sound_toggled(self, on: bool):
+        if not on:
+            self._player.stop()
+        elif self._playing:
+            self._start_sound()          # catch up from wherever the picture has got to
+
+    def _mix_ready(self) -> bool:
+        """Mix the film's sound, unless the last mix still matches.
+
+        This costs a few seconds on a long match, so it happens on demand rather than on
+        every edit, and only the settings that change the sound invalidate it.
+        """
+        tl = self.timeline.tl
+        if tl is None or not tl.slots:
+            return False
+        sig = audio_track.signature(self.m, tl)
+        if self._mix is not None and sig == self._mix_sig:
+            return True
+        was = self.play_btn.text()
+        self.play_btn.setText("Preparing sound…")
+        self.play_btn.setEnabled(False)
+        QApplication.processEvents()         # paint the label before the work starts
+        try:
+            self._mix = audio_track.build(self.m, tl)
+            self._mix_sig = sig
+        except Exception as exc:
+            self._mix, self._mix_sig = None, None
+            self.at.setText(f"Could not prepare the sound: {exc}")
+            return False
+        finally:
+            self.play_btn.setText(was)
+            self.play_btn.setEnabled(True)
+        return self._mix is not None and len(self._mix) > 0
+
+    def _start_sound(self):
+        if not self._mix_ready():
+            return
+        if not self._player.start(self._mix, self.timeline.playhead) and self._player.problem:
+            self.at.setText(self._player.problem)
+            self.play_sound.setChecked(False)   # do not ask again every time play is pressed
 
     def _play_tick(self):
         """Advance by real time and draw whatever frame we can reach - frames are dropped, not queued."""
@@ -801,7 +913,13 @@ class MatchWindow(QMainWindow):
         self.timeline.update()
 
     def _timeline_edit(self, what: str):
-        """A trim or a reorder done on the strip, recorded as one undo step."""
+        """A trim, a reorder or a move of the music, recorded as one undo step.
+
+        The state was taken when the drag started, by `starting`: taking it here would be
+        too late, since the entry has already been changed and there would be nothing to
+        compare against. begin_edit is still called in case the edit came from elsewhere;
+        it does nothing when a step is already open.
+        """
         self.begin_edit(what)
         self.commit_edit()
         self._refresh()

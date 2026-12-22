@@ -19,7 +19,7 @@ import subprocess
 import tempfile
 from typing import Callable, List, Optional, Tuple
 
-from . import outputs, vertical
+from . import outputs, vertical, waveform
 
 from .match import KIND_CLIP, KIND_STAGE, Entry, Match
 from .export import export_video, has_audio
@@ -99,7 +99,7 @@ def render_stage(entry: Entry, match: Match, out_path: str,
     pr.export.crf = int(match.export.crf or 20)
     # fps is pinned, not capped: a 24 fps stage beside a 30 fps title card cannot be joined by
     # copying streams, and the join produces a file that stops at the first boundary
-    gain = float(entry.gain) * float(getattr(match.audio, "clips", 1.0) or 1.0)
+    gain = float(entry.gain) * _level(match.audio, "clips")
     if abs(gain - 1.0) < 1e-6:
         export_video(pr, out_path, progress=progress, cancel=cancel, force_audio=True, force_fps=fps)
         return out_path
@@ -117,6 +117,22 @@ def render_stage(entry: Entry, match: Match, out_path: str,
 
 def _vol(gain: float) -> str:
     return f"volume={max(0.0, float(gain)):.3f}"
+
+
+def _level(obj, name: str, default: float = 1.0) -> float:
+    """A sound level off a settings object, where zero means zero.
+
+    Written out rather than `getattr(...) or default` because a level of 0.0 is falsy:
+    that idiom turns "silent" into "full volume", which is the one answer the slider
+    must never give.
+    """
+    v = getattr(obj, name, None)
+    if v is None:
+        return float(default)
+    try:
+        return max(0.0, float(v))
+    except (TypeError, ValueError):
+        return float(default)
 
 
 def apply_gain(path: str, gain: float, out_path: str) -> str:
@@ -147,7 +163,7 @@ def render_clip(entry: Entry, match: Match, out_path: str) -> str:
     if length:
         cmd += ["-t", f"{length:.3f}"]
     cmd += ["-f", "lavfi", "-i", f"anullsrc=r={AUDIO_RATE}:cl=stereo"]
-    gain = float(entry.gain) * float(getattr(match.audio, "clips", 1.0) or 1.0)
+    gain = float(entry.gain) * _level(match.audio, "clips")
     if has_audio(src):
         cmd += ["-filter_complex", f"[0:v]{vf}[v];[0:a]{_vol(gain)},aresample={AUDIO_RATE}[a]",
                 "-map", "[v]", "-map", "[a]"]
@@ -231,25 +247,83 @@ def concat(parts: List[str], out_path: str) -> str:
 
 
 def add_bed(video: str, match: Match, out_path: str) -> str:
-    """Lay music under the whole film, ducked under the clips' own sound unless told otherwise."""
+    """Lay music under the film, where the timeline says it goes.
+
+    The music has a position and two edges of its own, so this is not simply "play the
+    track from the top".  A trimmed region is cut out first rather than trimmed in the
+    filter graph, because looping a trimmed region in one graph needs the region's
+    length in samples; cutting it to a file costs one fast pass and keeps the rest of
+    this readable.
+    """
     a = match.audio
-    gain = max(0.0, min(1.0, float(a.gain if a.gain is not None else 0.35)))
+    gain = max(0.0, min(1.0, _level(a, "gain", 0.35)))
     dur = float(probe(video).duration or 0.0)
-    fo = max(0.0, dur - float(a.fade_out or 0.0))
-    bed = (f"[1:a]volume={gain:.3f},afade=t=in:st=0:d={float(a.fade_in or 0):.2f},"
-           f"afade=t=out:st={fo:.2f}:d={float(a.fade_out or 0):.2f}[bed]")
-    # No -shortest here: amix=duration=first already ends the audio with the film, and -shortest
-    # would instead trim the picture back to whichever stream finished first, losing the last frames.
-    if a.duck:
-        # sidechain the bed to the film's own sound, so a stage's gunfire is never buried
-        flt = (bed + ";[bed][0:a]sidechaincompress=threshold=0.05:ratio=6:attack=15:release=400[duck];"
-               "[0:a][duck]amix=inputs=2:duration=first:normalize=0[a]")
-    else:
-        flt = bed + ";[0:a][bed]amix=inputs=2:duration=first:normalize=0[a]"
-    _run([ffmpeg_exe(), "-y", "-v", "error", "-i", video, "-stream_loop", "-1", "-i", a.path,
-          "-filter_complex", flt, "-map", "0:v", "-map", "[a]", "-c:v", "copy",
-          "-c:a", "aac", "-b:a", f"{AUDIO_KBPS}k", "-ar", str(AUDIO_RATE), "-ac", str(AUDIO_CH),
-          "-movflags", "+faststart", out_path], "adding the music")
+    start = max(0.0, float(getattr(a, "start", 0.0) or 0.0))
+    if start >= dur - 0.05:
+        # Placed past the end of the film there is nothing to lay music under, so the film
+        # passes through. It still has to arrive at out_path: the caller goes on to use that
+        # path whatever happens here, and handing back a different one leaves it with nothing.
+        if os.path.abspath(video) != os.path.abspath(out_path):
+            shutil.copyfile(video, out_path)
+        return out_path
+    ti = max(0.0, float(getattr(a, "trim_in", 0.0) or 0.0))
+    to = max(0.0, float(getattr(a, "trim_out", 0.0) or 0.0))
+    loop = bool(getattr(a, "loop", True))
+
+    src, cut = a.path, ""
+    if ti > 0.05 or to > 0.05:
+        full = waveform.seconds(a.path)   # the same length the timeline draws
+        keep = max(0.1, full - ti - to) if full > 0 else 0.0
+        if keep > 0.05:
+            fd, cut = tempfile.mkstemp(prefix="ipsc-bed-", suffix=".wav")
+            os.close(fd)        # ffmpeg writes the path; an open handle blocks it on Windows
+            _run([ffmpeg_exe(), "-y", "-v", "error", "-ss", f"{ti:.3f}", "-t", f"{keep:.3f}",
+                  "-i", a.path, "-vn", "-c:a", "pcm_s16le", cut], "cutting the music")
+            src = cut
+
+    try:
+        bed_len = max(0.1, dur - start)
+        if not loop:
+            have = waveform.seconds(src)
+            if have > 0:
+                bed_len = min(bed_len, have)
+        fi = max(0.0, min(float(a.fade_in or 0.0), bed_len))
+        fo = max(0.0, min(float(a.fade_out or 0.0), bed_len))
+        chain = [f"volume={gain:.3f}"]
+        if fi > 0.01:
+            chain.append(f"afade=t=in:st=0:d={fi:.2f}")
+        if fo > 0.01:
+            chain.append(f"afade=t=out:st={max(0.0, bed_len - fo):.2f}:d={fo:.2f}")
+        # No atrim bounding the bed: amix=duration=first below already ends the mix with
+        # the film, and cutting the bed's stream short instead makes sidechaincompress emit
+        # NaN at the boundary, which the encoder refuses outright. bed_len is used only to
+        # place the fade-out.
+        if start > 0.01:
+            chain.append(f"adelay={int(round(start * 1000))}:all=1")
+        bed = "[1:a]" + ",".join(chain) + "[bed]"
+
+        # No -shortest here: amix=duration=first already ends the audio with the film, and
+        # -shortest would instead trim the picture back to whichever stream finished first,
+        # losing the last frames.
+        if a.duck:
+            # sidechain the bed to the film's own sound, so a stage's gunfire is never buried
+            flt = (bed + ";[bed][0:a]sidechaincompress=threshold=0.05:ratio=6:attack=15:release=400[duck];"
+                   "[0:a][duck]amix=inputs=2:duration=first:normalize=0[a]")
+        else:
+            flt = bed + ";[0:a][bed]amix=inputs=2:duration=first:normalize=0[a]"
+        cmd = [ffmpeg_exe(), "-y", "-v", "error", "-i", video]
+        if loop:
+            cmd += ["-stream_loop", "-1"]
+        cmd += ["-i", src, "-filter_complex", flt, "-map", "0:v", "-map", "[a]", "-c:v", "copy",
+                "-c:a", "aac", "-b:a", f"{AUDIO_KBPS}k", "-ar", str(AUDIO_RATE), "-ac", str(AUDIO_CH),
+                "-movflags", "+faststart", out_path]
+        _run(cmd, "adding the music")
+    finally:
+        if cut and os.path.exists(cut):
+            try:
+                os.remove(cut)
+            except OSError:
+                pass
     return out_path
 
 
@@ -298,7 +372,7 @@ def export_match(match: Match, out_path: str,
         step(0.0, "Joining everything together")
         joined = os.path.join(tmp, "joined.mp4")
         concat(parts, joined)
-        master = float(getattr(match.audio, "master", 1.0) or 1.0)
+        master = _level(match.audio, "master")
         if match.audio.path and os.path.exists(match.audio.path):
             step(0.5, "Adding the music")
             mixed = os.path.join(tmp, "mixed.mp4") if abs(master - 1.0) > 1e-6 else out_path

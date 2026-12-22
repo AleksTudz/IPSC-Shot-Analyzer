@@ -312,7 +312,33 @@ Three things happen on the strip, decided by where you press:
 Stages are not trimmed here - a stage carries its own trim in its export settings, where it belongs with the
 rest of that stage's decisions. The title card always sits first and cannot be dragged.
 
-Every trim and reorder is one undo step.
+Under the picture lane is a **music lane**, showing the track as a waveform so you can see its shape rather
+than guess at it. The waveform keeps the loudest point in each column rather than averaging, because a beat
+or a shot is a few milliseconds and averaging flattens exactly what you are looking for. The green block is
+the part of the track that plays:
+
+* **Drag the block** to move where in the film the music starts.
+* **Drag its left edge** to cut the head. The block moves by the same amount, so the sound under the cursor
+  stays where it is instead of sliding away as you trim.
+* **Drag its right edge** to cut the tail. Dragging back out past the end of the track returns it to running
+  to the end.
+
+Dashed outlines to the right show the repeats when *Repeat to fill the film* is on, and the amber ramps at
+either end are the fades. **Reset the music** in the Audio tab puts the track back at the start with both
+edges undone.
+
+Every trim, reorder and move of the music is one undo step.
+
+### Playing it back
+
+The play button runs the film at real time, advancing by the clock and dropping frames rather than queueing
+them, so what you see stays in step with where the playhead says it is. With **Sound** ticked the film's
+audio plays too: the stages' own sound, each at its level, plus the music where the lane puts it. The mix is
+prepared the first time you press play and reused until something that affects the sound changes, so only a
+level or a trim rebuilds it - renaming the match does not.
+
+Dragging the playhead stops playback rather than fighting it for the position. If the machine has no sound
+output at all, the pictures still play and the Sound box unticks itself with the reason.
 
 ### Exporting a match
 
