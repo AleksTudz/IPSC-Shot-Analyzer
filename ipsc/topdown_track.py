@@ -334,19 +334,6 @@ def track_topdown(path: str, t_start: float, t_end: float, seed: Box, seed_t: Op
     others0 = _hist(lab0, cv2.bitwise_and(fg0, cv2.bitwise_not(inside))) + 1e-4
     ratio0 = _ratio(own0, others0)
 
-    masks: dict = {}
-    labs: dict = {}
-
-    def lab_at(k: int) -> np.ndarray:
-        if k not in labs:
-            labs[k] = cv2.cvtColor(_warp(frames[k], *shifts[k]), cv2.COLOR_BGR2LAB)
-        return labs[k]
-
-    def mask_at(k: int) -> np.ndarray:
-        if k not in masks:
-            masks[k] = _foreground(lab_at(k), bg_lab)
-        return masks[k]
-
     done = [0]
     total = max(1, len(frames))
 
@@ -375,46 +362,59 @@ def track_topdown(path: str, t_start: float, t_end: float, seed: Box, seed_t: Op
             damp = 0.55 ** miss
             px = float(np.clip(cx + vx * dt * damp, 0, W - 1))
             py = float(np.clip(cy + vy * dt * damp, 0, H - 1))
-            # How far the shooter could have got since the last frame. This used to be 60 px
-            # at the smallest, which at twelve frames a second is several times what anyone
-            # can run - wide enough to swallow the RO standing a stride away and call them the
-            # shooter. A body is about 1.8 m, so a 5 m/s sprint is well under one body length
-            # per frame; the radius now says so, and widens only while the track is lost.
-            step = 3.4 * max(pw, ph) * dt                  # body-lengths per second
+            # How far the shooter could have got since the last frame. A body is about 1.8 m,
+            # so a 5 m/s sprint is well under one body length per frame; the radius says so,
+            # and widens only while the track is lost.
+            step = 3.4 * max(pw, ph) * dt
             reach = max(0.8 * max(pw, ph), step) * (1.0 + 0.6 * miss)
-            bp = _backproject(lab_at(k), ratio)
+
+            # Only the pixels around the shooter are looked at. Once we know where they are,
+            # the rest of the bay has nothing to say - and more than that, looking at it is
+            # what gave a line of tape or a graphic on the far side of the frame the chance to
+            # win at all. A window that travels with the shooter cannot be stolen from a
+            # distance, and costs a fraction of the work.
+            pad = int(reach + 1.6 * max(pw, ph))
+            rx0 = int(np.clip(px - pad, 0, max(0, W - 8)))
+            ry0 = int(np.clip(py - pad, 0, max(0, H - 8)))
+            rx1 = int(np.clip(px + pad, rx0 + 8, W))
+            ry1 = int(np.clip(py + pad, ry0 + 8, H))
+
             fa = _warp(frames[k], *shifts[k])
             was_fa, prev_fa = prev_fa, fa
-            mk = mask_at(k)
+            sub = fa[ry0:ry1, rx0:rx1]
+            lab = cv2.cvtColor(sub, cv2.COLOR_BGR2LAB)
+            mk = _foreground(lab, bg_lab[ry0:ry1, rx0:rx1])
+            bp = _backproject(lab, ratio)
 
-            # 1. Person-shaped lumps first. Shape is what decides *who*: it is the only test
-            #    here that a line of fault tape or a drawn-on graphic cannot pass, however
-            #    much it moves or however well it matches a stored patch.
             # Where the shooter's own pixels turned up. This does not pick the answer on its
             # own - gravel matches gravel - but it is the only thing that can tell two people
             # apart when they are dressed alike, so it weighs heavily on which lump is ours.
             hit, qual = (None, -1.0)
             if tmpl is not None:
                 hit, qual = _match(fa, tmpl, px, py, reach)
+            hl = (hit[0] - rx0, hit[1] - ry0) if hit is not None else None
 
+            # Person-shaped lumps decide *who*: shape is the only test here that a line of
+            # fault tape or a drawn-on graphic cannot pass, however much it moves.
+            lpx, lpy = px - rx0, py - ry0
             best, score = None, -1e9
             for d in _detections(mk, pw, ph):
-                dist = float(np.hypot(d["c"][0] - px, d["c"][1] - py))
+                dist = float(np.hypot(d["c"][0] - lpx, d["c"][1] - lpy))
                 if dist > reach:
                     continue
                 sc = -2.0 * (dist / reach) ** 2 + 0.6 * d["fill"]
                 sc -= 0.8 * abs(float(np.log(max(1e-3, d["area"] / float(pw * ph)))))
                 x, y, w, h = d["box"]
-                sub = bp[max(0, y):y + h, max(0, x):x + w]
-                d["bpm"] = float(sub.mean()) if sub.size else 0.0
+                sb = bp[max(0, y):y + h, max(0, x):x + w]
+                d["bpm"] = float(sb.mean()) if sb.size else 0.0
                 sc += 1.6 * d["bpm"] / 255.0
                 if tmpl is not None:
-                    patch = fa[max(0, y):y + h, max(0, x):x + w]
+                    patch = sub[max(0, y):y + h, max(0, x):x + w]
                     if patch.shape[0] > 3 and patch.shape[1] > 3:
                         q = cv2.resize(patch, (tmpl.shape[1], tmpl.shape[0]))
                         sc += 1.4 * float(cv2.matchTemplate(q, tmpl, cv2.TM_CCOEFF_NORMED).ravel()[0])
-                if hit is not None and qual > 0.3:
-                    dh = float(np.hypot(d["c"][0] - hit[0], d["c"][1] - hit[1]))
+                if hl is not None and qual > 0.3:
+                    dh = float(np.hypot(d["c"][0] - hl[0], d["c"][1] - hl[1]))
                     sc += 3.0 * qual * float(np.exp(-0.5 * (dh / max(6.0, pw)) ** 2))
                 if sc > score:
                     score, best = sc, d
@@ -423,11 +423,9 @@ def track_topdown(path: str, t_start: float, t_end: float, seed: Box, seed_t: Op
                 best = None
             # The patch can veto. When the shooter stands on the mark they stop differing from
             # the empty bay, so the only lump left is the RO walking up behind - and if the two
-            # are dressed alike nothing else can tell them apart. A confident match somewhere
-            # else means that lump is not the shooter, whatever it looks like.
-            if best is not None and hit is not None and qual >= 0.5:
-                away = float(np.hypot(best["c"][0] - hit[0], best["c"][1] - hit[1]))
-                if away > 1.5 * max(pw, ph):
+            # are dressed alike nothing else can tell them apart.
+            if best is not None and hl is not None and qual >= 0.5:
+                if float(np.hypot(best["c"][0] - hl[0], best["c"][1] - hl[1])) > 1.5 * max(pw, ph):
                     best = None
 
             if best is not None:
@@ -436,44 +434,44 @@ def track_topdown(path: str, t_start: float, t_end: float, seed: Box, seed_t: Op
                 b = best.get("bpm", 0.0)
                 seen_bp[0] = b if seen_bp[0] <= 0 else 0.85 * seen_bp[0] + 0.15 * b
                 heights.append(min(1.0, best["box"][3] / float(H)))
-                nx, ny = _refine(best, mk, bp, pw, ph, px, py)
+                lx, ly = _refine(best, mk, bp, pw, ph, lpx, lpy)
+                nx, ny = lx + rx0, ly + ry0
                 if dt > 0:
                     vx = 0.6 * vx + 0.4 * (nx - cx) / dt
                     vy = 0.6 * vy + 0.4 * (ny - cy) / dt
                 cx, cy = nx, ny
-                x0 = int(np.clip(cx - pw / 2, 0, max(0, W - pw)))
-                y0 = int(np.clip(cy - ph / 2, 0, max(0, H - ph)))
-                q = fa[y0:y0 + ph, x0:x0 + pw]
+                gx = int(np.clip(cx - pw / 2, 0, max(0, W - pw)))
+                gy = int(np.clip(cy - ph / 2, 0, max(0, H - ph)))
+                q = fa[gy:gy + ph, gx:gx + pw]
                 if tmpl is None or q.shape[:2] != tmpl.shape[:2]:
                     tmpl = q.copy() if q.shape[0] > 3 and q.shape[1] > 3 else tmpl
                 else:
                     tmpl = cv2.addWeighted(tmpl, 0.85, q, 0.15, 0)
-                here = np.zeros((H, W), np.uint8)
-                here[max(0, y0):y0 + ph, max(0, x0):x0 + pw] = 255
+                here = np.zeros(mk.shape, np.uint8)
+                hx, hy = int(np.clip(lx - pw / 2, 0, mk.shape[1])), int(np.clip(ly - ph / 2, 0, mk.shape[0]))
+                here[hy:hy + ph, hx:hx + pw] = 255
                 mine = cv2.bitwise_and(mk, here)
                 if cv2.countNonZero(mine) > 20:         # adapt slowly to turning and light
-                    lab = lab_at(k)
                     rest = cv2.bitwise_and(mk, cv2.bitwise_not(cv2.dilate(here, np.ones((9, 9), np.uint8))))
                     oth = (_hist(lab, rest) + 1e-4) if cv2.countNonZero(rest) > 40 else others0
                     ratio = 0.85 * ratio + 0.15 * _ratio(_hist(lab, mine), oth)
             else:
-                # 2. No lump: either they are behind something, or they are standing on the
-                #    mark and no longer differ from the empty bay at all. Their own pixels are
-                #    still there, so the patch is matched locally - but only where something
-                #    is actually happening, because gravel matches gravel and a patch allowed
-                #    to settle on the ground sits there for the rest of the run.
+                # No lump: either they are behind something, or they are standing on the mark
+                # and no longer differ from the empty bay at all. Their own pixels are still
+                # there, so the patch is matched locally - but only where something is
+                # actually happening, because gravel matches gravel and a patch allowed to
+                # settle on the ground sits there for the rest of the run.
                 took = False
-                if tmpl is not None:
-                    if hit is not None and qual >= 0.45:
-                        act = _activity(fa, was_fa, hit[0], hit[1], pw, ph)
-                        if act > 0.035 or abs(t - last_live) < 1.2:
-                            if act > 0.035:
-                                last_live = t
-                            nx, ny = hit
-                            if dt > 0:
-                                vx = 0.6 * vx + 0.4 * (nx - cx) / dt
-                                vy = 0.6 * vy + 0.4 * (ny - cy) / dt
-                            cx, cy, miss, took = nx, ny, 0, True
+                if tmpl is not None and hit is not None and qual >= 0.45:
+                    act = _activity(fa, was_fa, hit[0], hit[1], pw, ph)
+                    if act > 0.035 or abs(t - last_live) < 1.2:
+                        if act > 0.035:
+                            last_live = t
+                        nx, ny = hit
+                        if dt > 0:
+                            vx = 0.6 * vx + 0.4 * (nx - cx) / dt
+                            vy = 0.6 * vy + 0.4 * (ny - cy) / dt
+                        cx, cy, miss, took = nx, ny, 0, True
                 if not took:
                     miss += 1
                     if dt and miss * dt > max_gap:
