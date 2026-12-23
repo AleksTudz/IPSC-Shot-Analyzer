@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=IPSC Shot Analyzer
+GenericName=Shooting video analyser
+Comment=Turn a stage video into shot times, splits and an overlay
+Exec=ipsc-shot-analyzer %f
+Icon=ipsc-shot-analyzer
+Terminal=false
+Categories=AudioVideo;Video;
+MimeType=application/json;
+StartupWMClass=IPSC Shot Analyzer

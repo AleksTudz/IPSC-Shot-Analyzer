@@ -71,6 +71,13 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   shooter is the only thing that decides who is tracked.
 
 ### Added
+- **Linux builds**, as a Debian package for people who want it installed and an AppImage for
+  people who would rather download one file and run it. Both wrap the same build, and both
+  are opened and run on the build machine before they can reach a release. The app itself
+  needed no changes - it already kept its data under `XDG_DATA_HOME` and looked for ffmpeg
+  by its Unix name. Sound needs `libportaudio2`; without it the app runs silently rather
+  than refusing to start, and on Linux the Shoot'n Score It token goes to the app's own
+  encrypted file rather than a system keyring.
 - **Snapping in the overlay editor.** A dragged element lines its edges and centre up with
   every other element and with the frame's edges, centre and margin, with a guide showing
   what it caught. Hold Alt to place it freely.

@@ -34,6 +34,12 @@ Element sizes used to stop shrinking below a floor, so a preview composed small 
 
 **Colours and text size per element**, for every element rather than the few kinds that had them. Text size is a multiplier on the lettering, and the box around it grows to match. Dragging one of the blocks that ride on the stats bar detaches it and leaves it where you put it.
 
+## Linux
+
+There are now Linux builds too: a `.deb` for Debian and Ubuntu and anything built on them, and an AppImage if you would rather download one file, make it executable and run it. Install the deb with `sudo apt install ./ipsc-shot-analyzer_*.deb` so the dependencies come with it.
+
+Sound needs `libportaudio2`, which the package recommends — without it everything works but plays silently. On Linux the Shoot'n Score It token is kept in the app's own encrypted file rather than a system keyring.
+
 ## Before you install
 
 A beta, so there will still be bugs. If something misbehaves, turn on verbose logging under Help and send the log.

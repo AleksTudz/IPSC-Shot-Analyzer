@@ -82,6 +82,85 @@ jobs:
             dist/*Setup.exe
             dist-onefile/IPSC-Shot-Analyzer-portable.exe
 
+  # Linux, as a .deb for people who want it installed and an AppImage for people who would
+  # rather download one file and run it. Both wrap the same PyInstaller folder, so there is
+  # one build here and two ways of packaging it. Ubuntu runners are plentiful, unlike the
+  # macOS ones, so this job is also the one most likely to finish.
+  linux:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with: { python-version: "3.15" }
+      - run: pip install -r requirements.txt "pyinstaller>=6.22"
+
+      # Qt needs these at build time to bundle them, and they are what the .deb then declares
+      # as its dependencies. libxcb-cursor0 in particular is missing from a bare runner and
+      # its absence is only discovered when the window fails to open.
+      - name: Install the X and GL libraries Qt links against
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends \
+            libxcb-cursor0 libxcb-icccm4 libxcb-image0 libxcb-keysyms1 libxcb-randr0 \
+            libxcb-render-util0 libxcb-shape0 libxcb-xinerama0 libxcb-xkb1 \
+            libxkbcommon-x11-0 libegl1 libgl1 libportaudio2
+
+      - name: Build the app
+        run: pyinstaller --noconfirm --clean ipsc_analyzer.spec
+
+      # offscreen, because a runner has no display - it still builds the real window
+      - name: Check the built app starts
+        env: { QT_QPA_PLATFORM: offscreen }
+        run: '"dist/IPSC Shot Analyzer/IPSC Shot Analyzer" --selftest'
+
+      - name: Fetch appimagetool
+        run: |
+          curl -fsSL -o /tmp/appimagetool \
+            https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage
+          chmod +x /tmp/appimagetool
+          # a runner has no FUSE, so the tool is unpacked and run from the unpacked copy
+          ( cd /tmp && ./appimagetool --appimage-extract >/dev/null )
+          printf '#!/bin/sh\nexec /tmp/squashfs-root/AppRun "$@"\n' | sudo tee /usr/local/bin/appimagetool >/dev/null
+          sudo chmod +x /usr/local/bin/appimagetool
+
+      - name: Build the .deb and the AppImage
+        run: bash packaging/build_linux.sh
+
+      # both packages are opened and run, so a broken wrapper cannot reach a release
+      - name: Check the packages
+        env: { QT_QPA_PLATFORM: offscreen, APPIMAGE_EXTRACT_AND_RUN: "1" }
+        run: |
+          sudo dpkg -i dist/*.deb
+          ipsc-shot-analyzer --selftest
+          chmod +x dist/*.AppImage
+          ./dist/*.AppImage --selftest
+
+      - name: Report what was built
+        run: |
+          echo "### Linux build" >> $GITHUB_STEP_SUMMARY
+          for f in dist/*.deb dist/*.AppImage; do
+            [ -f "$f" ] && echo "- \`$(basename "$f")\` — $(( $(stat -c%s "$f") / 1048576 )) MB" >> $GITHUB_STEP_SUMMARY
+          done
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: Linux-deb
+          path: dist/*.deb
+      - uses: actions/upload-artifact@v7
+        with:
+          name: Linux-AppImage
+          path: dist/*.AppImage
+
+      - name: Attach to the release
+        if: github.event_name == 'release' || inputs.attach_to_tag != ''
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ github.event_name == 'release' && github.event.release.tag_name || inputs.attach_to_tag }}
+          files: |
+            dist/*.deb
+            dist/*.AppImage
+
   # Two macOS builds, because this repository is public and standard runners are free here,
   # so there is nothing to save by picking one.
   #
