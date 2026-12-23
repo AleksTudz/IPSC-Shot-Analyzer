@@ -63,7 +63,18 @@ jobs:
             dist-onefile/IPSC-Shot-Analyzer-portable.exe
 
   macos:
-    runs-on: macos-latest
+    # The Intel pool, not macos-latest. macos-latest is arm64, and GitHub has been unable to
+    # hand us one of those for most of the last two days: "The job was not acquired by Runner
+    # of type hosted even after multiple attempts", every time at the fifteen minute mark.
+    # Nothing was wrong with the build - the job never started. The Intel pool has capacity,
+    # and more of a machine (4 CPUs and 14 GB against 3 and 7).
+    #
+    # The cost is that the .dmg is x86_64, so it runs under Rosetta on an Apple Silicon Mac
+    # rather than natively. For an alpha that is the right way round: a Rosetta build people
+    # can actually download beats a native one that never finishes. To go back to native,
+    # change this one label to macos-latest.
+    runs-on: macos-15-intel
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
@@ -77,10 +88,10 @@ jobs:
           hdiutil create -volname "IPSC Shot Analyzer" -srcfolder "dist/IPSC Shot Analyzer.app" \
             -ov -format UDZO "dist/IPSC-Shot-Analyzer.dmg"
           echo "### macOS build" >> $GITHUB_STEP_SUMMARY
-          echo "- \`IPSC-Shot-Analyzer.dmg\` — $(( $(stat -f%z dist/IPSC-Shot-Analyzer.dmg) / 1048576 )) MB" >> $GITHUB_STEP_SUMMARY
+          echo "- \`IPSC-Shot-Analyzer.dmg\` — $(( $(stat -f%z dist/IPSC-Shot-Analyzer.dmg) / 1048576 )) MB (x86_64; runs under Rosetta on Apple Silicon)" >> $GITHUB_STEP_SUMMARY
       - uses: actions/upload-artifact@v7
         with:
-          name: macOS-dmg
+          name: macOS-dmg-intel
           path: dist/IPSC-Shot-Analyzer.dmg
       - name: Attach to the release
         if: github.event_name == 'release'
