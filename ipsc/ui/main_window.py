@@ -21,7 +21,7 @@ from .. import applog, autosave, detect, history as hist, learn, media, people, 
 from .. import settings as app_settings
 from ..export import export_video
 from ..media import FrameReader, FrameStream, envelope_ms, is_file, load_audio, load_playback_audio, probe
-from ..models import CAMERA_HUD, MODE_HUD, MODE_SBS, Project, camera_of
+from ..models import CAMERA_HUD, CAMERA_TOPDOWN, MODE_HUD, MODE_SBS, Project, camera_of
 from ..overlay import Composer, compose_edit_view
 from .audio import AudioPlayback
 from .grabber import FrameGrabber
@@ -1351,7 +1351,18 @@ class MainWindow(QMainWindow):
         w.start()
 
     def _from_above(self) -> bool:
-        return self.project is not None and self.project.mode != MODE_HUD
+        """Is this clip shot from above, and so traced by the top-down tracker?
+
+        The stage's mode is not the answer. A single-video stage is in HUD mode whether it was
+        filmed from a chest cam or a drone hovering over the bay, and the camera is a setting
+        of its own on the clip - so asking the mode sent every drone clip in a HUD stage to
+        the person detector, which cannot see anybody from straight above. The box was drawn,
+        nothing was found in it, and the trace never reached the tracker that was built for
+        exactly that picture.
+        """
+        t = self.active_track()
+        return self.project is not None and t is not None and \
+            camera_of(self.project, t) == CAMERA_TOPDOWN
 
     def _run_tracking(self, t0, seed_box, label):
         t = self.active_track()
