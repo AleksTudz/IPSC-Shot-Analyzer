@@ -77,4 +77,37 @@ changed_many = int((np.abs(many[..., :3].astype(int) - empty[..., :3].astype(int
 assert changed_one > 60, f"one split should be drawn in the panel ({changed_one} px)"
 assert changed_many > changed_one, \
     f"four splits should fill more of it than one ({changed_many} vs {changed_one})"
+# --- and it holds still in a real composed frame, not just on paper ------
+# The sizing check above is of the element alone; this is what actually gets exported, with
+# the layout engine placing it and the rest of the overlay around it.
+from ipsc.media import FrameReader, probe
+from ipsc.models import Project as _P, Shooter as _S, Track as _T
+from ipsc.overlay import Composer
+
+_src = os.path.join(os.path.dirname(os.path.abspath(__file__)), "testdata", "shooter1.mp4")
+_t = _T(video_path=_src, shooter=_S("A", "B"))
+_t.beep_time = 1.0
+_t.set_shots([1.5, 1.9, 2.4, 2.9, 3.3])
+_pr = _P(stage_name="S", tracks=[_t])
+_c = Composer(_pr, [probe(_src)])
+_r = FrameReader(_src)
+
+
+def _panel_rows(tau):
+    """The rows the splits panel's dark box covers, down the left of the frame."""
+    im = _c.compose(tau, [_r.frame_at(_c.src_time(0, tau))])
+    bb = im.convertToFormat(QImage.Format_ARGB32)
+    arr = np.frombuffer(bb.constBits(), dtype=np.uint8).reshape(bb.height(), bb.bytesPerLine() // 4, 4)
+    left = arr[:, int(bb.width() * 0.02):int(bb.width() * 0.14), :3].copy()
+    dark = (left.max(axis=2) < 70) & (left.max(axis=2) > 5)
+    ys = np.where(dark.any(axis=1))[0]
+    return (int(ys.min()), int(ys.max())) if len(ys) else None
+
+
+boxes = [_panel_rows(tau) for tau in (-0.5, 0.2, 0.8, 1.4, 2.0, 2.6)]
+assert all(b is not None for b in boxes), f"the panel should be on screen throughout: {boxes}"
+tops = [b[0] for b in boxes]
+bots = [b[1] for b in boxes]
+assert max(tops) - min(tops) <= 2 and max(bots) - min(bots) <= 2, \
+    f"the panel must not move or resize as shots are fired: {boxes}"
 print("OK")

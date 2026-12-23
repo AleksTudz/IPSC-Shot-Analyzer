@@ -13,6 +13,21 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ---
 
+## [1.30.0] - 2026-12-23
+
+### Fixed
+- **A stage saved before today never showed the new overlay boxes.** Saved files keep their
+  own element list, which is what lets people lay the overlay out as they like - but it also
+  means the match name, the stage and the placing box could only ever appear on a brand new
+  stage. A layout is now brought up to date once when it is opened, and stamped, so anything
+  deleted on purpose afterwards stays deleted and anything moved stays where it was put.
+
+### Added
+- **The version is on screen**: in the window title, in the Help menu, and in Help ▸ About.
+  The first question about any odd behaviour is which build it is.
+- The splits panel's stillness is now checked on a composed frame rather than on the
+  element's own measurements - which is what actually gets exported.
+
 ## [1.29.0] - 2026-12-23
 
 ### Added

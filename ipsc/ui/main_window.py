@@ -16,6 +16,7 @@ from PySide6.QtWidgets import (QAbstractItemView, QApplication, QCheckBox, QComb
                                QProgressDialog, QPushButton, QSlider, QSpinBox, QSplitter,
                                QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget)
 
+from .. import __version__
 from .. import applog, autosave, detect, history as hist, learn, media, people, register, scoring, topdown_track, track_memory
 from .. import settings as app_settings
 from ..export import export_video
@@ -70,7 +71,9 @@ class Worker(QThread):
 class MainWindow(QMainWindow):
     def __init__(self):
         super().__init__()
-        self.setWindowTitle("IPSC Shot Analyzer")
+        # The version is in the title because the first question about any odd behaviour is
+        # which build it is, and a window title is the one place nobody has to go looking.
+        self.setWindowTitle(f"IPSC Shot Analyzer {__version__}")
         self._init_autosave()
         self.resize(1500, 920)
         self.project: Project | None = None
@@ -404,6 +407,8 @@ class MainWindow(QMainWindow):
         m.addAction(self.act_verbose)
         act(m, "Open log folder", self.open_log_folder)
         act(m, "Copy diagnostics", self.copy_diagnostics)
+        m.addSeparator()
+        act(m, f"About IPSC Shot Analyzer {__version__}", self.show_about)
 
     def _update_enabled(self):
         has = self.project is not None
@@ -437,6 +442,13 @@ class MainWindow(QMainWindow):
         except OSError:
             pass
         QDesktopServices.openUrl(QUrl.fromLocalFile(str(p.parent)))
+
+    def show_about(self):
+        QMessageBox.about(self, "IPSC Shot Analyzer",
+                          f"<h3>IPSC Shot Analyzer {__version__}</h3>"
+                          f"<p>Shot timing, overlays and match films for practical shooting.</p>"
+                          f"<p style='color:#9ab'>Alpha — expect rough edges, and please report them. "
+                          f"Help ▸ Copy diagnostics puts everything useful on the clipboard.</p>")
 
     def copy_diagnostics(self):
         """Everything about this machine, on the clipboard, ready to paste into a report."""
@@ -672,7 +684,8 @@ class MainWindow(QMainWindow):
         self.view = ("edit", 0)
         self.pos = 0.0
         self._update_enabled()
-        self.setWindowTitle(f"IPSC Shot Analyzer – {pr.stage_name or pr.tracks[0].shooter.name()}")
+        self.setWindowTitle(f"IPSC Shot Analyzer {__version__} – "
+                            f"{pr.stage_name or pr.tracks[0].shooter.name()}")
         self.history = hist.History.from_blob(getattr(pr, "history", "") or "")
         self._pending = None
         self._update_history_actions()

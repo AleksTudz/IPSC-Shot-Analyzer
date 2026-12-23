@@ -109,3 +109,40 @@ assert (back.match_name, back.stage_no, back.stage_name) == ("Smedjans X-mas 202
 s2 = back.tracks[0].shooter
 assert (s2.stage_place, s2.stage_place_of, s2.combined_place, s2.combined_place_of) == (2, 14, 7, 58)
 print("OK")
+
+# --- a layout saved before these existed is brought up to date -----------
+# Saved files keep their own element list, which is what lets people lay the overlay out as
+# they like - but it also means a stage saved last week would never show the new boxes.
+from ipsc.theme import LAYOUT_VERSION, Theme, default_theme
+
+old = default_theme().to_dict()
+old["elements"] = [e for e in old["elements"]
+                   if e["kind"] not in ("match_name", "stage_name", "placement")]
+for e in old["elements"]:
+    if e["kind"] == "stats_bar":
+        e["params"].pop("height", None)
+old.pop("layout_version", None)
+
+up = Theme.from_dict(old)
+kinds = [e.kind for e in up.elements]
+for want in ("match_name", "stage_name", "placement"):
+    assert want in kinds, f"{want} should be added to a layout saved before it existed"
+bars = [e.params.get("height") for e in up.elements if e.kind == "stats_bar"]
+assert bars == [104], f"and the bar should make room for them: {bars}"
+assert up.layout_version == LAYOUT_VERSION, "the file is stamped so this happens once"
+
+# a deliberate deletion afterwards must stick, rather than coming back every time
+trimmed = up.to_dict()
+trimmed["elements"] = [e for e in trimmed["elements"] if e["kind"] != "placement"]
+assert "placement" not in [e.kind for e in Theme.from_dict(trimmed).elements], \
+    "an element the user removed must not be put back"
+
+# anything the user moved or restyled is left exactly as it was
+moved = default_theme().to_dict()
+moved.pop("layout_version", None)
+for e in moved["elements"]:
+    if e["kind"] == "name_plate":
+        e["x"], e["y"] = 0.33, 0.44
+kept = [e for e in Theme.from_dict(moved).elements if e.kind == "name_plate"][0]
+assert (kept.x, kept.y) == (0.33, 0.44), "an upgrade must not move what the user placed"
+print("OK (layout upgrade)")

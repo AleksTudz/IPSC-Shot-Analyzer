@@ -33,6 +33,8 @@ ELEMENT_KINDS = {
     "gap": "Gap between shooters (side-by-side)",
 }
 
+LAYOUT_VERSION = 2       # bump when default_elements gains something old files should get
+
 DEFAULT_COLORS = {
     "shooter1": "#D6B25E", "shooter2": "#6F8FB8",
     "panel": "#E1121210",            # #AARRGGBB
@@ -104,6 +106,10 @@ class Theme:
                                                  "beads": True, "after_last": 35,
                                                  "label_gap": 150, "label_when": "always"})
     elements: List[Element] = field(default_factory=list)
+    # Which generation of the default layout this one was built from. A file saved before a
+    # new element existed is brought up to date once, and stamped, so a later deliberate
+    # deletion is not undone every time the file is opened.
+    layout_version: int = LAYOUT_VERSION
     end: EndScreen = field(default_factory=EndScreen)
 
     def color(self, key: str) -> str:
@@ -123,10 +129,34 @@ class Theme:
         t = Theme(colors=colors, elements=els, end=end, **known)
         if not t.elements:
             t.elements = default_elements()
+        else:
+            _upgrade_layout(t, int(d.get("layout_version", 0)))
+        t.layout_version = LAYOUT_VERSION
         return t
 
     def to_json(self) -> str:
         return json.dumps(self.to_dict(), indent=2)
+
+
+def _upgrade_layout(t: "Theme", was: int) -> None:
+    """Bring a saved layout up to the current one, once.
+
+    Saved files keep their own element list, which is what lets people lay the overlay out
+    as they like - but it also means a stage saved last week has no idea the match name or
+    the placing box exist, and would never show them. Anything added since the file was
+    written is appended now, and the file is stamped so that deleting one afterwards sticks.
+    """
+    if was >= LAYOUT_VERSION:
+        return
+    have = {e.kind for e in t.elements}
+    if was < 2:
+        # the match, the stage and the placing box, and the bar that made room for them
+        for e in default_elements():
+            if e.kind in ("match_name", "stage_name", "placement") and e.kind not in have:
+                t.elements.append(e)
+        for e in t.elements:
+            if e.kind == "stats_bar" and "height" not in e.params:
+                e.params = dict(e.params, height=104)
 
 
 def default_elements() -> List[Element]:
