@@ -13,7 +13,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ---
 
-## [1.30.1] - 2026-12-23
+## [1.31.0] - 2026-12-23
 
 ### Fixed
 - **Top-down tracking followed the Range Officer instead of the shooter.** On a clip where
@@ -38,6 +38,42 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - The loop now follows the rule a shooter actually obeys: hold the point until something
   moves inside it, and only then look wider, and only for something that still looks like
   the shooter. Standing still on the mark is not a reason to go hunting.
+
+
+### Fixed
+- **A stage win in Optics came out as second, behind Production Optics.** When a stage has
+  no combined results page the app reads every division's page and pools the rows, and those
+  pages name the division in a heading rather than in a column - so every row arrived with no
+  division on it and the shooter was ranked against the whole field. The link that led to
+  each page is the division and now goes onto its rows; a row that still has no division gets
+  no division placing at all, rather than borrowing the overall one.
+- **A club name cut short by Shoot'n Score It overwrote one typed by hand.** The club is
+  taken from the results table exactly as the cell renders; a cell that has run out of room
+  ends in an ellipsis, and there is nowhere to recover the rest from. Such a name is now
+  treated as no answer, and a club already filled in is left alone.
+- **The match name came through as "Ssi results for smedjans xmas - 3".** With no usable
+  heading the name fell back to the page's own title, which is written for a browser tab.
+  The boilerplate and the trailing stage number come off.
+- **The stage number was printed twice**, once in its tab and again inside a name like
+  "Stage 3 - Jingle all the steel".
+- **The overlay was heavier on a small picture than on a large one.** Element sizes stopped
+  shrinking below 0.3 of the reference size, so a preview composed small showed more overlay
+  than the export it was previewing. Preview and export now match to about 1/255.
+
+### Changed
+- The bottom of the frame is laid out as one piece: the match and the stage stack at the
+  left, the bar sits narrowed in the middle, and the stage placing sits at the right, each
+  scaled to the bar's own height. They are placed against the bar's edges rather than at
+  fixed coordinates, so they stay with it as the picture changes size.
+- Straight-down video no longer searches the stage for a person. The box drawn around the
+  shooter is the only thing that decides who is tracked.
+
+### Added
+- **Snapping in the overlay editor.** A dragged element lines its edges and centre up with
+  every other element and with the frame's edges, centre and margin, with a guide showing
+  what it caught. Hold Alt to place it freely.
+- **Colours and text size per element**, for every element rather than a few kinds. Text
+  size is a multiplier on the lettering, and the box around it grows to match.
 
 ### Notes
 - Synthetic scenes: 2 px median error, 3 px worst, 0 of 130 frames on the RO - including a
