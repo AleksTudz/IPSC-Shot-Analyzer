@@ -815,10 +815,10 @@ First version kept under version control. Everything listed under 0.1 – 0.13 i
 * Top-down mode with a movement trace, and side-by-side mode with the second shooter at 70 % translucency.
 * MP4 export and PyInstaller packaging for Windows and macOS.
 
-[1.6.0]: https://github.com/Gahrlaag/IPSC-Shot-Analyzer/releases/tag/v1.6.0
-[1.5.0]: https://github.com/Gahrlaag/IPSC-Shot-Analyzer/releases/tag/v1.5.0
-[1.4.0]: https://github.com/Gahrlaag/IPSC-Shot-Analyzer/releases/tag/v1.4.0
-[1.3.0]: https://github.com/Gahrlaag/IPSC-Shot-Analyzer/releases/tag/v1.3.0
-[1.2.0]: https://github.com/Gahrlaag/IPSC-Shot-Analyzer/releases/tag/v1.2.0
-[1.1.0]: https://github.com/Gahrlaag/IPSC-Shot-Analyzer/releases/tag/v1.1.0
-[1.0.0]: https://github.com/Gahrlaag/IPSC-Shot-Analyzer/releases/tag/v1.0.0
+[1.6.0]: https://github.com/AleksTudz/IPSC-Shot-Analyzer/releases/tag/v1.6.0
+[1.5.0]: https://github.com/AleksTudz/IPSC-Shot-Analyzer/releases/tag/v1.5.0
+[1.4.0]: https://github.com/AleksTudz/IPSC-Shot-Analyzer/releases/tag/v1.4.0
+[1.3.0]: https://github.com/AleksTudz/IPSC-Shot-Analyzer/releases/tag/v1.3.0
+[1.2.0]: https://github.com/AleksTudz/IPSC-Shot-Analyzer/releases/tag/v1.2.0
+[1.1.0]: https://github.com/AleksTudz/IPSC-Shot-Analyzer/releases/tag/v1.1.0
+[1.0.0]: https://github.com/AleksTudz/IPSC-Shot-Analyzer/releases/tag/v1.0.0
