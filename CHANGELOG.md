@@ -46,11 +46,13 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   pages name the division in a heading rather than in a column - so every row arrived with no
   division on it and the shooter was ranked against the whole field. The link that led to
   each page is the division and now goes onto its rows; a row that still has no division gets
-  no division placing at all, rather than borrowing the overall one.
-- **A club name cut short by Shoot'n Score It overwrote one typed by hand.** The club is
-  taken from the results table exactly as the cell renders; a cell that has run out of room
-  ends in an ellipsis, and there is nowhere to recover the rest from. Such a name is now
-  treated as no answer, and a club already filled in is left alone.
+  no division placing at all, rather than borrowing the overall one. The combined standing is
+  read off the match's own combined page rather than worked out again from the divisions.
+- **A club name cut short by Shoot'n Score It overwrote one typed by hand.** The results
+  cell cuts the club off mid-word - "S:t Eskil…", "IPSC Väst…" - and there is nowhere to
+  recover the rest from. The club is no longer taken from Shoot'n Score It at all: it is read
+  for picking a shooter out of a list and never written to the stage, so the field in the
+  stage setup is the only thing that sets it.
 - **The match name came through as "Ssi results for smedjans xmas - 3".** With no usable
   heading the name fell back to the page's own title, which is written for a browser tab.
   The boilerplate and the trailing stage number come off.

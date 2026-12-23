@@ -158,10 +158,12 @@ d = SetupDialog()
 d.f1.first.setText("Åsa")
 d.f1.last.setText("Öberg")
 d.f1.spins["alpha"].setValue(9)               # hits typed by the user stay untouched
+d.f1.club.setText("S:t Eskils Skyttar")       # and so does the club, which SSI cuts off mid-word
 d.f1._fetch_ssi()
 f = d.f1
-assert (f.score.value(), f.otime.value(), f.disc.currentText(), f.pf.currentText(), f.club.text()) == \
-    (60.0, 10.52, "Open", "Major", "Göteborgs SK")
+assert (f.score.value(), f.otime.value(), f.disc.currentText(), f.pf.currentText()) == \
+    (60.0, 10.52, "Open", "Major")
+assert f.club.text() == "S:t Eskils Skyttar", f.club.text()
 assert f.spins["alpha"].value() == 9 and not f.auto.isChecked()
 # The stage's number is its own field now, so that it can be its own object on the overlay;
 # the name field holds just the name rather than "Stage 2 – Gropen".
@@ -181,7 +183,7 @@ srv.shutdown()
 print("OK")
 
 # --- the match's name, out of a page title written for a browser tab -------------------------
-from ipsc.ssi_public import _match_title, usable_club  # noqa: E402
+from ipsc.ssi_public import _match_title  # noqa: E402
 
 for raw, want in (("SSI results for Smedjans Xmas - 3", "Smedjans Xmas"),
                   ("Resultat för Smedjans X-mas – 12", "Smedjans X-mas"),
@@ -191,12 +193,19 @@ for raw, want in (("SSI results for Smedjans Xmas - 3", "Smedjans Xmas"),
     assert got == want, f"{raw!r} -> {got!r}, wanted {want!r}"
 print("match name: the boilerplate and the stage number come off the page title")
 
-# --- a club the page has already cut short is not worth filling in ---------------------------
-for raw, want in (("S:t Eskils Skyttar", "S:t Eskils Skyttar"), ("  Nynäshamns  PK  ", "Nynäshamns PK"),
-                  ("A.B.C.", "A.B.C."), ("S:t Eskils Sk…", ""), ("S:t Eskils Sk...", ""), ("", "")):
-    got = usable_club(raw)
-    assert got == want, f"{raw!r} -> {got!r}, wanted {want!r}"
-print("club: taken as rendered, refused when the cell has run out of room")
+# --- the club is never taken from SSI at all --------------------------------------------------
+# The results cell cuts it off mid-word ("S:t Eskil…"), and the field in the stage setup is
+# typed by the person whose club it is. That field wins.
+from ipsc.models import Shooter as _Sh  # noqa: E402
+from ipsc.ssi_public import PublicRow as _PR, apply_row  # noqa: E402
+
+_sh = _Sh("Aleks", "Tudzarovski")
+_sh.club = "S:t Eskils Skyttar"
+apply_row(_sh, _PR(first_name="Aleks", last_name="Tudzarovski", division="Optics",
+                   club="S:t Eskil\u2026", points=90, time=11.51))
+assert _sh.club == "S:t Eskils Skyttar", _sh.club
+assert _sh.discipline == "Optics" and _sh.official_time == 11.51
+print("club: a fetch never writes over what was typed in the stage")
 
 # --- divisions are whole names, never prefixes -----------------------------------------------
 from ipsc.ssi_public import PublicRow, _division_from_label, placings  # noqa: E402
@@ -222,3 +231,43 @@ print("placings: a stage win in Optics is not second behind Production Optics")
 blank = _r("Me", "", 6.0)
 assert placings([blank, _r("A", "", 9.0)], blank) == (0, 0, 2, 2)
 print("placings: no division means no division placing, not the whole field")
+
+# --- the real shape of a division page --------------------------------------------------------
+# Columns as Shoot'n Score It renders them, division carrying its power-factor marker and the
+# club cut off mid-word by the cell.
+_HTML = """<html><head><title>SSI stage results</title></head><body>
+<h1>1. Nightmare Before Christmas stage results</h1>
+<table>
+<tr><th></th><th>STAGE %</th><th>HIT FACTOR</th><th>PTS</th><th>TIME</th>
+    <th>First name</th><th>Last name</th><th>DIV</th><th>CAT</th><th>Club</th></tr>
+<tr><td>1</td><td>100.00</td><td>7.8193</td><td>90</td><td>11.51</td>
+    <td>Aleks</td><td>Tudzarovski</td><td>Optics-</td><td>- (None)</td><td>S:t Eskil&hellip;</td></tr>
+<tr><td>2</td><td>96.64</td><td>7.5567</td><td>90</td><td>11.91</td>
+    <td>Stefan</td><td>Anelof</td><td>Optics-</td><td>- (None)</td><td>Team ONYX</td></tr>
+</table></body></html>"""
+
+from ipsc.ssi_public import parse_stage_table  # noqa: E402
+
+got = parse_stage_table(_HTML)
+assert len(got) == 2, got
+win = got[0]
+assert (win.first_name, win.last_name) == ("Aleks", "Tudzarovski")
+assert win.division == "Optics" and win.power_factor == "Minor", (win.division, win.power_factor)
+assert win.category == "", win.category
+assert win.hit_factor == 7.8193 and win.time == 11.51
+
+# Optics is not Production Optics, so a faster Production Optics shooter does not take the win.
+faster = PublicRow(first_name="Someone", last_name="Else", division="Production Optics", hit_factor=9.9)
+assert placings(got + [faster], win) == (1, 2, 2, 3), placings(got + [faster], win)
+print("stage page: a win in Optics stays a win, with Production Optics in the field")
+
+# The club cell has run out of room - which is why it is read for display only, never applied.
+assert win.club.endswith("\u2026"), win.club
+print("stage page: the club cell is cut off mid-word, so it is never written to the stage")
+
+# --- the combined standing is the match's own, not one worked out again -----------------------
+me = PublicRow(first_name="Aleks", last_name="Tudzarovski", division="Optics", hit_factor=7.8193)
+me.comb_place, me.comb_of = 4, 31
+field2 = [me, PublicRow(first_name="B", last_name="B", division="Optics", hit_factor=5.0)]
+assert placings(field2, me) == (1, 2, 4, 31), placings(field2, me)
+print("placings: combined comes from the combined page, division from the division page")

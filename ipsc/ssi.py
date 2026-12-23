@@ -424,8 +424,6 @@ def apply_scorecard(sh, comp: Optional[Competitor], card: Scorecard):
     if comp is not None:
         sh.first_name, sh.last_name = comp.first_name, comp.last_name
         sh.display_name = sh.auto_display_name()
-        if comp.club:
-            sh.club = comp.club
         if comp.division:
             sh.discipline = comp.division
         sh.power_factor = "Major" if comp.major else "Minor"

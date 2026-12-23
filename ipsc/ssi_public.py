@@ -70,7 +70,9 @@ class PublicRow:
     division: str = ""
     power_factor: str = ""        # "Major"/"Minor" when the division carries a +/- marker
     category: str = ""
-    club: str = ""
+    club: str = ""               # shown when picking a shooter; never written to the stage
+    comb_place: int = 0          # from the combined page, when the match publishes one
+    comb_of: int = 0
     points: Optional[float] = None
     time: Optional[float] = None
     hit_factor: Optional[float] = None
@@ -256,7 +258,10 @@ def parse_selection(html: str) -> Tuple[str, List[PublicStage]]:
             elif "/cat/" not in rest:
                 st.result_urls.append((text, url))
     title = " ".join(p.title.split())
-    name = _match_title(next((h for h in p.h if h and "result" not in h.lower()), "") or title)
+    # Headings on these pages read "1. Nightmare Before Christmas stage results", so one is
+    # worth having once the stage number and the word results are off it; the browser-tab
+    # title is the last resort, and may say nothing useful at all.
+    name = next((n for n in (_usable_title(h) for h in list(p.h) + [title]) if n), title)
     return name, [stages[s] for s in order]
 
 
@@ -301,25 +306,29 @@ class PublicClient:
         return PublicMatch(id=mid, name=name, stages=sorted(stages, key=lambda s: s.number))
 
     def stage_rows(self, stage: PublicStage) -> List[PublicRow]:
-        """Everyone's result on this stage: the combined list, else every division list."""
-        urls = ([("", stage.combined_url)] if stage.combined_url else list(stage.result_urls))
+        """Everyone's result on this stage, from each division's page where there is one.
+
+        The per-division pages are preferred over the combined one even when both exist.
+        They carry the division on every row, and between them they cover the same field, so
+        nothing is lost by reading them instead. A field whose rows have no division on them
+        cannot be split into divisions at all, and the shooter is then ranked against
+        everybody - which is how a stage win in Optics was reported as second.
+        """
+        urls = list(stage.result_urls) or [("", stage.combined_url)]
         rows: List[PublicRow] = []
         seen = set()
         for label, u in urls:
             try:
                 got = parse_stage_table(self._get(u))
             except SSIError:
-                if stage.combined_url:
-                    urls.extend(stage.result_urls)                   # combined failed: try divisions
-                    stage.combined_url = ""
+                if stage.combined_url and stage.combined_url not in [u2 for _, u2 in urls]:
+                    urls.append(("", stage.combined_url))            # a division page failed: fall back
                 continue
             for r in got:
-                # A division's own page usually names the division in its heading rather than
-                # in a column, so these rows arrive with no division on them. Pooled with
-                # every other division's page that leaves nobody with a division at all, and
-                # a shooter's standing in their division collapses into the overall one -
-                # which is how a stage win in Optics comes out as second behind Production
-                # Optics. The link that led here is the division, so it goes on the row.
+                # Belt and braces: these pages do carry a DIV column, but a page that omits
+                # it would otherwise contribute rows with no division, and those rows drag
+                # the division ranking back out to the whole field. The link that led here
+                # names the division, so it stands in when the column has nothing to say.
                 if not r.division and label:
                     r.division = _division_from_label(label)
                 k = (_norm(r.first_name), _norm(r.last_name), r.division)
@@ -328,7 +337,32 @@ class PublicClient:
                     rows.append(r)
         if not rows:
             raise SSIError(f"No public results for stage {stage.number}.")
+        self._add_combined(stage, rows)
         return rows
+
+    def _add_combined(self, stage: PublicStage, rows: List[PublicRow]) -> None:
+        """Where everyone came across all divisions, from the match's own combined page.
+
+        The combined standing is published rather than inferred, so it is read off that page
+        instead of being worked out again from the divisions - the match decides how it ranks
+        its own field, and ties especially.
+        """
+        if not stage.combined_url:
+            return
+        try:
+            comb = parse_stage_table(self._get(stage.combined_url))
+        except SSIError:
+            return
+        if not comb:
+            return
+        by_name = {(_norm(r.first_name), _norm(r.last_name)): r for r in rows}
+        total = len(comb)
+        for i, c in enumerate(comb, 1):
+            r = by_name.get((_norm(c.first_name), _norm(c.last_name)))
+            if r is None:
+                continue
+            place = int(c.place) if str(c.place).strip().isdigit() else i
+            r.comb_place, r.comb_of = place, total
 
     @staticmethod
     def find(rows: List[PublicRow], first: str, last: str) -> Optional[PublicRow]:
@@ -341,7 +375,11 @@ class PublicClient:
 
 _TITLE_LEAD = re.compile(
     r"^\s*(?:ssi\s+)?(?:results?|resultat)\s+(?:for|för|från)\s+", re.I)
-_TITLE_TAIL = re.compile(r"\s*[-\u2013\u2014:]\s*(?:stage|bana)?\s*\d+\s*$", re.I)
+_TITLE_NUM = re.compile(r"^\s*\d+\s*[.:)\-]\s*")
+_TITLE_TAIL = re.compile(
+    r"(?:\s*[-\u2013\u2014:]\s*(?:stage|bana)?\s*\d+\s*|\s+(?:stage|bana)?\s*results?\s*|\s+resultat\s*)$",
+    re.I)
+_TITLE_GENERIC = {"ssi", "shootnscoreit", "stage", "results", "result", "resultat", "match"}
 
 
 _LABEL_NOISE = re.compile(r"\b(?:results?|resultat|stage|bana)\b", re.I)
@@ -354,22 +392,6 @@ def _division_from_label(label: str) -> str:
     return s.strip(" -\u2013\u2014:\u00b7|")
 
 
-def usable_club(name: str) -> str:
-    """The club name, unless the page has already cut it short.
-
-    The club arrives as whatever Shoot'n Score It renders in its results table, and a table
-    cell that has run out of room ends in an ellipsis. There is no way to get the rest of it
-    from that page - the member pages that would have it are disallowed by the site's
-    robots.txt - so a name in that state is worse than nothing: filled in, it looks like a
-    real answer and quietly ends up burnt into a video. Better to leave the field empty and
-    let it be typed once.
-    """
-    s = " ".join((name or "").split())
-    if not s or s.endswith("\u2026") or s.endswith("...") or s.rstrip(".").endswith(".."):
-        return ""
-    return s
-
-
 def _match_title(raw: str) -> str:
     """The match's name, out of whatever the page called itself.
 
@@ -379,8 +401,19 @@ def _match_title(raw: str) -> str:
     stage number come off; if that leaves nothing, the original is better than blank.
     """
     s = " ".join((raw or "").split())
-    out = _TITLE_TAIL.sub("", _TITLE_LEAD.sub("", s)).strip(" -\u2013\u2014:·|")
+    out = _TITLE_NUM.sub("", _TITLE_LEAD.sub("", s))
+    for _ in range(3):                 # "… stage results - 3" sheds a piece at a time
+        trimmed = _TITLE_TAIL.sub("", out).strip(" -\u2013\u2014:·|")
+        if trimmed == out:
+            break
+        out = trimmed
     return out or s
+
+
+def _usable_title(raw: str) -> str:
+    """A cleaned page title, or "" if what is left says nothing about which match this is."""
+    out = _match_title(raw)
+    return "" if _norm(out) in _TITLE_GENERIC or len(out) < 3 else out
 
 
 def _rank_key(r: PublicRow) -> float:
@@ -406,7 +439,9 @@ def placings(rows: List[PublicRow], row: PublicRow) -> Tuple[int, int, int, int]
                 return i, len(ordered)
         return 0, len(ordered)
 
-    comb_place, comb_of = rank(rows)
+    # The combined standing is the match's own if it published one; otherwise the field we
+    # have is all there is to rank against.
+    comb_place, comb_of = (row.comb_place, row.comb_of) if row.comb_place else rank(rows)
     if not row.division:
         # Without a division there is no division to place them in. Ranking them against the
         # whole field and calling it their division's result is worse than saying nothing:
@@ -419,7 +454,11 @@ def placings(rows: List[PublicRow], row: PublicRow) -> Tuple[int, int, int, int]
 
 
 def apply_row(sh, row: PublicRow):
-    """Time, points, division, club and power factor into a stage's Shooter.
+    """Time, points, division and power factor into a stage's Shooter.
+
+    Not the club. It is cut off mid-word by the results cell often enough to be untrustworthy,
+    and the field in the stage setup is typed by the person whose club it is - so that field
+    wins, and a fetch never writes over it.
 
     No hits: see the module docstring for where they are and why this route cannot have them.
     """
@@ -431,8 +470,6 @@ def apply_row(sh, row: PublicRow):
         sh.discipline = row.division
     if row.power_factor:
         sh.power_factor = row.power_factor
-    if row.club:
-        sh.club = row.club
 
 
 def apply_placings(sh, rows: List[PublicRow], row: PublicRow) -> None:
