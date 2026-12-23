@@ -38,7 +38,14 @@ jobs:
       # a single Setup.exe: the only thing anyone needs to download
       - name: Build the installer
         run: |
-          $v = "${{ github.ref_type == 'tag' && github.ref_name || '0.0.0-dev' }}" -replace '^v',''
+          # The version comes from the package itself, which is what the app puts in its own
+          # title bar - so the file someone downloads and the version they quote in a bug
+          # report are the same number. It used to come from the git ref, which meant anything
+          # built from a branch was named 0.0.0-dev: that is how
+          # IPSC-Shot-Analyzer-0.0.0-dev-Setup.exe ended up attached to v1.30.0-alpha.
+          $v = (python -c "import ipsc, sys; sys.stdout.write(ipsc.__version__)")
+          if (-not $v) { throw "could not read the version out of ipsc/__init__.py" }
+          Write-Host "building the installer for $v"
           & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" "/DAppVersion=$v" packaging\installer.iss
 
       # a portable single file for anyone who would rather not install anything
@@ -116,6 +123,11 @@ jobs:
 
   macos-intel:
     runs-on: macos-15-intel
+    # Both pools have now failed to hand over a runner at the fifteen minute mark, Intel
+    # included, so neither macOS build is allowed to hold up a release that Windows is ready
+    # for. A real build error still shows as a failed job in the logs; it just does not stop
+    # the installer reaching people.
+    continue-on-error: true
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v7
