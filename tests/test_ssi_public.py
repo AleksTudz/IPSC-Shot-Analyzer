@@ -197,3 +197,28 @@ for raw, want in (("S:t Eskils Skyttar", "S:t Eskils Skyttar"), ("  Nynäshamns 
     got = usable_club(raw)
     assert got == want, f"{raw!r} -> {got!r}, wanted {want!r}"
 print("club: taken as rendered, refused when the cell has run out of room")
+
+# --- divisions are whole names, never prefixes -----------------------------------------------
+from ipsc.ssi_public import PublicRow, _division_from_label, placings  # noqa: E402
+
+for raw, want in (("Optics", "Optics"), ("Production Optics", "Production Optics"),
+                  ("Open results", "Open"), ("Results - Standard", "Standard"),
+                  ("Stage 3 Open", "Open")):
+    got = _division_from_label(raw)
+    assert got == want, f"{raw!r} -> {got!r}, wanted {want!r}"
+
+
+def _r(first, div, hf):
+    return PublicRow(first_name=first, last_name="X", division=div, hit_factor=hf)
+
+
+me = _r("Me", "Optics", 6.0)
+field_ = [me, _r("A", "Production Optics", 9.0), _r("B", "Production Optics", 7.0), _r("C", "Optics", 5.0)]
+assert placings(field_, me) == (1, 2, 3, 4), placings(field_, me)
+print("placings: a stage win in Optics is not second behind Production Optics")
+
+# A row with no division at all must not borrow the overall ranking and call it a division
+# placing - that reads as a real result and is wrong by however many divisions shot the stage.
+blank = _r("Me", "", 6.0)
+assert placings([blank, _r("A", "", 9.0)], blank) == (0, 0, 2, 2)
+print("placings: no division means no division placing, not the whole field")

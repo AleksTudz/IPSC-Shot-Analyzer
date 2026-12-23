@@ -302,18 +302,26 @@ class PublicClient:
 
     def stage_rows(self, stage: PublicStage) -> List[PublicRow]:
         """Everyone's result on this stage: the combined list, else every division list."""
-        urls = [stage.combined_url] if stage.combined_url else [u for _, u in stage.result_urls]
+        urls = ([("", stage.combined_url)] if stage.combined_url else list(stage.result_urls))
         rows: List[PublicRow] = []
         seen = set()
-        for u in urls:
+        for label, u in urls:
             try:
                 got = parse_stage_table(self._get(u))
             except SSIError:
                 if stage.combined_url:
-                    urls.extend(u2 for _, u2 in stage.result_urls)   # combined failed: try divisions
+                    urls.extend(stage.result_urls)                   # combined failed: try divisions
                     stage.combined_url = ""
                 continue
             for r in got:
+                # A division's own page usually names the division in its heading rather than
+                # in a column, so these rows arrive with no division on them. Pooled with
+                # every other division's page that leaves nobody with a division at all, and
+                # a shooter's standing in their division collapses into the overall one -
+                # which is how a stage win in Optics comes out as second behind Production
+                # Optics. The link that led here is the division, so it goes on the row.
+                if not r.division and label:
+                    r.division = _division_from_label(label)
                 k = (_norm(r.first_name), _norm(r.last_name), r.division)
                 if k not in seen:
                     seen.add(k)
@@ -334,6 +342,16 @@ class PublicClient:
 _TITLE_LEAD = re.compile(
     r"^\s*(?:ssi\s+)?(?:results?|resultat)\s+(?:for|för|från)\s+", re.I)
 _TITLE_TAIL = re.compile(r"\s*[-\u2013\u2014:]\s*(?:stage|bana)?\s*\d+\s*$", re.I)
+
+
+_LABEL_NOISE = re.compile(r"\b(?:results?|resultat|stage|bana)\b", re.I)
+
+
+def _division_from_label(label: str) -> str:
+    """The division a results link stands for, from the text of the link."""
+    s = _LABEL_NOISE.sub(" ", " ".join((label or "").split()))
+    s = re.sub(r"^\s*\d+\s*", "", " ".join(s.split()))      # "Stage 3 Open" -> "Open"
+    return s.strip(" -\u2013\u2014:\u00b7|")
 
 
 def usable_club(name: str) -> str:
@@ -389,7 +407,13 @@ def placings(rows: List[PublicRow], row: PublicRow) -> Tuple[int, int, int, int]
         return 0, len(ordered)
 
     comb_place, comb_of = rank(rows)
-    same = [r for r in rows if _norm(r.division) == _norm(row.division)] if row.division else list(rows)
+    if not row.division:
+        # Without a division there is no division to place them in. Ranking them against the
+        # whole field and calling it their division's result is worse than saying nothing:
+        # it reads as a real placing and is wrong by however many other divisions shot the
+        # stage. Divisions are matched whole, so Optics and Production Optics stay apart.
+        return 0, 0, comb_place, comb_of
+    same = [r for r in rows if _norm(r.division) == _norm(row.division)]
     div_place, div_of = rank(same)
     return div_place, div_of, comb_place, comb_of
 
