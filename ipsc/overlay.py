@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import math
 import random
+import re
 from pathlib import Path
 from statistics import median
 from typing import Dict, List, Optional, Sequence, Tuple
@@ -311,7 +312,14 @@ def pulse_k(st: HudState, pulse_ms: int) -> float:
 
 
 def scale_for(rect: QRectF) -> float:
-    return max(0.3, min(rect.width() / 1280.0, rect.height() / 1080.0))
+    """How big the furniture is drawn, as a fraction of its reference size.
+
+    Strictly proportional to the picture. The floor only exists to keep a degenerate region
+    from producing zero-sized fonts; it used to sit at 0.3, which meant that below that size
+    the overlay stopped shrinking and quietly ate more and more of the frame - so a preview
+    composed small showed a heavier overlay than the export it was previewing.
+    """
+    return max(0.08, min(rect.width() / 1280.0, rect.height() / 1080.0))
 
 
 class RC:
@@ -356,8 +364,10 @@ WORDMARK_SCALE = 0.85                    # the club's lettering, against the lin
 
 def el_name_plate(p, rc: RC, el: Element, s: float, x=None, y=None):
     sty, sh, pr = rc.sty, rc.track.shooter, el.params
-    H = 78 * s
-    tag_h = H - 26 * s
+    # A little shallower than it was: the plate was taller than the text inside it needed,
+    # and that height is spent at the top of every frame.
+    H = 70 * s
+    tag_h = H - 22 * s
     name = sh.name().upper()
     fname = sty.font(42 * s, "xb")
     show_club = pr.get("show_club", True) and bool(sh.club)
@@ -469,11 +479,29 @@ def el_match_name(p, rc: RC, el: Element, s: float, x=None, y=None):
     return w, h
 
 
+_STAGE_LEAD = re.compile(r"^\s*(?:stage|bana)?\s*(\d+)\s*[.:)\-\u2013\u2014]?\s+", re.I)
+
+
+def _stage_title(name: str, num: str) -> str:
+    """The stage's name without its number, when the number has a tab of its own.
+
+    Stages get written down as "Stage 3 - Jingle all the steel" as often as not, and drawing
+    that beside a tab reading STAGE 3 says it twice. The number only comes off when it is the
+    number already being shown, so "Stage 12" sitting in stage 3's name stays put - that is
+    someone's actual title, not a repeat.
+    """
+    s = " ".join((name or "").split())
+    m = _STAGE_LEAD.match(s)
+    if m and num and m.group(1).lstrip("0") == num.strip().lstrip("0"):
+        return s[m.end():].strip(" -\u2013\u2014:") or s
+    return s
+
+
 def el_stage_name(p, rc: RC, el: Element, s: float, x=None, y=None):
     """The stage: its number in a tab, its name beside it."""
     sty, pr = rc.sty, el.params
     num = (rc.stage_no or "").strip()
-    name = (rc.stage or "").upper()
+    name = _stage_title(rc.stage, num).upper()
     if not num and not name:
         return (0.0, 0.0) if x is None else (0.0, 0.0)
     fn = sty.font(pr.get("size", 26) * s, "xb", spacing=0.6 * s)
@@ -918,13 +946,69 @@ def element_rect(rc: RC, el: Element, s: float) -> QRectF:
     return QRectF(x, y, w, h)
 
 
+def _anchor_row(rc: RC, live: List[Element], rects: dict, scales: dict, base: float):
+    """Sit the match, the stage and the placing on the bottom bar as one row.
+
+    These three belong to the bar beneath them, so they are placed against its edges rather
+    than at coordinates of their own: the bar's width depends on what it is showing and on
+    the size of the picture, and a fixed x would drift off it. The row shares one height, so
+    the placing - which is naturally much taller - is scaled down to match rather than
+    sticking up above its neighbours.
+
+    An element the user has dragged somewhere has `anchor` turned off and is left alone.
+    """
+    by_kind = {el.kind: el for el in live}
+    bar = by_kind.get("stats_bar")
+    if bar is None:
+        return
+    br = rects[bar.id]
+    if br.height() <= 0 or br.width() <= 0:
+        return
+    gap = 10 * base
+
+    def anchored(kind):
+        el = by_kind.get(kind)
+        return el if (el is not None and el.params.get("anchor", "bar") == "bar"
+                      and rects[el.id].height() > 0) else None
+
+    row = [e for e in (anchored("match_name"), anchored("stage_name")) if e is not None]
+    place = anchored("placement")
+    if not row and place is None:
+        return
+    h = max([rects[e.id].height() for e in row] or [0.0])
+    if place is not None and not row:
+        h = rects[place.id].height()
+    # The bar wears its rule and corner brackets on a 5*s pad outside its own rect, so the
+    # row stops just clear of that line rather than sitting on top of it and hiding it.
+    line = br.top() - 9.0 * base
+    x = br.left()
+    for e in row:
+        r = rects[e.id]
+        # every box stands ON the line, whatever its own height - centring them in the row
+        # left the shorter one hovering
+        rects[e.id] = QRectF(x, line - r.height(), r.width(), r.height())
+        x += r.width() + gap
+    if place is not None:
+        r = rects[place.id]
+        # "row": the placing is one of three equal boxes above the bar. "bar": it is as deep
+        # as the bar itself, which leaves the placing legible at the cost of a taller block.
+        want = br.height() if place.params.get("height_as", "row") == "bar" else h
+        if r.height() > 0 and want > 0:
+            scales[place.id] *= want / r.height()
+            r = element_rect(rc, place, scales[place.id])
+        rects[place.id] = QRectF(max(x, br.right() - r.width()),
+                                 line - r.height(), r.width(), r.height())
+
+
 def draw_elements(p: QPainter, rc: RC, elements: List[Element], hits=None, selected=None, frame_level=False):
     base = scale_for(rc.region) * rc.sty.t.scale
     live = [el for el in elements
             if el.enabled and el.kind in RENDERERS and (el.kind == "gap") == frame_level]
-    rects = {}
+    rects, scales = {}, {}
     for el in live:
-        rects[el.id] = element_rect(rc, el, base * (el.scale if el.kind not in ("shape",) else 1.0))
+        scales[el.id] = base * (el.scale if el.kind not in ("shape",) else 1.0)
+        rects[el.id] = element_rect(rc, el, scales[el.id])
+    _anchor_row(rc, live, rects, scales, base)
     # the intro plays over the elements along the top of the picture, left to right
     eff, prog = rc.intro
     top_band = rc.region.top() + rc.region.height() * 0.38
@@ -932,7 +1016,7 @@ def draw_elements(p: QPainter, rc: RC, elements: List[Element], hits=None, selec
                   key=lambda e: rects[e.id].center().x())
     order = {el.id: i for i, el in enumerate(tops)}
     for el in live:
-        s = base * (el.scale if el.kind not in ("shape",) else 1.0)
+        s = scales[el.id]
         r = rects[el.id]
         passes = [intro_fx.Pass()]
         cursor = None

@@ -234,7 +234,11 @@ def parse_selection(html: str) -> Tuple[str, List[PublicStage]]:
         if m:
             sid = m.group(1)
             if sid not in stages:
-                mm = re.match(r"^\s*(\d+)\s*[.:)-]?\s*(.*)$", text)
+                # "3 Jingle all the steel", "3. Jingle…", and "Stage 3 - Jingle…" all mean
+                # the same thing, and the number has to come off either way: it is shown in
+                # its own tab on the overlay, so leaving it on the name prints it twice.
+                mm = re.match(r"^\s*(?:stage|bana)?\s*(\d+)\s*[.:)\-\u2013\u2014]?\s*(.*)$",
+                              text, re.I)
                 num, name = (int(mm.group(1)), mm.group(2).strip()) if mm else (len(order) + 1, text)
                 stages[sid] = PublicStage(id=sid, number=num, name=name)
                 order.append(sid)
@@ -252,7 +256,7 @@ def parse_selection(html: str) -> Tuple[str, List[PublicStage]]:
             elif "/cat/" not in rest:
                 st.result_urls.append((text, url))
     title = " ".join(p.title.split())
-    name = next((h for h in p.h if h and "result" not in h.lower()), "") or title
+    name = _match_title(next((h for h in p.h if h and "result" not in h.lower()), "") or title)
     return name, [stages[s] for s in order]
 
 
@@ -325,6 +329,24 @@ class PublicClient:
         if exact:
             return exact[0]
         return next((r for r in rows if _norm(r.last_name) == l_ and _norm(r.first_name).startswith(f[:1])), None)
+
+
+_TITLE_LEAD = re.compile(
+    r"^\s*(?:ssi\s+)?(?:results?|resultat)\s+(?:for|för|från)\s+", re.I)
+_TITLE_TAIL = re.compile(r"\s*[-\u2013\u2014:]\s*(?:stage|bana)?\s*\d+\s*$", re.I)
+
+
+def _match_title(raw: str) -> str:
+    """The match's name, out of whatever the page called itself.
+
+    The page falls back to its own title when it has no usable heading, and that title is
+    written for a browser tab rather than for a video: "SSI results for Smedjans Xmas - 3"
+    is the results page for stage 3, not the name of the match. The boilerplate and the
+    stage number come off; if that leaves nothing, the original is better than blank.
+    """
+    s = " ".join((raw or "").split())
+    out = _TITLE_TAIL.sub("", _TITLE_LEAD.sub("", s)).strip(" -\u2013\u2014:·|")
+    return out or s
 
 
 def _rank_key(r: PublicRow) -> float:
