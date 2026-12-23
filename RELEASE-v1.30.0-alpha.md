@@ -5,7 +5,7 @@ break it and tell me how.
 
 | File | For |
 |---|---|
-| `IPSC-Shot-Analyzer-Setup.exe` | Windows — the normal installer |
+| `IPSC-Shot-Analyzer-1.30.0-Setup.exe` | Windows — the normal installer |
 | `IPSC-Shot-Analyzer-portable.exe` | Windows — one file, no install, run it from a stick |
 | `IPSC-Shot-Analyzer-arm64.dmg` | Mac with Apple Silicon (M1 and later) |
 | `IPSC-Shot-Analyzer-intel.dmg` | Intel Mac, or Apple Silicon if the other one will not open |

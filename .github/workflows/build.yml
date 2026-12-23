@@ -87,18 +87,18 @@ jobs:
       - name: Make a disk image
         run: |
           hdiutil create -volname "IPSC Shot Analyzer" -srcfolder "dist/IPSC Shot Analyzer.app" \
-            -ov -format UDZO "dist/IPSC-Shot-Analyzer.dmg"
+            -ov -format UDZO "dist/IPSC-Shot-Analyzer-arm64.dmg"
           echo "### macOS build" >> $GITHUB_STEP_SUMMARY
-          echo "- \`IPSC-Shot-Analyzer.dmg\` — $(( $(stat -f%z dist/IPSC-Shot-Analyzer.dmg) / 1048576 )) MB (x86_64; runs under Rosetta on Apple Silicon)" >> $GITHUB_STEP_SUMMARY
+          echo "- \`IPSC-Shot-Analyzer-arm64.dmg\` — $(( $(stat -f%z dist/IPSC-Shot-Analyzer-arm64.dmg) / 1048576 )) MB (Apple Silicon, native)" >> $GITHUB_STEP_SUMMARY
       - uses: actions/upload-artifact@v7
         with:
           name: macOS-dmg-arm64
-          path: dist/IPSC-Shot-Analyzer.dmg
+          path: dist/IPSC-Shot-Analyzer-arm64.dmg
       - name: Attach to the release
         if: github.event_name == 'release'
         uses: softprops/action-gh-release@v2
         with:
-          files: dist/IPSC-Shot-Analyzer.dmg
+          files: dist/IPSC-Shot-Analyzer-arm64.dmg
 
   macos-intel:
     runs-on: macos-15-intel
@@ -114,15 +114,15 @@ jobs:
       - name: Make a disk image
         run: |
           hdiutil create -volname "IPSC Shot Analyzer" -srcfolder "dist/IPSC Shot Analyzer.app" \
-            -ov -format UDZO "dist/IPSC-Shot-Analyzer.dmg"
+            -ov -format UDZO "dist/IPSC-Shot-Analyzer-intel.dmg"
           echo "### macOS build" >> $GITHUB_STEP_SUMMARY
-          echo "- \`IPSC-Shot-Analyzer.dmg\` — $(( $(stat -f%z dist/IPSC-Shot-Analyzer.dmg) / 1048576 )) MB (x86_64; runs under Rosetta on Apple Silicon)" >> $GITHUB_STEP_SUMMARY
+          echo "- \`IPSC-Shot-Analyzer-intel.dmg\` — $(( $(stat -f%z dist/IPSC-Shot-Analyzer-intel.dmg) / 1048576 )) MB (Intel; runs under Rosetta on Apple Silicon)" >> $GITHUB_STEP_SUMMARY
       - uses: actions/upload-artifact@v7
         with:
           name: macOS-dmg-intel
-          path: dist/IPSC-Shot-Analyzer.dmg
+          path: dist/IPSC-Shot-Analyzer-intel.dmg
       - name: Attach to the release
         if: github.event_name == 'release'
         uses: softprops/action-gh-release@v2
         with:
-          files: dist/IPSC-Shot-Analyzer.dmg
+          files: dist/IPSC-Shot-Analyzer-intel.dmg
