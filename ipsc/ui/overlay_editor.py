@@ -6,7 +6,7 @@ import json
 import os
 
 from PySide6.QtCore import QPointF, QRectF, QSize, Qt, QTimer, Signal
-from PySide6.QtGui import QColor, QIcon, QImage, QPainter, QPixmap
+from PySide6.QtGui import QColor, QIcon, QImage, QPainter, QPen, QPixmap
 from PySide6.QtWidgets import (QAbstractItemView, QCheckBox, QColorDialog, QComboBox, QDialog,
                                QDialogButtonBox, QDoubleSpinBox, QFileDialog, QFontComboBox, QFormLayout,
                                QGridLayout, QGroupBox, QHBoxLayout, QInputDialog, QLabel, QLineEdit,
@@ -27,6 +27,26 @@ COLOR_LABELS = {
     "final": "Final time", "best": "Fastest split", "zone_a": "Target zone A / −0", "zone_c": "Target zone C / −1",
     "zone_d": "Target zone D / −3",
 }
+
+
+def snap_axis(mine, candidates, thr):
+    """How far to nudge a box so one of its edges or its centre lands on a guide.
+
+    `mine` is the box's own three interesting positions along one axis - near edge, centre,
+    far edge - and the nearest candidate within `thr` of any of them wins. Returns the nudge
+    and the line it snapped to, or (0.0, None) if nothing is close enough.
+    """
+    best = None
+    for m in mine:
+        for v in candidates:
+            gap = abs(v - m)
+            if gap <= thr and (best is None or gap < best[0]):
+                best = (gap, v - m, v)
+    return (best[1], best[2]) if best else (0.0, None)
+
+
+# The blocks that ride on the stats bar until the user puts them somewhere themselves.
+ANCHORED_KINDS = ("match_name", "stage_name", "placement")
 
 
 def themes_dir():
@@ -82,6 +102,7 @@ class Preview(QWidget):
         self.img = None
         self.hits = []
         self._drag = None
+        self._guides = []
         self._timer = QTimer(self)
         self._timer.setSingleShot(True)
         self._timer.setInterval(25)
@@ -107,12 +128,28 @@ class Preview(QWidget):
         k = self.img.width() / r.width()
         return QPointF((pos.x() - r.left()) * k, (pos.y() - r.top()) * k)
 
+    def _to_widget(self, x, y):
+        r = self._img_rect()
+        k = r.width() / self.img.width()
+        return QPointF(r.left() + x * k, r.top() + y * k)
+
     def paintEvent(self, _):
         p = QPainter(self)
         p.fillRect(self.rect(), QColor(14, 15, 18))
         if self.img:
             p.setRenderHint(QPainter.SmoothPixmapTransform)
             p.drawImage(self._img_rect(), self.img)
+            if self._guides:
+                r = self._img_rect()
+                pen = QPen(QColor(90, 220, 255), 1.0, Qt.DashLine)
+                p.setPen(pen)
+                for kind, v in self._guides:
+                    if kind == "v":
+                        x = self._to_widget(v, 0).x()
+                        p.drawLine(QPointF(x, r.top()), QPointF(x, r.bottom()))
+                    else:
+                        y = self._to_widget(0, v).y()
+                        p.drawLine(QPointF(r.left(), y), QPointF(r.right(), y))
         p.end()
 
     def _hit(self, pt):
@@ -127,21 +164,66 @@ class Preview(QWidget):
         pt = self._to_img(e.position())
         h = self._hit(pt)
         if h:
-            el = self.ed.element(h[0])
-            self.selected.emit(h[0])
-            region = self.ed.region_size(h[1])
-            self._drag = (el, pt, el.x, el.y, region)
+            eid, ridx, r0 = h
+            el = self.ed.element(eid)
+            self.selected.emit(eid)
+            reg = self.ed.region_rect(ridx)
+            rw, rh = max(1.0, reg.width()), max(1.0, reg.height())
+            off_x = {"left": 0.0, "center": r0.width() / 2, "right": r0.width()}.get(el.align, 0.0)
+            off_y = r0.height() if el.valign == "bottom" else 0.0
+            # Dragging one of the blocks that rides on the stats bar means the user wants it
+            # somewhere else, so it stops being anchored. Its x and y have been ignored while
+            # it was anchored, so they are set from where it is actually drawn - otherwise it
+            # would jump back to a stale position the moment it came loose.
+            if el.params.get("anchor", "bar") == "bar" and el.kind in ANCHORED_KINDS:
+                el.params["anchor"] = "free"
+                el.x = round((r0.left() + off_x - reg.left()) / rw, 4)
+                el.y = round((r0.top() + off_y - reg.top()) / rh, 4)
+            self._drag = dict(el=el, p0=pt, r0=QRectF(r0), ridx=ridx, rw=rw, rh=rh,
+                              off=(off_x, off_y), origin=(reg.left(), reg.top()))
         else:
             self.selected.emit("")
+
+    def _snap_lines(self, d):
+        """Edges and centres worth lining up with: every other element's, and the frame's."""
+        ox, oy = d["origin"]
+        rw, rh = d["rw"], d["rh"]
+        m = 0.023 * rw
+        vs = [ox, ox + m, ox + rw / 2, ox + rw - m, ox + rw]
+        hs = [oy, oy + 0.023 * rh, oy + rh / 2, oy + rh - 0.023 * rh, oy + rh]
+        for eid, ridx, r in self.hits:
+            if ridx != d["ridx"] or eid == d["el"].id:
+                continue
+            vs += [r.left(), r.center().x(), r.right()]
+            hs += [r.top(), r.center().y(), r.bottom()]
+        return vs, hs
 
     def mouseMoveEvent(self, e):
         if not self.img:
             return
         pt = self._to_img(e.position())
-        if self._drag:
-            el, p0, x0, y0, (rw, rh) = self._drag
-            el.x = round(min(1.0, max(0.0, x0 + (pt.x() - p0.x()) / max(1, rw))), 4)
-            el.y = round(min(1.0, max(0.0, y0 + (pt.y() - p0.y()) / max(1, rh))), 4)
+        d = self._drag
+        if d:
+            el, r0 = d["el"], d["r0"]
+            x = r0.left() + (pt.x() - d["p0"].x())
+            y = r0.top() + (pt.y() - d["p0"].y())
+            w, h = r0.width(), r0.height()
+            self._guides = []
+            if not (e.modifiers() & Qt.AltModifier):       # hold Alt to place it freely
+                thr = max(4.0, self.img.width() / 220.0)
+                vs, hs = self._snap_lines(d)
+                dx, line = snap_axis((x, x + w / 2, x + w), vs, thr)
+                if line is not None:
+                    x += dx
+                    self._guides.append(("v", line))
+                dy, line = snap_axis((y, y + h / 2, y + h), hs, thr)
+                if line is not None:
+                    y += dy
+                    self._guides.append(("h", line))
+            ox, oy = d["origin"]
+            off_x, off_y = d["off"]
+            el.x = round(min(1.0, max(0.0, (x + off_x - ox) / d["rw"])), 4)
+            el.y = round(min(1.0, max(0.0, (y + off_y - oy) / d["rh"])), 4)
             self.moved.emit()
             self.request()
         else:
@@ -149,6 +231,9 @@ class Preview(QWidget):
 
     def mouseReleaseEvent(self, e):
         self._drag = None
+        if self._guides:
+            self._guides = []
+            self.update()
 
     def wheelEvent(self, e):
         if not self.img:
@@ -245,13 +330,22 @@ class OverlayEditor(QDialog):
         return self.t_lo + (self.t_hi - self.t_lo) * self.t_slider.value() / 1000
 
     def region_size(self, ridx):
+        r = self.region_rect(ridx)
+        return r.width(), r.height()
+
+    def region_rect(self, ridx) -> QRectF:
+        """Where this video's picture sits in the composed frame, in preview pixels.
+
+        Needed as well as its size because an element can be positioned by something other
+        than its own x/y - the blocks that ride on the stats bar are - and turning a drawn
+        rectangle back into an x and a y takes the origin it was measured from.
+        """
         comp = Composer(self.pr, self.infos)
         scale = self._preview_scale(comp)
         if self.pr.mode == "sbs":
             regs = comp.regions(comp.W * scale, comp.H * scale, scale)
-            r = regs[min(ridx, len(regs) - 1)]
-            return r.width(), r.height()
-        return comp.W * scale, comp.H * scale
+            return QRectF(regs[min(ridx, len(regs) - 1)])
+        return QRectF(0, 0, comp.W * scale, comp.H * scale)
 
     def _preview_scale(self, comp):
         return min(1.0, 1280 / comp.W)
@@ -513,6 +607,13 @@ class OverlayEditor(QDialog):
         if el.kind != "shape":
             self._geo["scale"] = dspin(el.scale, 0.2, 4, 0.05, lambda v: setattr(el, "scale", v), 2)
             f.addRow("Size", self._geo["scale"])
+        # Every element can be dressed on its own: the whole box bigger or smaller with Size,
+        # the lettering inside it with Text size, and its colours independently of the theme.
+        f.addRow("Text size", dspin(P.get("text_scale", 1.0), 0.4, 3.0, 0.05, setp("text_scale"), 2))
+        f.addRow("Text colour", color_pick("color", "text"))
+        f.addRow("Label colour", color_pick("label_color", "label"))
+        f.addRow("Panel colour", color_pick("panel", "panel"))
+        f.addRow("Accent colour", color_pick("accent_color", "shooter"))
         k = el.kind
         if k == "name_plate":
             f.addRow(check(P.get("background", True), setp("background"), "Own background panel"))

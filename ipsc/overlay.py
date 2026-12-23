@@ -940,8 +940,63 @@ RENDERERS = {"name_plate": el_name_plate, "clock": el_clock, "shot_timeline": el
              "logo": el_logo, "sponsors": el_sponsors, "shape": el_shape, "gap": el_gap}
 
 
+class _ElStyle:
+    """A Style wearing one element's own colours and text size.
+
+    Elements ask the style for every colour and every font at the point of use, so dressing
+    an element differently is a matter of handing it a style that answers differently rather
+    than threading overrides through fourteen renderers. Anything not overridden falls
+    through to the theme, so an element with no settings of its own looks exactly as it did.
+    """
+
+    def __init__(self, base: Style, params: dict):
+        self._b = base
+        self._text = params.get("color") or ""
+        self._panel = params.get("panel") or ""
+        self._label = params.get("label_color") or ""
+        self._k = float(params.get("text_scale", 1.0) or 1.0)
+
+    def __getattr__(self, name):            # fill, brackets, path, tag, draw_image, t, assets…
+        return getattr(self._b, name)
+
+    def col(self, key: str) -> QColor:
+        if key == "text" and self._text:
+            return self._b.col(self._text)
+        if key in ("panel", "card") and self._panel:
+            return self._b.col(self._panel)
+        if key == "label" and self._label:
+            return self._b.col(self._label)
+        return self._b.col(key)
+
+    def font(self, px: float, w: str = "b", italic: Optional[bool] = None, spacing: float = 0.0) -> QFont:
+        return self._b.font(px * self._k, w, italic, spacing * self._k)
+
+
+def _dressed(rc: RC, el: Element):
+    """(style, accent) for this element: its own if it has any, the theme's otherwise."""
+    pr = el.params
+    sty = rc.sty
+    if pr.get("color") or pr.get("panel") or pr.get("label_color") or pr.get("text_scale", 1.0) != 1.0:
+        sty = _ElStyle(rc.sty, pr)
+    accent = rc.sty.col(pr["accent_color"]) if pr.get("accent_color") else rc.color
+    return sty, accent
+
+
+def _render(p, rc: RC, el: Element, s: float, x=None, y=None):
+    """Draw or measure an element with its own colours and text size in force."""
+    sty, accent = _dressed(rc, el)
+    if sty is rc.sty and accent is rc.color:
+        return RENDERERS[el.kind](p, rc, el, s, x, y)
+    was_s, was_c = rc.sty, rc.color
+    rc.sty, rc.color = sty, accent
+    try:
+        return RENDERERS[el.kind](p, rc, el, s, x, y)
+    finally:
+        rc.sty, rc.color = was_s, was_c
+
+
 def element_rect(rc: RC, el: Element, s: float) -> QRectF:
-    w, h = RENDERERS[el.kind](None, rc, el, s)
+    w, h = _render(None, rc, el, s)
     r = rc.region
     x = r.left() + el.x * r.width() - {"left": 0, "center": w / 2, "right": w}.get(el.align, 0)
     y = r.top() + el.y * r.height() - (h if el.valign == "bottom" else 0)
@@ -1038,7 +1093,7 @@ def draw_elements(p: QPainter, rc: RC, elements: List[Element], hits=None, selec
                 p.setClipRect(ps.clip)
             if ps.transform is not None:
                 p.setTransform(ps.transform, True)
-            RENDERERS[el.kind](p, rc, el, s, r.left(), r.top())
+            _render(p, rc, el, s, r.left(), r.top())
             if ps.tint is not None:
                 p.setCompositionMode(QPainter.CompositionMode_SourceAtop)
                 p.fillRect(r.adjusted(-4, -4, 4, 4), ps.tint)
