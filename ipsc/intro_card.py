@@ -205,8 +205,72 @@ def render(intro, w: int, h: int, prog: float = 1.0, style=None) -> QImage:
          96 * float(_get(intro, "title_size", 1.0)), "xb", style.col("text"))
     line(_get(intro, "subtitle", ""), float(_get(intro, "sub_x", 0.5)), float(_get(intro, "sub_y", 0.53)),
          42 * float(_get(intro, "sub_size", 1.0)), "sb", style.col("label"))
+
+    _logos(p, intro, w, h, prog)
     p.end()
     return img
+
+
+def logo_row(intro, w: int, h: int):
+    """Where each logo goes: [(path, x, y, width, height)], laid out across the card.
+
+    They are laid out rather than placed one by one, because a sponsor row is what people
+    actually want and nobody wants to position eleven logos by hand. Each keeps its own
+    shape - a wide wordmark stays wide, a round badge stays round - so the row is sized by
+    height and the widths fall out of that.
+    """
+    paths = [q for q in (_get(intro, "logos", []) or []) if q and os.path.exists(q)]
+    if not paths:
+        return []
+    lh = max(8.0, float(_get(intro, "logo_h", 0.11)) * h)
+    gap = max(0.0, float(_get(intro, "logo_gap", 0.025)) * w)
+    sizes = []
+    for q in paths:
+        im = QImage(q)
+        if im.isNull() or im.height() <= 0:
+            continue
+        sizes.append((q, max(8.0, lh * im.width() / im.height()), lh))
+    if not sizes:
+        return []
+    total = sum(iw for _q, iw, _ih in sizes) + gap * (len(sizes) - 1)
+    if total > w * 0.92:                       # too many to fit: shrink the row to suit
+        k = (w * 0.92) / total
+        sizes = [(q, iw * k, ih * k) for q, iw, ih in sizes]
+        gap *= k
+        total = w * 0.92
+    x = (w - total) / 2.0
+    cy = float(_get(intro, "logo_y", 0.86)) * h
+    out = []
+    for q, iw, ih in sizes:
+        out.append((q, x, cy - ih / 2.0, iw, ih))
+        x += iw + gap
+    return out
+
+
+def _logos(p: QPainter, intro, w: int, h: int, prog: float):
+    row = logo_row(intro, w, h)
+    if not row:
+        return
+    secs = max(0.2, float(_get(intro, "seconds", 4.0)))
+    share = min(0.45, max(0.02, float(_get(intro, "anim_ms", 700)) / 1000.0 / secs))
+    k, arriving = _phase(prog, share, share)
+    dx, dy, sc, alpha, clip = _anim_offset(_get(intro, "logo_anim", "fade"), k, w, h, arriving)
+    top = min(y for _q, _x, y, _iw, ih in row)
+    bot = max(y + ih for _q, _x, y, _iw, ih in row)
+    p.save()
+    p.setOpacity(max(0.0, min(1.0, alpha)))
+    if clip < 1.0:
+        p.setClipRect(QRectF(0, 0, w * clip, h))
+    p.translate(dx, dy)
+    if _get(intro, "logo_band", True):
+        pad = (bot - top) * 0.35
+        p.fillRect(QRectF(0, top - pad, w, (bot - top) + pad * 2), QColor(0, 0, 0, 140))
+    for q, x, y, iw, ih in row:
+        src = QImage(q)
+        if src.isNull():
+            continue
+        p.drawImage(QRectF(x, y, iw, ih), src)
+    p.restore()
 
 
 def render_bgr(intro, w: int, h: int, prog: float = 1.0, style=None) -> np.ndarray:

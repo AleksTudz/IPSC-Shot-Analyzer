@@ -16,6 +16,7 @@ from typing import Callable, Optional
 from PySide6.QtCore import QElapsedTimer, Qt, QTimer
 from PySide6.QtGui import QAction, QImage, QKeySequence, QPixmap
 from PySide6.QtWidgets import (QAbstractItemView, QCheckBox, QComboBox, QDialog, QDialogButtonBox,
+                               QListWidget,
                                QApplication, QDoubleSpinBox, QSlider,
                                QFileDialog, QFormLayout, QGroupBox, QHBoxLayout, QHeaderView, QLabel,
                                QLineEdit, QMainWindow, QMessageBox, QProgressDialog, QPushButton,
@@ -518,6 +519,12 @@ class MatchWindow(QMainWindow):
         self.img_scale.setValue(float(i.image_scale) * 100)
         self.img_anim.setCurrentIndex(max(0, self.img_anim.findData(i.image_anim)))
         self.img_dim.setValue(float(i.image_dim) * 100)
+        self.logo_h.setValue(float(getattr(i, "logo_h", 0.11)) * 100)
+        self.logo_y.setValue(float(getattr(i, "logo_y", 0.86)) * 100)
+        self.logo_gap.setValue(float(getattr(i, "logo_gap", 0.025)) * 100)
+        self.logo_band.setChecked(bool(getattr(i, "logo_band", True)))
+        self.logo_anim.setCurrentIndex(max(0, self.logo_anim.findData(getattr(i, "logo_anim", "fade"))))
+        self._fill_logos()
         a = self.m.audio
         self.audio_path.setText(a.path)
         self.sl_clips.setValue(int(round(float(a.clips) * 100)))
@@ -643,6 +650,53 @@ class MatchWindow(QMainWindow):
         self.img_dim.valueChanged.connect(lambda v: self._intro_set("image_dim", float(v) / 100.0))
         f.addRow("", row(self.img_fit, "Size", self.img_scale,
                          "  Motion", self.img_anim, "  Darken", self.img_dim))
+
+        # --- sponsors ------------------------------------------------------
+        self.logo_list = QListWidget()
+        self.logo_list.setMaximumHeight(74)
+        self.logo_list.setToolTip("Logos laid out in a row across the card, in this order. "
+                                  "Each keeps its own shape; the row is sized by height.")
+        add = QPushButton("Add…")
+        add.clicked.connect(self._add_logos)
+        rem = QPushButton("Remove")
+        rem.clicked.connect(self._remove_logo)
+        up = QPushButton("←")
+        up.setMaximumWidth(34)
+        up.setToolTip("Move this logo earlier in the row")
+        up.clicked.connect(lambda: self._move_logo(-1))
+        dn = QPushButton("→")
+        dn.setMaximumWidth(34)
+        dn.setToolTip("Move this logo later in the row")
+        dn.clicked.connect(lambda: self._move_logo(1))
+        btns = QVBoxLayout()
+        for b in (add, rem):
+            btns.addWidget(b)
+        btns.addStretch(1)
+        bw = QWidget()
+        bw.setLayout(btns)
+        lrow = QHBoxLayout()
+        lrow.addWidget(self.logo_list, 1)
+        lrow.addWidget(bw)
+        lw = QWidget()
+        lw.setLayout(lrow)
+        f.addRow("Sponsors", lw)
+
+        self.logo_h = num(3, 40, " %", 1)
+        self.logo_h.setToolTip("How tall each logo is, against the height of the card.")
+        self.logo_h.valueChanged.connect(lambda v: self._intro_set("logo_h", float(v) / 100.0))
+        self.logo_y = num(0, 100, " %", 1)
+        self.logo_y.setToolTip("Where the row sits, measured from the top of the frame.")
+        self.logo_y.valueChanged.connect(lambda v: self._intro_set("logo_y", float(v) / 100.0))
+        self.logo_gap = num(0, 20, " %", 1)
+        self.logo_gap.valueChanged.connect(lambda v: self._intro_set("logo_gap", float(v) / 100.0))
+        self.logo_band = QCheckBox("Strip behind")
+        self.logo_band.setToolTip("A dark band behind the row, so pale logos still read.")
+        self.logo_band.toggled.connect(lambda v: self._intro_set("logo_band", bool(v)))
+        self.logo_anim = combo(TEXT_ANIMS, 150)
+        self.logo_anim.currentIndexChanged.connect(
+            lambda _i: self._intro_set("logo_anim", self.logo_anim.currentData()))
+        f.addRow("", row(up, dn, "  Height", self.logo_h, "Y", self.logo_y,
+                         "Gap", self.logo_gap, "  ", self.logo_band, self.logo_anim))
 
         hint = QLabel("The card is the first block on the timeline — scrub across it to watch the "
                       "animation. X and Y are measured from the top left of the frame.")
@@ -805,6 +859,56 @@ class MatchWindow(QMainWindow):
         if f:
             self.intro_img.setText(f)
             self._intro_set("image", f)
+
+    def _add_logos(self):
+        """Several at once: a sponsor row is rarely one picture."""
+        files, _ = QFileDialog.getOpenFileNames(self, "Sponsor logos", self.m.base_dir or "",
+                                                "Pictures (*.png *.jpg *.jpeg *.webp);;All files (*)")
+        if not files:
+            return
+        self.begin_edit("add sponsors")
+        self.m.intro.logos = list(self.m.intro.logos) + [f for f in files if f]
+        self.commit_edit()
+        self._fill_logos()
+        self._refresh_card()
+
+    def _remove_logo(self):
+        r = self.logo_list.currentRow()
+        if r < 0 or r >= len(self.m.intro.logos):
+            return
+        self.begin_edit("remove a sponsor")
+        logos = list(self.m.intro.logos)
+        logos.pop(r)
+        self.m.intro.logos = logos
+        self.commit_edit()
+        self._fill_logos()
+        self.logo_list.setCurrentRow(min(r, len(logos) - 1))
+        self._refresh_card()
+
+    def _move_logo(self, step: int):
+        r = self.logo_list.currentRow()
+        logos = list(self.m.intro.logos)
+        n = r + step
+        if r < 0 or n < 0 or n >= len(logos):
+            return
+        self.begin_edit("reorder the sponsors")
+        logos[r], logos[n] = logos[n], logos[r]
+        self.m.intro.logos = logos
+        self.commit_edit()
+        self._fill_logos()
+        self.logo_list.setCurrentRow(n)
+        self._refresh_card()
+
+    def _fill_logos(self):
+        """The list, with anything that has gone missing called out rather than dropped."""
+        self.logo_list.clear()
+        for q in self.m.intro.logos:
+            name = os.path.basename(q)
+            self.logo_list.addItem(name if os.path.exists(q) else f"{name}  (missing)")
+
+    def _refresh_card(self):
+        self.timeline.update()
+        self._scrubbed(self.timeline.playhead)
 
     def _pick_audio(self):
         f, _ = QFileDialog.getOpenFileName(self, "Music", self.m.base_dir or "",

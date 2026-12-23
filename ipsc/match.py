@@ -110,7 +110,15 @@ class Intro:
     image_fit: str = "cover"   # cover / contain / stretch
     image_scale: float = 1.0
     image_anim: str = "none"   # see ipsc/intro_card.IMAGE_ANIMS
-    image_dim: float = 0.45    # how far the picture is darkened so the words read
+    image_dim: float = 0.45
+    # Sponsors and the like: a row of logos along the card, laid out for you rather than
+    # placed one by one. Kept separate from `image`, which is the picture behind everything.
+    logos: List[str] = field(default_factory=list)
+    logo_h: float = 0.11       # each logo's height, as a fraction of the card
+    logo_y: float = 0.86       # where the row sits, as a fraction of the card
+    logo_gap: float = 0.025    # space between them, as a fraction of the width
+    logo_band: bool = True     # a dark strip behind the row, so pale logos still read
+    logo_anim: str = "fade"    # see ipsc/intro_card.TEXT_ANIMS    # how far the picture is darkened so the words read
 
 
 @dataclass

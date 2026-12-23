@@ -340,6 +340,20 @@ level or a trim rebuilds it - renaming the match does not.
 Dragging the playhead stops playback rather than fighting it for the position. If the machine has no sound
 output at all, the pictures still play and the Sound box unticks itself with the reason.
 
+### Sponsors on the title card
+
+Beside the picture behind the card, the card can carry a **row of logos** - sponsors, the
+club, whoever paid for the berm. Add them in the Title card tab; they are laid out across
+the card in the order listed, so nobody has to position eleven logos by hand.
+
+The row is sized by height and each logo keeps its own shape, so a wide wordmark stays wide
+and a round badge stays round. Too many to fit are shrunk together until they do, rather
+than running off the sides. There is a dark strip behind the row by default, so pale logos
+still read against a bright photo, and the row fades in with the rest of the card.
+
+A logo whose file has gone missing is listed as missing and left out of the card, rather
+than quietly dropped or breaking the export.
+
 ### The match, the stage and where you came
 
 The match name and the stage are two objects on the overlay, each placed where you want it:

@@ -13,6 +13,17 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ---
 
+## [1.29.0] - 2026-12-23
+
+### Added
+- **A row of sponsor logos on the title card.** Several pictures beside the one behind the
+  card, laid out across it in the order listed rather than placed one by one. The row is
+  sized by height and each logo keeps its own shape; too many to fit are shrunk together
+  until they do instead of running off the sides. Height, position, spacing, a dark strip
+  behind them and the animation are all settings, and a logo whose file has gone missing is
+  listed as missing and left out rather than breaking the export. The preview and the export
+  draw it through the same renderer, so what you place is what you get.
+
 ## [1.28.0] - 2026-12-23
 
 ### Fixed
