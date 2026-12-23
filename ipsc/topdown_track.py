@@ -347,9 +347,21 @@ def track_topdown(path: str, t_start: float, t_end: float, seed: Box, seed_t: Op
         tmsk0 = None
         if tmpl0 is not None:
             m = own_m[sy0:sy0 + ph, sx0:sx0 + pw]
-            if m.shape == tmpl0.shape[:2] and cv2.countNonZero(m) >= 10:
+            if m.shape != tmpl0.shape[:2]:
+                m = np.zeros(tmpl0.shape[:2], np.uint8)
+            if cv2.countNonZero(m) >= 10:
                 m = cv2.dilate(m, np.ones((3, 3), np.uint8))
-                tmsk0 = cv2.merge([m, m, m])
+            else:
+                # Nothing inside the box stood out from the empty bay - a shooter in the same
+                # grey as the gravel, a box drawn mostly around ground, a bay that never looks
+                # empty because somebody stands in it the whole time. Comparing the whole patch
+                # is weaker than comparing a body, but it is a great deal better than refusing
+                # to track at all, which is what this used to do.
+                m = np.full(tmpl0.shape[:2], 255, np.uint8)
+                applog.warn("topdown: nothing stood out inside the box; matching the whole patch")
+            tmsk0 = cv2.merge([m, m, m])
+        applog.step("topdown seeded", box=f"{pw}x{ph}", at=f"{seed_xy[0]:.0f},{seed_xy[1]:.0f}",
+                    frames=len(frames), masked=tmsk0 is not None)
         # What a good match actually looks like on this clip, measured rather than assumed:
         # the shooter against themselves half a second on. Bright gravel and deep shade score
         # very differently, so a fixed number is right on one bay and wrong on the next.
@@ -465,6 +477,8 @@ def track_topdown(path: str, t_start: float, t_end: float, seed: Box, seed_t: Op
     heights: List[float] = []
     applog.step("topdown track", frames=len(frames), fps=round(use_fps, 2),
                 person=f"{pw}x{ph}", seed=f"{seed_xy[0]:.0f},{seed_xy[1]:.0f}")
+    applog.step("topdown range", lo=f"{t_start:.2f}", hi=f"{t_end:.2f}", frames=len(frames),
+                work=f"{W}x{H}", fps=f"{use_fps:.1f}")
     fwd = run(list(range(k0, len(frames)), ))
     back = run(list(range(k0, -1, -1)))
     # The caller measures the shooter's on-screen height from this, to size the trace and

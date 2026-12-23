@@ -1411,6 +1411,10 @@ class MainWindow(QMainWindow):
 
         end = self._track_end(t, i, t_seed)
 
+        applog.step("box tracking", camera=camera_of(self.project, t), mode=self.project.mode,
+                    seed=f"{seed_box[0]:.3f},{seed_box[1]:.3f} {seed_box[2]:.3f}x{seed_box[3]:.3f}",
+                    at=f"{t_seed:.2f}", lo=f"{lo:.2f}", hi=f"{hi:.2f}", video=os.path.basename(path))
+
         def job(progress, cancel):
             # The box the user drew is the answer to "which one is the shooter", and nothing
             # else gets a vote. Searching the stage for a person was what put the trace on
@@ -1433,9 +1437,22 @@ class MainWindow(QMainWindow):
 
         def done(res):
             pts, size, start = res
+            applog.step("box tracking done", points=len(pts or []), size=f"{size:.3f}")
             if not pts:
-                QMessageBox.information(self, "Tracking", "Couldn't follow the shooter from that box. Try a moment "
-                                        "where they stand clear of the RO and others.")
+                # One message used to cover every cause, which made this impossible to report
+                # usefully. The numbers that decide it are in the log and in the message, so a
+                # bug report can say which of them was wrong.
+                applog.warn("box tracking found nothing: box=%s at %.2fs, range %.2f-%.2f, %s",
+                            seed_box, t_seed, lo, hi, path)
+                small = seed_box[2] < 0.01 or seed_box[3] < 0.02
+                QMessageBox.information(
+                    self, "Tracking",
+                    ("Couldn't follow the shooter from that box.\n\n"
+                     + ("The box was very small, so there was little to recognise them by. Try drawing "
+                        "it round the whole body.\n\n" if small else
+                        "Try a moment where they stand clear of the RO and others.\n\n"))
+                    + f"Looked between {lo:.1f} s and {hi:.1f} s, from {t_seed:.1f} s. If this keeps "
+                      "happening, turn on verbose logging under Help and send the log.")
                 return
 
             def apply(tr):

@@ -13,6 +13,27 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ---
 
+## [1.31.2] - 2026-12-23
+
+### Added
+- **The self-test now decodes video and traces something through it.** "ffmpeg answers
+  --version" and "frames decode and the tracker follows a moving object" are different
+  claims, and only the second one tells somebody whose box refuses to work whether the fault
+  is in their build. Run the app from a terminal with `--selftest` to see both.
+- Box tracking records what it was given - the camera, the box, the moment, the range of the
+  clip it searched - and says in the log and in the message when it finds nothing. One
+  message used to cover every cause, which made it impossible to report usefully.
+
+### Fixed
+- **A box the tracker could find nothing distinctive in stopped it tracking at all.** The
+  appearance model is built from the pixels inside the box that differ from the empty bay;
+  when none did - a shooter in the same grey as the gravel, a box drawn mostly around ground,
+  a bay somebody stands in from start to finish - there was no model and nothing was traced.
+  It now falls back to matching the whole patch, which is weaker than matching a body and a
+  great deal better than refusing.
+
+---
+
 ## [1.31.1] - 2026-12-23
 
 ### Fixed

@@ -75,6 +75,39 @@ def selftest() -> int:
     check("person detector", True, "available" if people.available() else "not bundled (optional)")
     from ipsc.ui.audio import list_output_devices
     check("sound", True, f"{len(list_output_devices())} output(s)")
+    # Decode frames and trace a moving object through them, which is the whole machine the
+    # "draw a box round the shooter" button drives. "ffmpeg answers --version" and "frames
+    # actually decode and the tracker follows something" are different claims, and only the
+    # second one tells somebody whose box refuses to work whether the fault is their build.
+    try:
+        import tempfile
+
+        import numpy as np
+
+        from ipsc import topdown_track
+        from ipsc.media import iter_frames
+        import imageio_ffmpeg
+        W, H, N = 480, 270, 60
+        with tempfile.TemporaryDirectory() as d:
+            clip = os.path.join(d, "selftest.mp4")
+            wr = imageio_ffmpeg.write_frames(clip, (W, H), fps=30, quality=6)
+            wr.send(None)
+            rng = np.random.default_rng(7)
+            bg = (rng.integers(90, 140, (H, W, 3))).astype(np.uint8)       # gravel-ish noise
+            for i in range(N):
+                f = bg.copy()
+                x = 60 + i * 4
+                f[120:160, x:x + 22] = 30                                  # a dark body, moving
+                wr.send(np.ascontiguousarray(f))
+            wr.close()
+            got = len(list(iter_frames(clip, 0.0, N / 30.0, width=W, fps=10.0)))
+            pts = topdown_track.track_topdown(clip, 0.0, N / 30.0,
+                                              (60 / W, 120 / H, 22 / W, 40 / H),
+                                              seed_t=0.1, sizes=[], learned=[])
+            check("video decoding", got > 5, f"{got} frames")
+            check("shooter tracking", len(pts) > 5, f"{len(pts)} points")
+    except Exception as e:  # noqa: BLE001
+        check("shooter tracking", False, f"{type(e).__name__}: {e}"[:90])
     check("window", w.isVisible())
     print("self-test passed" if ok else "self-test FAILED")
     return 0 if ok else 1
