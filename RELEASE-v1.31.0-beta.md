@@ -16,9 +16,9 @@ Synthetic scenes: 2 px median error, 3 px worst, 0 of 130 frames on the RO, incl
 
 ## Wrong numbers on the video
 
-**A stage win in Optics came out as second, behind Production Optics.** When a stage has no combined results page the app reads every division's page and pools the rows — and those pages name the division in a heading rather than in a column, so every row arrived with no division and the shooter was ranked against the whole field. The link that led to each page is the division and now goes onto its rows. A row that still has no division gets no division placing at all rather than borrowing the overall one.
+**A stage win in Optics came out as second, behind Production Optics.** The app was reading the combined results page, whose rows carry no division — and a field with no divisions on it cannot be split into divisions, so the shooter was ranked against everybody. Second overall was reported as second in Optics. Each division's own page is now read for the field and its divisions, and the combined page for the combined standing, which the match publishes rather than leaving to be worked out again.
 
-**A club name cut short by Shoot'n Score It overwrote one typed by hand.** A results cell that has run out of room ends in an ellipsis and there is nowhere to recover the rest from, so a name in that state is now treated as no answer, and a club already filled in is left alone.
+**A club name cut short by Shoot'n Score It overwrote one typed by hand.** The results cell cuts the club off mid-word — "S:t Eskil…", "IPSC Väst…" — and there is nowhere to recover the rest from. The club is no longer taken from Shoot'n Score It at all. It is still read, to tell shooters apart when picking one from a list, but never written to the stage: the field in the stage setup is the only thing that sets it.
 
 **The match name** came through as "Ssi results for smedjans xmas - 3" — the page's own browser-tab title. The boilerplate and the trailing stage number come off. **The stage number** was also printed twice, once in its tab and again inside a name like "Stage 3 - Jingle all the steel".
 
