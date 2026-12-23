@@ -336,6 +336,22 @@ _TITLE_LEAD = re.compile(
 _TITLE_TAIL = re.compile(r"\s*[-\u2013\u2014:]\s*(?:stage|bana)?\s*\d+\s*$", re.I)
 
 
+def usable_club(name: str) -> str:
+    """The club name, unless the page has already cut it short.
+
+    The club arrives as whatever Shoot'n Score It renders in its results table, and a table
+    cell that has run out of room ends in an ellipsis. There is no way to get the rest of it
+    from that page - the member pages that would have it are disallowed by the site's
+    robots.txt - so a name in that state is worse than nothing: filled in, it looks like a
+    real answer and quietly ends up burnt into a video. Better to leave the field empty and
+    let it be typed once.
+    """
+    s = " ".join((name or "").split())
+    if not s or s.endswith("\u2026") or s.endswith("...") or s.rstrip(".").endswith(".."):
+        return ""
+    return s
+
+
 def _match_title(raw: str) -> str:
     """The match's name, out of whatever the page called itself.
 

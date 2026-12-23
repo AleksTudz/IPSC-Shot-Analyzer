@@ -179,3 +179,21 @@ print(f"Stage setup (public): time 10.52 s, 60 pts, Open Major, club, match + st
 print("screens:", out)
 srv.shutdown()
 print("OK")
+
+# --- the match's name, out of a page title written for a browser tab -------------------------
+from ipsc.ssi_public import _match_title, usable_club  # noqa: E402
+
+for raw, want in (("SSI results for Smedjans Xmas - 3", "Smedjans Xmas"),
+                  ("Resultat för Smedjans X-mas – 12", "Smedjans X-mas"),
+                  ("Smedjans Xmas 2026", "Smedjans Xmas 2026"),
+                  ("results for", "results for")):          # nothing left: keep the original
+    got = _match_title(raw)
+    assert got == want, f"{raw!r} -> {got!r}, wanted {want!r}"
+print("match name: the boilerplate and the stage number come off the page title")
+
+# --- a club the page has already cut short is not worth filling in ---------------------------
+for raw, want in (("S:t Eskils Skyttar", "S:t Eskils Skyttar"), ("  Nynäshamns  PK  ", "Nynäshamns PK"),
+                  ("A.B.C.", "A.B.C."), ("S:t Eskils Sk…", ""), ("S:t Eskils Sk...", ""), ("", "")):
+    got = usable_club(raw)
+    assert got == want, f"{raw!r} -> {got!r}, wanted {want!r}"
+print("club: taken as rendered, refused when the cell has run out of room")

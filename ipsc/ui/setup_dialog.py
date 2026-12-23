@@ -320,7 +320,7 @@ class ShooterForm(QGroupBox):
             w.blockSignals(False)
         if not self._display_touched:
             self._auto_name()
-        if row.club:
+        if ssi_public.usable_club(row.club) and not self.club.text().strip():
             self.club.setText(row.club)
         if row.division:
             self.disc.setCurrentText(row.division)
@@ -365,7 +365,7 @@ class ShooterForm(QGroupBox):
             w.blockSignals(False)
         self.display.setText(tmp.display_name)
         self._display_touched = False
-        if comp.club:
+        if ssi_public.usable_club(comp.club) and not self.club.text().strip():
             self.club.setText(comp.club)
         if comp.division:
             self.disc.setCurrentText(comp.division)
