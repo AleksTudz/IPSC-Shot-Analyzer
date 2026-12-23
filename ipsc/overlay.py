@@ -771,7 +771,9 @@ def el_stats_bar(p, rc: RC, el: Element, s: float, x=None, y=None):
     above it for the match and the stage without the whole thing growing taller."""
     sty = rc.sty
     slots = el.params.get("slots", ["shots_of_total", "shot_time", "split"]) or ["shot_time"]
-    w = min(rc.region.width() - 36 * s, 330 * s * len(slots))
+    # Narrower than it was: the match, the stage and the placing live out on either side of
+    # it now, and the bar only needs the room its three numbers actually use.
+    w = min(rc.region.width() - 36 * s, float(el.params.get("slot_w", 250)) * s * len(slots))
     h = float(el.params.get("height", BAR_H)) * s
     if x is None:
         return w, h
@@ -947,15 +949,15 @@ def element_rect(rc: RC, el: Element, s: float) -> QRectF:
 
 
 def _anchor_row(rc: RC, live: List[Element], rects: dict, scales: dict, base: float):
-    """Sit the match, the stage and the placing on the bottom bar as one row.
+    """Put the match, the stage and the placing on either side of the bottom bar.
 
-    These three belong to the bar beneath them, so they are placed against its edges rather
-    than at coordinates of their own: the bar's width depends on what it is showing and on
-    the size of the picture, and a fixed x would drift off it. The row shares one height, so
-    the placing - which is naturally much taller - is scaled down to match rather than
-    sticking up above its neighbours.
+    The three belong with the bar, so they are placed against it rather than at coordinates
+    of their own, which drift off it as the bar's width changes with the picture. The match
+    and the stage stack at the left margin, the placing sits at the right, and all of it
+    shares the bar's band so the bottom of the frame reads as one piece. Each block is scaled
+    to that band rather than keeping its natural size, so nothing towers over its neighbours.
 
-    An element the user has dragged somewhere has `anchor` turned off and is left alone.
+    An element the user has dragged in the editor has `anchor` turned off and is left alone.
     """
     by_kind = {el.kind: el for el in live}
     bar = by_kind.get("stats_bar")
@@ -964,40 +966,39 @@ def _anchor_row(rc: RC, live: List[Element], rects: dict, scales: dict, base: fl
     br = rects[bar.id]
     if br.height() <= 0 or br.width() <= 0:
         return
-    gap = 10 * base
+    region = rc.region
+    margin = 0.023 * region.width()
+    vgap = 6.0 * base
 
     def anchored(kind):
         el = by_kind.get(kind)
         return el if (el is not None and el.params.get("anchor", "bar") == "bar"
                       and rects[el.id].height() > 0) else None
 
-    row = [e for e in (anchored("match_name"), anchored("stage_name")) if e is not None]
+    def refit(el, want_h):
+        """Redraw this element at whatever scale makes it `want_h` tall."""
+        r = rects[el.id]
+        if r.height() > 0 and want_h > 0:
+            scales[el.id] *= want_h / r.height()
+            r = element_rect(rc, el, scales[el.id])
+            rects[el.id] = r
+        return r
+
+    stack = [e for e in (anchored("match_name"), anchored("stage_name")) if e is not None]
+    if stack:
+        total = sum(rects[e.id].height() for e in stack) + vgap * (len(stack) - 1)
+        k = (br.height() - vgap * (len(stack) - 1)) / max(1.0, total - vgap * (len(stack) - 1))
+        y = br.top()
+        for e in stack:
+            r = refit(e, rects[e.id].height() * k)
+            rects[e.id] = QRectF(region.left() + margin, y, r.width(), r.height())
+            y += r.height() + vgap
+
     place = anchored("placement")
-    if not row and place is None:
-        return
-    h = max([rects[e.id].height() for e in row] or [0.0])
-    if place is not None and not row:
-        h = rects[place.id].height()
-    # The bar wears its rule and corner brackets on a 5*s pad outside its own rect, so the
-    # row stops just clear of that line rather than sitting on top of it and hiding it.
-    line = br.top() - 9.0 * base
-    x = br.left()
-    for e in row:
-        r = rects[e.id]
-        # every box stands ON the line, whatever its own height - centring them in the row
-        # left the shorter one hovering
-        rects[e.id] = QRectF(x, line - r.height(), r.width(), r.height())
-        x += r.width() + gap
     if place is not None:
-        r = rects[place.id]
-        # "row": the placing is one of three equal boxes above the bar. "bar": it is as deep
-        # as the bar itself, which leaves the placing legible at the cost of a taller block.
-        want = br.height() if place.params.get("height_as", "row") == "bar" else h
-        if r.height() > 0 and want > 0:
-            scales[place.id] *= want / r.height()
-            r = element_rect(rc, place, scales[place.id])
-        rects[place.id] = QRectF(max(x, br.right() - r.width()),
-                                 line - r.height(), r.width(), r.height())
+        r = refit(place, br.height())
+        rects[place.id] = QRectF(region.right() - margin - r.width(), br.top(),
+                                 r.width(), r.height())
 
 
 def draw_elements(p: QPainter, rc: RC, elements: List[Element], hits=None, selected=None, frame_level=False):
