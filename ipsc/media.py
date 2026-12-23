@@ -9,6 +9,8 @@ import sys
 from dataclasses import dataclass
 from typing import Optional
 
+
+from . import applog
 import cv2
 import numpy as np
 
@@ -200,15 +202,38 @@ def iter_frames(path: str, t0: float, t1: float, width: int = 640, gray: bool = 
         fps = src_fps or probe(path).fps
     fps = float(min(max(fps, 1.0), 240.0))
     vf = [f"fps={fps:.6f}", f"scale={width}:-2:flags=area"]
-    cmd = [ffmpeg_exe(), "-v", "error", *(["-hwaccel", "auto"] if HWACCEL else []), "-threads", "0",
-           "-ss", f"{max(0.0, t0):.4f}", "-i", path,
-           "-t", f"{max(0.0, t1 - t0):.4f}", "-an", "-sn", "-vf", ",".join(vf),
-           "-pix_fmt", "gray" if gray else "bgr24", "-f", "rawvideo", "-"]
-    # one frame first, to learn the output height (it depends on the video's aspect / rotation)
-    probe_cmd = cmd[:-1] + ["-frames:v", "1", "-"]  # noqa: E501
-    first = subprocess.run(probe_cmd, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, **_popen_kwargs()).stdout
+
+    def build(hw: bool):
+        return [ffmpeg_exe(), "-v", "error", *(["-hwaccel", "auto"] if hw else []), "-threads", "0",
+                "-ss", f"{max(0.0, t0):.4f}", "-i", path,
+                "-t", f"{max(0.0, t1 - t0):.4f}", "-an", "-sn", "-vf", ",".join(vf),
+                "-pix_fmt", "gray" if gray else "bgr24", "-f", "rawvideo", "-"]
+
+    # One frame first, to learn the output height - it depends on the video's aspect and
+    # rotation. If that frame does not come back, decoding this clip has failed, and it used
+    # to fail in silence: the generator simply ended, the caller saw a video with no frames in
+    # it, and whatever it was doing reported that it had found nothing. The error ffmpeg
+    # printed went to /dev/null.
+    #
+    # The usual cause is "-hwaccel auto" on a machine whose graphics driver cannot in fact
+    # decode this file. It is meant to fall back to software and often does not, and it leaves
+    # the rest of the app looking broken while the preview - which decodes through OpenCV
+    # instead - plays the same video perfectly.
+    first, err, hw = b"", "", bool(HWACCEL)
+    for attempt_hw in ([True, False] if HWACCEL else [False]):
+        done = subprocess.run(build(attempt_hw)[:-1] + ["-frames:v", "1", "-"],
+                              stdout=subprocess.PIPE, stderr=subprocess.PIPE, **_popen_kwargs())
+        first, err, hw = done.stdout, (done.stderr or b"").decode("utf-8", "replace"), attempt_hw
+        if first:
+            if not attempt_hw and HWACCEL:
+                applog.warn("decoding %s needed hardware acceleration turned off: %s",
+                            os.path.basename(path), err.strip().splitlines()[-1][:160] if err.strip() else "")
+            break
     if not first:
+        applog.error("no frames from %s between %.2f and %.2f s: %s", path, t0, t1,
+                     err.strip().splitlines()[-1][:200] if err.strip() else "ffmpeg produced nothing")
         return
+    cmd = build(hw)
     h = len(first) // (width * ch)
     fb = width * h * ch
     step = 1.0 / fps
