@@ -13,6 +13,42 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ---
 
+## [1.30.1] - 2026-12-23
+
+### Fixed
+- **Top-down tracking followed the Range Officer instead of the shooter.** On a clip where
+  the shooter wore a black shirt the trace left them within two seconds and spent the rest
+  of the stage elsewhere. Three separate faults had to go.
+  - *The app searched the stage for a person.* From straight above there is no reliable way
+    to tell the shooter from the RO standing a metre behind them, and a wrong guess costs
+    the whole trace. The box the user drags is now the only thing that decides who the
+    shooter is: the stage-wide person search is gone from this path, and on straight-down
+    video both "Find shooter" and "Click shooter" open the box tool instead of guessing.
+  - *Matching compared whole patches.* Seen from above a shooter is a small part of a patch
+    that is mostly the gravel they stand on, so the patch matched bare ground about as well
+    as it matched them - which is how a trace came to sit on an empty spot, scoring well,
+    while the shooter ran off. Only the body pixels inside the box are compared now, and a
+    match must also be clearly better than its surroundings to count at all: on gravel every
+    position scores alike, and the best of a flat field is noise.
+  - *Nothing preferred staying put.* One frame whose best match landed in the corner of the
+    search window threw the trace a body-length sideways, and it then held there contentedly
+    for the remainder of the stage. The search now prefers the middle, and the appearance
+    model is frozen at what the user pointed at rather than drifting towards whatever it
+    last matched.
+- The loop now follows the rule a shooter actually obeys: hold the point until something
+  moves inside it, and only then look wider, and only for something that still looks like
+  the shooter. Standing still on the mark is not a reason to go hunting.
+
+### Notes
+- Synthetic scenes: 2 px median error, 3 px worst, 0 of 130 frames on the RO - including a
+  scene where the RO wears nearly the same colour. On the reported black-shirt clip the
+  trace stays on the shooter for the whole run with the RO in frame.
+- What a shooter is wearing no longer steers the result. The remaining hard case is two
+  people who genuinely look alike from above passing close together; there the perimeter and
+  the hold rule are what separate them, and that case is not yet covered by a test clip.
+
+---
+
 ## [1.30.0] - 2026-12-23
 
 ### Fixed
