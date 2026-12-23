@@ -1401,26 +1401,21 @@ class MainWindow(QMainWindow):
         end = self._track_end(t, i, t_seed)
 
         def job(progress, cancel):
+            # The box the user drew is the answer to "which one is the shooter", and nothing
+            # else gets a vote. Searching the stage for a person was what put the trace on
+            # the RO, on a rock, on whatever else happened to score well that second: there
+            # are two people a metre apart and no amount of cleverness reliably picks the
+            # right one from above. Asking costs one drag and is right every time.
             sizes = []
-            pts = None
-            if people.available():                 # angled camera: people are visible to the detector
-                hit = people.pick_box(people.people_at(path, t_seed),
-                                      point=(seed_box[0] + seed_box[2] / 2, seed_box[1] + seed_box[3] / 2))
-                if hit is not None:
-                    pts = people.track_person(path, t_seed, end, hit, progress, sizes=sizes)
-            if not pts:                            # straight down: background + clothing colours
-                sizes = []
-                # What was learned about this shooter on earlier stages. They wear the same
-                # thing all day, so the colours that identified them then identify them now.
-                mem = track_memory.TrackMemory()
-                sh = self.active_track().shooter if self.active_track() else None
-                known = mem.hist(sh) if sh is not None else None
-                learned = []
-                pts = topdown_track.track_topdown(path, lo, hi, seed_box, seed_t=t_seed, progress=progress,
-                                                  sizes=sizes, known=known, learned=learned)
-                if pts and learned and sh is not None:
-                    mem.remember(sh, learned[0], float(np.median(sizes)) if sizes else 0.0,
-                                 list(learned[0].shape))
+            mem = track_memory.TrackMemory()
+            sh = self.active_track().shooter if self.active_track() else None
+            known = mem.hist(sh) if sh is not None else None
+            learned = []
+            pts = topdown_track.track_topdown(path, lo, hi, seed_box, seed_t=t_seed, progress=progress,
+                                              sizes=sizes, known=known, learned=learned)
+            if pts and learned and sh is not None:
+                mem.remember(sh, learned[0], float(np.median(sizes)) if sizes else 0.0,
+                             list(learned[0].shape))
             size = float(np.median(sizes)) if sizes else 0.1
             start = topdown_track.movement_start(path, pts, size) if need_start and pts else None
             return pts, size, start
@@ -1463,6 +1458,13 @@ class MainWindow(QMainWindow):
         t = self.active_track()
         t0 = t.beep_time if t.beep_time is not None else self.pos
         path = t.video_path
+        if self._from_above():
+            # From straight above there is no reliable way to tell the shooter from the RO
+            # standing a metre behind them, and guessing wrong costs the whole trace. The box
+            # is one drag and it is never wrong, so ask for it rather than guess.
+            self.statusBar().showMessage("Straight-down video: drag a box around the shooter.", 6000)
+            self.start_box()
+            return
 
         def job(progress, cancel):
             progress(0.1, "Looking for the shooter")
@@ -1489,6 +1491,10 @@ class MainWindow(QMainWindow):
         if self.view[0] != "edit":
             self.view_box.setCurrentIndex(0)
         self.stop_play()
+        if self._from_above():
+            self.statusBar().showMessage("Straight-down video: drag a box around the shooter.", 6000)
+            self.start_box()
+            return
         self.video.set_box_mode(True, "Click on the shooter (Esc to cancel)", click=True)
         self.video.setFocus()
 

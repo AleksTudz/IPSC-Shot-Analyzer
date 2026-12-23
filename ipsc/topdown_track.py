@@ -23,7 +23,14 @@ from . import applog
 from .media import iter_frames, probe
 
 Box = Tuple[float, float, float, float]          # x, y, w, h as fractions of the frame
-WORK_W = 960                                     # analysis width (people ~40 px tall at 1080p/2)
+WORK_W = 960
+# How well the shooter's own patch must still match for them to count as still being there,
+# and how well a moving thing must match for the track to move to it. The first is the one
+# that keeps a stationary shooter; the second is the one that keeps the RO out.
+HOLD_FRAC = 0.72      # of how well the shooter matches themselves a moment later
+MOVE_FRAC = 0.62
+# How much better than its surroundings a match must be to count as the shooter at all.
+STAND_MIN = 1.30                                     # analysis width (people ~40 px tall at 1080p/2)
 
 
 def _shift(ref: np.ndarray, cur: np.ndarray) -> Tuple[float, float]:
@@ -122,43 +129,88 @@ def _spatial_prior(W: int, H: int, px: float, py: float, bw: int, bh: int) -> np
     return np.clip(np.outer(gy, gx), 0.12, 1.0)
 
 
-def _detections(mask: np.ndarray, pw: int, ph: int) -> List[dict]:
-    """Person-shaped lumps in the foreground.
+def _mmatch(frame: np.ndarray, tmpl, tmsk, x0: int, y0: int, x1: int, y1: int,
+            bias: float = 0.0) -> Tuple[Optional[Tuple[float, float]], float, float]:
+    """Find the shooter in a region, counting only the pixels that are the shooter.
 
-    Shape is what separates a shooter from the things that used to steal the track. A fault
-    line tape, a barrier edge or a mis-aligned shadow is long, thin and nearly solid; a person
-    seen from above is a compact lump roughly as wide as they are tall. Rejecting on shape
-    costs nothing and throws away exactly the distractors that a colour histogram loves.
+    An unmasked patch of a top-down shooter is mostly the ground they are standing on, so it
+    matches bare ground about as well as it matches them - which is how a track ends up
+    parked on gravel, holding happily, while the shooter runs off. Weighting the comparison
+    by the body pixels alone removes the ground from both sides of it.
     """
-    n, _lbl, st, cen = cv2.connectedComponentsWithStats(mask, 8)
+    if tmpl is None or tmsk is None:
+        return None, 0.0, 0.0
+    th, tw = tmpl.shape[:2]
+    x0 = int(np.clip(x0, 0, max(0, frame.shape[1] - tw - 1)))
+    y0 = int(np.clip(y0, 0, max(0, frame.shape[0] - th - 1)))
+    x1 = int(np.clip(x1, x0 + 1, frame.shape[1] - tw))
+    y1 = int(np.clip(y1, y0 + 1, frame.shape[0] - th))
+    area = frame[y0:y1 + th, x0:x1 + tw]
+    if area.shape[0] < th or area.shape[1] < tw:
+        return None, 0.0, 0.0
+    try:
+        res = cv2.matchTemplate(area, tmpl, cv2.TM_SQDIFF, mask=tmsk)
+    except cv2.error:
+        return None, 0.0, 0.0
+    res = np.nan_to_num(res, nan=np.inf, posinf=np.inf)
+    if bias > 0 and res.size > 1:
+        # Prefer the middle. Without this the winner can sit in the far corner of the search
+        # window, which is how one bad frame teleports the track a body-length sideways and
+        # strands it somewhere it will then happily sit for the rest of the stage.
+        gh, gw = res.shape
+        yy, xx = np.mgrid[0:gh, 0:gw]
+        r2 = (((xx - (gw - 1) / 2.0) / max(1.0, (gw - 1) / 2.0)) ** 2 +
+              ((yy - (gh - 1) / 2.0) / max(1.0, (gh - 1) / 2.0)) ** 2)
+        res = res * (1.0 + bias * r2).astype(res.dtype)
+    mn, _mx, loc, _ml = cv2.minMaxLoc(res)
+    n = float(np.count_nonzero(tmsk)) * 3.0
+    if n < 1.0 or not np.isfinite(mn):
+        return None, 0.0, 0.0
+    rms = float(np.sqrt(max(0.0, mn) / n))          # mean channel error, 0..255
+    # How much better the winner is than the ground around it. On a person this is a sharp
+    # minimum; on bare gravel every position scores about the same, and a flat field of
+    # mediocre scores still has a "best" one - which is exactly how a track comes to sit on
+    # an empty patch of stones insisting it can see the shooter.
+    ok = np.isfinite(res)
+    typ = float(np.sqrt(max(1e-6, np.percentile(res[ok], 25)) / n)) if ok.any() else rms
+    stand = typ / max(1e-3, rms)
+    return (x0 + loc[0] + tw / 2.0, y0 + loc[1] + th / 2.0), max(0.0, 1.0 - rms / 40.0), stand
+
+
+
+def _movers(d: np.ndarray, pw: int, ph: int, thr: int = 14) -> List[dict]:
+    """What is moving, and how hard.
+
+    This asks the one question that matters once the shooter is known: in a perimeter around
+    them, what is moving fast? It compares two frames a third of a second apart and nothing
+    else - no model of the empty bay - so what the shooter is wearing stops mattering
+    entirely. That was the whole trouble: against a background model, a black shirt on grey
+    gravel is darker-but-the-same-colour, which is also the definition of a shadow, so it was
+    being thrown away and the only thing left to follow was the RO.
+
+    A blob covers both where the shooter was and where they are, so it runs larger than a
+    body and the bounds here are correspondingly loose. Where exactly in it they are now is
+    settled afterwards, from the current frame.
+    """
+    m = (d > thr).astype(np.uint8) * 255
+    m = cv2.morphologyEx(m, cv2.MORPH_OPEN, np.ones((3, 3), np.uint8))
+    m = cv2.morphologyEx(m, cv2.MORPH_CLOSE, np.ones((13, 13), np.uint8))
+    n, lbl, st, cen = cv2.connectedComponentsWithStats(m, 8)
     out: List[dict] = []
-    amin, amax = 0.12 * pw * ph, 9.0 * pw * ph
+    floor = max(40.0, 0.10 * pw * ph)
     for i in range(1, n):
         x, y, w, h, area = (int(v) for v in st[i])
-        if not (amin <= area <= amax):
+        if area < floor or area > 30.0 * pw * ph:
             continue
-        if w < 0.35 * pw or h < 0.35 * ph or w > 4.5 * pw or h > 4.5 * ph:
-            continue
-        fill = area / float(max(1, w * h))
-        if fill < 0.22:                       # a sprawling line, not a body
-            continue
-        asp = w / float(max(1, h))
-        if asp > 3.0 or asp < 0.25:           # a tape edge or a bar
-            continue
-        whole = dict(c=(float(cen[i][0]), float(cen[i][1])), box=(x, y, w, h),
-                     area=area, fill=fill)
-        # Two people standing a stride apart arrive as one lump, and its centre is a point
-        # where nobody is. Where the lump is plainly bigger than a body, the waist between
-        # them is found and each side offered separately, so the tracker chooses a person
-        # rather than the midpoint of a crowd.
-        parts = _split(_lbl[y:y + h, x:x + w] == i, pw, ph) if area > 1.8 * pw * ph else []
-        if parts:
-            for (sx, sy, sw, sh, sa) in parts:
-                out.append(dict(c=(x + sx + sw / 2.0, y + sy + sh / 2.0),
-                                box=(x + sx, y + sy, sw, sh), area=sa,
-                                fill=sa / float(max(1, sw * sh))))
-        out.append(whole)
+        if w > 9.0 * pw or h > 9.0 * ph:
+            continue                       # the whole frame shifting is not a person
+        sub = d[y:y + h, x:x + w]
+        piece = lbl[y:y + h, x:x + w] == i
+        energy = float(sub[piece].sum())
+        out.append(dict(c=(float(cen[i][0]), float(cen[i][1])), box=(x, y, w, h),
+                        area=area, energy=energy, mean=float(sub[piece].mean())))
     return out
+
 
 
 def _split(sub: np.ndarray, pw: int, ph: int):
@@ -186,96 +238,6 @@ def _split(sub: np.ndarray, pw: int, ph: int):
         out.append((x0, y0, w0, h0, int((m[y0:y0 + h0, x0:x0 + w0] > 0).sum())))
     return out
 
-
-def _match(frame: np.ndarray, tmpl: np.ndarray, px: float, py: float, reach: float):
-    """Find the shooter's own pixels again, near where they were.
-
-    This is what holds a stationary shooter. Standing on the mark they stop differing from
-    the empty bay and vanish from any background difference - but their pixels are still
-    there, and still theirs. A local match keeps the lock through the whole stand, and the
-    moment they move the patch moves with them.
-    """
-    H, W = frame.shape[:2]
-    th, tw = tmpl.shape[:2]
-    pad = int(max(8.0, reach))
-    x0 = int(np.clip(px - tw / 2 - pad, 0, max(0, W - tw)))
-    y0 = int(np.clip(py - th / 2 - pad, 0, max(0, H - th)))
-    x1 = int(np.clip(px + tw / 2 + pad, tw, W))
-    y1 = int(np.clip(py + th / 2 + pad, th, H))
-    roi = frame[y0:y1, x0:x1]
-    if roi.shape[0] < th or roi.shape[1] < tw:
-        return None, -1.0
-    r = cv2.matchTemplate(roi, tmpl, cv2.TM_CCOEFF_NORMED)
-    _, mx, _, loc = cv2.minMaxLoc(r)
-    return (x0 + loc[0] + tw / 2.0, y0 + loc[1] + th / 2.0), float(mx)
-
-
-def _activity(cur: np.ndarray, prev: Optional[np.ndarray], cx: float, cy: float,
-              pw: int, ph: int) -> float:
-    """How much the pixels inside the border are shifting, 0..1.
-
-    A shooter standing on the mark still moves - they extend their arms and shoot, they
-    turn. That local change is what says a person is there, when a background difference
-    says nothing at all.
-    """
-    if prev is None:
-        return 0.0
-    H, W = cur.shape[:2]
-    x0, y0 = int(np.clip(cx - pw, 0, W - 2)), int(np.clip(cy - ph, 0, H - 2))
-    x1, y1 = int(np.clip(cx + pw, x0 + 2, W)), int(np.clip(cy + ph, y0 + 2, H))
-    a = cur[y0:y1, x0:x1].astype(np.int16)
-    b = prev[y0:y1, x0:x1].astype(np.int16)
-    if a.shape != b.shape or a.size == 0:
-        return 0.0
-    return float(np.clip(np.abs(a - b).mean() / 24.0, 0.0, 1.0))
-
-
-def _refine(d: dict, mask: np.ndarray, bp: np.ndarray, pw: int, ph: int,
-            px: Optional[float] = None, py: Optional[float] = None) -> Tuple[float, float]:
-    """Where in the lump the shooter actually is.
-
-    The lump's own centroid is not the shooter. It is dragged down-shadow, and when the RO
-    closes to within a body length the two merge into one lump whose centroid sits between
-    them - which is most of the error that was left. Weighting by how much each pixel looks
-    like the shooter pulls the point onto the shooter and off both the shadow and the RO.
-    """
-    x, y, w, h = d["box"]
-    sub_m = mask[max(0, y):y + h, max(0, x):x + w]
-    sub_b = bp[max(0, y):y + h, max(0, x):x + w]
-    if sub_m.size == 0 or sub_b.size == 0:
-        return d["c"]
-    wgt = (sub_m.astype(np.float32) / 255.0) * (sub_b.astype(np.float32) / 255.0) ** 2
-    if px is not None and py is not None:
-        # Two people a stride apart come through as one lump, and when they are dressed alike
-        # nothing inside that lump says which half is the shooter. Where they were a moment
-        # ago does: the half nearer the prediction wins. Without this the RO - who is the one
-        # still walking, so the brighter half of the lump - takes the track every time.
-        gy, gx = np.mgrid[0:wgt.shape[0], 0:wgt.shape[1]]
-        wgt = wgt * np.exp(-0.5 * (((gx + x - px) / max(4.0, pw * 0.9)) ** 2 +
-                                   ((gy + y - py) / max(4.0, ph * 0.9)) ** 2)).astype(np.float32)
-    tot = float(wgt.sum())
-    if tot < 1e-3:
-        return d["c"]
-    # One person, not two. When the lump is bigger than a body - the RO standing alongside,
-    # or a shooter who has stood still long enough to be half-absorbed into the empty bay -
-    # the best body-sized window inside it is found first, so the centre lands on one person
-    # instead of between them.
-    kw, kh = max(3, min(pw, wgt.shape[1])), max(3, min(ph, wgt.shape[0]))
-    if wgt.shape[0] > kh + 2 or wgt.shape[1] > kw + 2:
-        dens = cv2.boxFilter(wgt, -1, (kw, kh), normalize=False)
-        _, _, _, mx = cv2.minMaxLoc(dens)
-        ox = int(np.clip(mx[0] - kw // 2, 0, max(0, wgt.shape[1] - kw)))
-        oy = int(np.clip(mx[1] - kh // 2, 0, max(0, wgt.shape[0] - kh)))
-        win = wgt[oy:oy + kh, ox:ox + kw]
-        if float(win.sum()) > 1e-3:
-            wgt = np.zeros_like(wgt)
-            wgt[oy:oy + kh, ox:ox + kw] = win
-            tot = float(wgt.sum())
-    ys, xs = np.mgrid[0:wgt.shape[0], 0:wgt.shape[1]]
-    cx = x + float((xs * wgt).sum() / tot)
-    cy = y + float((ys * wgt).sum() / tot)
-    # never let the refinement wander outside the lump it came from
-    return (float(np.clip(cx, x, x + w)), float(np.clip(cy, y, y + h)))
 
 
 def track_topdown(path: str, t_start: float, t_end: float, seed: Box, seed_t: Optional[float] = None,
@@ -357,6 +319,20 @@ def track_topdown(path: str, t_start: float, t_end: float, seed: Box, seed_t: Op
     done = [0]
     total = max(1, len(frames))
 
+    grays = [cv2.cvtColor(f, cv2.COLOR_BGR2GRAY) for f in frames]
+    # Half a second of baseline: at twelve frames a second, consecutive frames are 83 ms
+    # apart and a shooter can be momentarily still between strides, which left whole
+    # stretches with nothing moving at all. Over a third of a second a walk is unmistakable
+    # and a sprint is enormous.
+    lag = max(2, int(round(0.33 * use_fps)))
+
+    warped_gray: dict = {}
+
+    def grays_a(i: int) -> np.ndarray:
+        if i not in warped_gray:
+            warped_gray[i] = cv2.cvtColor(_warp(frames[i], *shifts[i]), cv2.COLOR_BGR2GRAY)
+        return warped_gray[i]
+
     def run(order: List[int]) -> List[Tuple[float, float, float]]:
         cx, cy = seed_xy
         vx = vy = 0.0
@@ -367,8 +343,24 @@ def track_topdown(path: str, t_start: float, t_end: float, seed: Box, seed_t: Op
         if tmpl0.shape[0] < 4 or tmpl0.shape[1] < 4:
             tmpl0 = None
         tmpl = None if tmpl0 is None else tmpl0.copy()
-        last_live = times[k0]
-        prev_fa = None
+        # Which pixels of that patch are the shooter rather than the ground under them.
+        tmsk0 = None
+        if tmpl0 is not None:
+            m = own_m[sy0:sy0 + ph, sx0:sx0 + pw]
+            if m.shape == tmpl0.shape[:2] and cv2.countNonZero(m) >= 10:
+                m = cv2.dilate(m, np.ones((3, 3), np.uint8))
+                tmsk0 = cv2.merge([m, m, m])
+        # What a good match actually looks like on this clip, measured rather than assumed:
+        # the shooter against themselves half a second on. Bright gravel and deep shade score
+        # very differently, so a fixed number is right on one bay and wrong on the next.
+        hold_q, move_q = 0.30, 0.25
+        if tmsk0 is not None:
+            kr = int(np.clip(k0 + max(1, int(0.5 * use_fps)), 0, len(frames) - 1))
+            _p, qr, _sr = _mmatch(_warp(frames[kr], *shifts[kr]), tmpl0, tmsk0,
+                             sx0 - pw, sy0 - ph, sx0 + pw, sy0 + ph)
+            if qr > 0.2:
+                hold_q, move_q = HOLD_FRAC * qr, MOVE_FRAC * qr
+        back = order[0] > order[-1] if len(order) > 1 else False
         miss = 0
         prev_t = None
         out: List[Tuple[float, float, float]] = []
@@ -376,23 +368,15 @@ def track_topdown(path: str, t_start: float, t_end: float, seed: Box, seed_t: Op
             t = times[k]
             dt = abs(t - prev_t) if prev_t is not None else 0.0
             prev_t = t
-            # Coasting decays towards standing still. A shooter who disappears has usually
-            # stopped or stepped behind a wall; extrapolating at full speed walks the track
-            # off the frame and out of reach of any detection that could recover it.
+            # Coasting decays towards standing still: a shooter who cannot be seen moving has
+            # usually stopped, and extrapolating at full speed walks the track off the frame.
             damp = 0.55 ** miss
             px = float(np.clip(cx + vx * dt * damp, 0, W - 1))
             py = float(np.clip(cy + vy * dt * damp, 0, H - 1))
-            # How far the shooter could have got since the last frame. A body is about 1.8 m,
-            # so a 5 m/s sprint is well under one body length per frame; the radius says so,
-            # and widens only while the track is lost.
+            # The perimeter: how far they could have got, plus a body. Nothing outside it is
+            # even considered, so a mover across the bay cannot take the track.
             step = 3.4 * max(pw, ph) * dt
             reach = max(0.8 * max(pw, ph), step) * (1.0 + 0.6 * miss)
-
-            # Only the pixels around the shooter are looked at. Once we know where they are,
-            # the rest of the bay has nothing to say - and more than that, looking at it is
-            # what gave a line of tape or a graphic on the far side of the frame the chance to
-            # win at all. A window that travels with the shooter cannot be stolen from a
-            # distance, and costs a fraction of the work.
             pad = int(reach + 1.6 * max(pw, ph))
             rx0 = int(np.clip(px - pad, 0, max(0, W - 8)))
             ry0 = int(np.clip(py - pad, 0, max(0, H - 8)))
@@ -400,105 +384,76 @@ def track_topdown(path: str, t_start: float, t_end: float, seed: Box, seed_t: Op
             ry1 = int(np.clip(py + pad, ry0 + 8, H))
 
             fa = _warp(frames[k], *shifts[k])
-            was_fa, prev_fa = prev_fa, fa
             sub = fa[ry0:ry1, rx0:rx1]
             lab = cv2.cvtColor(sub, cv2.COLOR_BGR2LAB)
-            mk = _foreground(lab, bg_lab[ry0:ry1, rx0:rx1])
             bp = _backproject(lab, ratio)
+            lpx, lpy = px - rx0, py - ry0          # the prediction, in this window
 
-            # Where the shooter's own pixels turned up. This does not pick the answer on its
-            # own - gravel matches gravel - but it is the only thing that can tell two people
-            # apart when they are dressed alike, so it weighs heavily on which lump is ours.
-            hit, qual = (None, -1.0)
-            if tmpl is not None:
-                hit, qual = _match(fa, tmpl, px, py, reach)
-            hl = (hit[0] - rx0, hit[1] - ry0) if hit is not None else None
+            # 1. Is the shooter still where we left them? Look only at the small patch of
+            #    ground they were standing on. This is what makes a stationary shooter work:
+            #    they are not moving, so nothing finds them, and the right answer is that
+            #    they have not gone anywhere. It is also what makes the RO harmless - he can
+            #    walk right into the box and the shooter is still the thing in it that looks
+            #    like the shooter, so the point does not move.
+            held = False
+            if tmpl is not None and tmsk0 is not None:
+                near = max(0.7 * max(pw, ph), 0.45 * reach)
+                hit, qual, stand = _mmatch(fa, tmpl, tmsk0,
+                                           int(px - pw / 2 - near), int(py - ph / 2 - near),
+                                           int(px - pw / 2 + near), int(py - ph / 2 + near),
+                                           bias=0.9)
+                if hit is not None and qual >= hold_q and stand >= STAND_MIN:
+                    nx, ny = hit
+                    if dt > 0:
+                        vx = 0.6 * vx + 0.4 * (nx - cx) / dt
+                        vy = 0.6 * vy + 0.4 * (ny - cy) / dt
+                    cx, cy, miss, held = nx, ny, 0, True
 
-            # Person-shaped lumps decide *who*: shape is the only test here that a line of
-            # fault tape or a drawn-on graphic cannot pass, however much it moves.
-            lpx, lpy = px - rx0, py - ry0
-            best, score = None, -1e9
-            for d in _detections(mk, pw, ph):
-                dist = float(np.hypot(d["c"][0] - lpx, d["c"][1] - lpy))
-                if dist > reach:
-                    continue
-                sc = -2.0 * (dist / reach) ** 2 + 0.6 * d["fill"]
-                sc -= 0.8 * abs(float(np.log(max(1e-3, d["area"] / float(pw * ph)))))
-                x, y, w, h = d["box"]
-                sb = bp[max(0, y):y + h, max(0, x):x + w]
-                d["bpm"] = float(sb.mean()) if sb.size else 0.0
-                sc += 1.6 * d["bpm"] / 255.0
-                if tmpl is not None:
-                    patch = sub[max(0, y):y + h, max(0, x):x + w]
-                    if patch.shape[0] > 3 and patch.shape[1] > 3:
-                        q = cv2.resize(patch, (tmpl.shape[1], tmpl.shape[0]))
-                        sc += 1.4 * float(cv2.matchTemplate(q, tmpl, cv2.TM_CCOEFF_NORMED).ravel()[0])
-                if hl is not None and qual > 0.3:
-                    dh = float(np.hypot(d["c"][0] - hl[0], d["c"][1] - hl[1]))
-                    sc += 3.0 * qual * float(np.exp(-0.5 * (dh / max(6.0, pw)) ** 2))
-                if sc > score:
-                    score, best = sc, d
-            # A lump that looks nothing like the shooter is somebody else.
-            # Judged against the shooter as they were identified, not against a running
-            # average of whatever has been accepted since - which is a moving target, and
-            # moves fastest in exactly the frames where it is already going wrong. Somebody in
-            # a different colour walking into the window is somebody else.
-            if best is not None and bp_seed > 0 and best.get("bpm", 0.0) < 0.45 * bp_seed:
-                best = None
-            # The patch can veto. When the shooter stands on the mark they stop differing from
-            # the empty bay, so the only lump left is the RO walking up behind - and if the two
-            # are dressed alike nothing else can tell them apart.
-            if best is not None and hl is not None and qual >= 0.5:
-                if float(np.hypot(best["c"][0] - hl[0], best["c"][1] - hl[1])) > 1.5 * max(pw, ph):
-                    best = None
-
-            if best is not None:
-                miss = 0
-                last_live = t
-                heights.append(min(1.0, best["box"][3] / float(H)))
-                lx, ly = _refine(best, mk, bp, pw, ph, lpx, lpy)
-                nx, ny = lx + rx0, ly + ry0
-                if dt > 0:
-                    vx = 0.6 * vx + 0.4 * (nx - cx) / dt
-                    vy = 0.6 * vy + 0.4 * (ny - cy) / dt
-                cx, cy = nx, ny
-                gx = int(np.clip(cx - pw / 2, 0, max(0, W - pw)))
-                gy = int(np.clip(cy - ph / 2, 0, max(0, H - ph)))
-                # The running patch may follow them turning on the spot, but it is only ever
-                # a light gloss on the one taken from the shooter, and the original is what is
-                # kept. A patch that is allowed to become whatever it last matched will
-                # eventually match anything.
-                q = fa[gy:gy + ph, gx:gx + pw]
-                if tmpl is not None and q.shape[:2] == tmpl.shape[:2]:
-                    tmpl = cv2.addWeighted(tmpl0, 0.75, q, 0.25, 0)
-                # Nothing is learned from the frame. The shooter was identified once and does
-                # not change clothes during a thirty second run, so the model that says who
-                # they are stays the one taken from them. Letting it drift a little each frame
-                # is exactly how a track walks onto the RO: a few frames where he is in the
-                # window, a little of his red in the model, and from there he fits better than
-                # the shooter does.
-            else:
-                # No lump: either they are behind something, or they are standing on the mark
-                # and no longer differ from the empty bay at all. Their own pixels are still
-                # there, so the patch is matched locally - but only where something is
-                # actually happening, because gravel matches gravel and a patch allowed to
-                # settle on the ground sits there for the rest of the run.
-                took = False
-                if tmpl is not None and hit is not None and qual >= 0.45:
-                    act = _activity(fa, was_fa, hit[0], hit[1], pw, ph)
-                    if act > 0.035 or abs(t - last_live) < 1.2:
-                        if act > 0.035:
-                            last_live = t
-                        nx, ny = hit
-                        if dt > 0:
-                            vx = 0.6 * vx + 0.4 * (nx - cx) / dt
-                            vy = 0.6 * vy + 0.4 * (ny - cy) / dt
-                        cx, cy, miss, took = nx, ny, 0, True
-                if not took:
+            # 2. They are no longer on that spot, so they moved OUT of it. Only now is the
+            #    wider perimeter searched, and only for something that still looks like them:
+            #    movement says where to look, appearance says which of it is ours. Without
+            #    that second half the RO wins every time the shooter stands still to shoot,
+            #    because then he is the only thing moving.
+            if not held:
+                kb = int(np.clip(k + lag if back else k - lag, 0, len(frames) - 1))
+                best, score = None, -1e9
+                if kb != k:
+                    ga = grays_a(k)[ry0:ry1, rx0:rx1]
+                    gb = grays_a(kb)[ry0:ry1, rx0:rx1]
+                    if ga.shape == gb.shape and ga.size:
+                        d = cv2.absdiff(ga, gb)
+                        for mv in _movers(d, pw, ph):
+                            dist = float(np.hypot(mv["c"][0] - lpx, mv["c"][1] - lpy))
+                            if dist > reach + 1.2 * max(pw, ph):
+                                continue
+                            bx, by, bw, bh = mv["box"]
+                            pos, q, st2 = _mmatch(fa, tmpl, tmsk0, rx0 + bx, ry0 + by,
+                                             rx0 + bx + bw, ry0 + by + bh)
+                            if pos is None or q < move_q or st2 < STAND_MIN:
+                                continue              # moving, but not the shooter
+                            pos = (pos[0] - rx0, pos[1] - ry0)
+                            sc = 2.4 * q + 0.35 * float(np.log1p(mv["energy"]))
+                            sc -= 1.6 * (dist / max(1.0, reach)) ** 2
+                            if sc > score:
+                                score, best = sc, (mv, pos)
+                if best is not None:
+                    miss = 0
+                    mv, pos = best
+                    nx, ny = pos[0] + rx0, pos[1] + ry0
+                    heights.append(min(1.0, max(mv["box"][3], ph) / float(H)))
+                    if dt > 0:
+                        vx = 0.6 * vx + 0.4 * (nx - cx) / dt
+                        vy = 0.6 * vy + 0.4 * (ny - cy) / dt
+                    cx, cy = nx, ny
+                else:
+                    # Nothing that looks like them is moving anywhere near. A shooter does not
+                    # vanish, so this is someone standing still: stay put rather than go
+                    # hunting, which is how a track ends up on whoever else is in frame.
                     miss += 1
                     if dt and miss * dt > max_gap:
                         break
                     cx, cy = px, py
+
             sdx, sdy = shifts[k]
             out.append((t, float(np.clip((cx + sdx) / W, 0, 1)),
                         float(np.clip((cy + sdy) / H, 0, 1))))
