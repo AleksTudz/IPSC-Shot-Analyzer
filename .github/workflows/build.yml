@@ -3,8 +3,20 @@ name: Build desktop apps
 on:
   push:
   workflow_dispatch:
+    inputs:
+      attach_to_tag:
+        description: "Attach the builds to this existing release tag (blank = just build)"
+        required: false
+        default: ""
   release:
     types: [published]
+
+# Uploading a file to a release is a write to the repository's contents. Without this the
+# token is read-only and every "Attach to the release" step fails with "Resource not
+# accessible by integration" - which is what happened to v1.30.0-alpha: all three builds
+# were made and uploaded as artifacts, and then none of them could be attached.
+permissions:
+  contents: write
 
 jobs:
   windows:
@@ -55,9 +67,10 @@ jobs:
           name: Windows-portable-exe
           path: dist-onefile/IPSC-Shot-Analyzer-portable.exe
       - name: Attach to the release
-        if: github.event_name == 'release'
+        if: github.event_name == 'release' || inputs.attach_to_tag != ''
         uses: softprops/action-gh-release@v2
         with:
+          tag_name: ${{ github.event_name == 'release' && github.event.release.tag_name || inputs.attach_to_tag }}
           files: |
             dist/*Setup.exe
             dist-onefile/IPSC-Shot-Analyzer-portable.exe
@@ -95,9 +108,10 @@ jobs:
           name: macOS-dmg-arm64
           path: dist/IPSC-Shot-Analyzer-arm64.dmg
       - name: Attach to the release
-        if: github.event_name == 'release'
+        if: github.event_name == 'release' || inputs.attach_to_tag != ''
         uses: softprops/action-gh-release@v2
         with:
+          tag_name: ${{ github.event_name == 'release' && github.event.release.tag_name || inputs.attach_to_tag }}
           files: dist/IPSC-Shot-Analyzer-arm64.dmg
 
   macos-intel:
@@ -122,7 +136,8 @@ jobs:
           name: macOS-dmg-intel
           path: dist/IPSC-Shot-Analyzer-intel.dmg
       - name: Attach to the release
-        if: github.event_name == 'release'
+        if: github.event_name == 'release' || inputs.attach_to_tag != ''
         uses: softprops/action-gh-release@v2
         with:
+          tag_name: ${{ github.event_name == 'release' && github.event.release.tag_name || inputs.attach_to_tag }}
           files: dist/IPSC-Shot-Analyzer-intel.dmg
