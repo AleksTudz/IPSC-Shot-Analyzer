@@ -13,6 +13,35 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ---
 
+## [1.32.0] - 2026-12-24
+
+### Changed
+- **Tracking now follows what the box is made of, not the pixels that were in it.** Matching
+  a fixed patch is what made the trace let go and then sit on the gravel or jump to somebody
+  else: seen from above, or from off to the side, a shooter turns constantly, and a patch of
+  someone facing north matches the same person facing east hardly at all. What does not
+  change when they turn is their composition - the proportions of the colours in the box and
+  roughly how much of the frame each takes up - and that is what is followed now.
+  - Colours common in the box and rare *both* just outside it and across the whole bay are
+    what identify the shooter, so whatever the ground is made of, gravel or grass, the model
+    is uninterested in it.
+  - The box keeps its shape. Its width, height and aspect set the search area and are
+    compared against each candidate, instead of the box being reduced to a point and a
+    radius - which reached too far sideways on angled footage and not far enough along the
+    body.
+  - The parts a person is made of are counted and watched: a cap stays about so many pixels
+    and a torso about so many more, and when those proportions change abruptly the trace has
+    been handed to something else, so it stays put instead of following.
+  - Movement is a second opinion, never a requirement, because a shooter standing on the
+    mark to shoot is not moving at all.
+- Measured against the old tracker by seeding on the Range Officer, whose red shirt can be
+  found automatically and so scored without anybody's judgement: on the person for 82%, 93%,
+  79% and 73% of frames across four runs, against 30%, 13%, 79% and 71%. Better on two,
+  level on two, worse on none.
+- Patch matching is kept as a fallback for when the new tracker returns nothing at all.
+
+---
+
 ## [1.31.2] - 2026-12-23
 
 ### Added

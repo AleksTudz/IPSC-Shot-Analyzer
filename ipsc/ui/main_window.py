@@ -17,7 +17,8 @@ from PySide6.QtWidgets import (QAbstractItemView, QApplication, QCheckBox, QComb
                                QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget)
 
 from .. import __version__
-from .. import applog, autosave, detect, history as hist, learn, media, people, register, scoring, topdown_track, track_memory
+from .. import (applog, autosave, box_track, detect, history as hist, learn, media, people,
+                register, scoring, topdown_track, track_memory)
 from .. import settings as app_settings
 from ..export import export_video
 from ..media import FrameReader, FrameStream, envelope_ms, is_file, load_audio, load_playback_audio, probe
@@ -425,7 +426,8 @@ class MainWindow(QMainWindow):
     def set_verbose_log(self, on: bool):
         st = app_settings.get()
         st.verbose_log = bool(on)
-        app_settings.save(st)
+        st.save()                       # save() is a method on the settings, not on the module
+        app_settings.set_current(st)
         applog.setup(bool(on))
         if on:
             applog.info("verbose logging switched on from the Help menu")
@@ -1426,8 +1428,20 @@ class MainWindow(QMainWindow):
             sh = self.active_track().shooter if self.active_track() else None
             known = mem.hist(sh) if sh is not None else None
             learned = []
-            pts = topdown_track.track_topdown(path, lo, hi, seed_box, seed_t=t_seed, progress=progress,
-                                              sizes=sizes, known=known, learned=learned)
+            # Follow what the box is made of rather than the exact pixels that were in it.
+            # A shooter seen from above or from off to the side turns constantly, and a patch
+            # of someone facing north matches the same person facing east hardly at all,
+            # which is what used to make the trace let go and then sit on the gravel.
+            pts = box_track.track_box(path, lo, hi, seed_box, seed_t=t_seed,
+                                      progress=progress, sizes=sizes)
+            if not pts:
+                # Keep the old way as a safety net rather than deleting it: it fails
+                # differently, and something is better than a refusal.
+                applog.warn("colour tracking found nothing; falling back to patch matching")
+                sizes.clear()
+                pts = topdown_track.track_topdown(path, lo, hi, seed_box, seed_t=t_seed,
+                                                  progress=progress, sizes=sizes,
+                                                  known=known, learned=learned)
             if pts and learned and sh is not None:
                 mem.remember(sh, learned[0], float(np.median(sizes)) if sizes else 0.0,
                              list(learned[0].shape))
