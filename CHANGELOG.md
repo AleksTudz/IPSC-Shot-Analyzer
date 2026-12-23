@@ -13,6 +13,19 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ---
 
+## [1.31.1] - 2026-12-23
+
+### Fixed
+- **Drawing a box around the shooter only answered that it couldn't find one.** The box and
+  the tracker were both fine; the box never reached the tracker. Which tracker gets it was
+  decided by the stage's mode, but a single-video stage is in HUD mode whether it was filmed
+  from a chest cam or from a drone over the bay - the camera is a setting on the clip itself.
+  Every drone clip in a HUD stage was therefore handed to the person detector, which cannot
+  see anybody from straight above. The clip's own camera setting decides now, which also
+  stops a chest-cam clip in a top-down stage being sent to the top-down tracker.
+
+---
+
 ## [1.31.0] - 2026-12-23
 
 ### Fixed
