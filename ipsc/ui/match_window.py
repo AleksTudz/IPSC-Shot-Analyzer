@@ -173,6 +173,12 @@ class MatchWindow(QMainWindow):
         self._player = audio_track.Player()
         self._mix = None
         self._mix_sig = None
+        self._warm = None                 # the thread getting things ready in the background
+        self._warm_sig = None
+        self._warm_timer = QTimer(self)   # settles before starting, so typing does not thrash it
+        self._warm_timer.setSingleShot(True)
+        self._warm_timer.setInterval(900)
+        self._warm_timer.timeout.connect(self._warm_up)
         self._loading = False
         self._build()
         self.saver = autosave.AutoSaver(self._body, key="match", interval=45.0)
@@ -491,6 +497,7 @@ class MatchWindow(QMainWindow):
             miss = QTableWidgetItem("missing" if not e.exists(self.m.base_dir) else "")
             self.table.setItem(r, 6, miss)
         self._loading = False       # _renamed ignores everything until this point
+        self._warm_later()          # get the sound ready in the background, before play is pressed
         i = self.m.intro
         self.intro_on.setChecked(bool(i.enabled))
         self.intro_title.setText(i.title)
@@ -642,6 +649,13 @@ class MatchWindow(QMainWindow):
         hint.setStyleSheet("color:#9ab")
         f.addRow(hint)
         return w
+
+    def _warm_file(self, path: str):
+        """Read a file's shape in the background, so the lane draws the moment it appears."""
+        if not path:
+            return
+        import threading
+        threading.Thread(target=lambda: waveform.envelope(path), daemon=True).start()
 
     def _show_placing(self):
         """Say in words where the music sits, since the block on the timeline is small."""
@@ -797,6 +811,7 @@ class MatchWindow(QMainWindow):
                                            "Audio (*.mp3 *.m4a *.aac *.wav *.flac *.ogg);;All files (*)")
         if f:
             self.audio_path.setText(f)
+            self._warm_file(f)          # read its shape now, so the lane draws straight away
             self._audio_set("path", f)
 
     # ----------------------------------------------------------- timeline
@@ -860,6 +875,60 @@ class MatchWindow(QMainWindow):
         elif self._playing:
             self._start_sound()          # catch up from wherever the picture has got to
 
+    def _warm_later(self):
+        """Something changed: get ready for it, in a moment, in the background.
+
+        Debounced rather than immediate because a drag along the timeline is dozens of
+        changes a second, and each one would otherwise start a fresh decode of the film.
+        """
+        if self.m is not None:
+            self._warm_timer.start()
+
+    def _warm_up(self):
+        """Decode the film's sound ahead of time, off the UI thread.
+
+        Pressing play used to be where the waiting happened - the whole mix was built then,
+        which is seconds on a long match with the window frozen behind a dialog. Doing it as
+        soon as a clip or a track is added means play is instant, and nothing here touches
+        the UI: the Qt-dependent part is worked out first, on this thread, and handed over.
+        """
+        tl = getattr(self.timeline, "tl", None)
+        if self.m is None or tl is None or not tl.slots:
+            return
+        if self._warm is not None and self._warm.isRunning():
+            return                        # one at a time; the next change will start another
+        sig = audio_track.signature(self.m, tl)
+        if sig == self._mix_sig or sig == self._warm_sig:
+            return                        # already have it, or already getting it
+        try:
+            spans = audio_track.spans_for(self.m, tl)     # Qt's part, on Qt's thread
+        except Exception:
+            return
+        m, self._warm_sig = self.m, sig
+
+        def job(_prog, _cancelled):
+            return sig, audio_track.build(m, tl, spans=spans)
+
+        def got(res):
+            got_sig, buf = res
+            self._warm, self._warm_sig = None, None
+            tl_now = getattr(self.timeline, "tl", None)
+            if self.m is None or tl_now is None:
+                return
+            # The film may have been edited again while this was decoding; a mix of the
+            # film as it was then is worse than none, so it is dropped.
+            if got_sig == audio_track.signature(self.m, tl_now):
+                self._mix, self._mix_sig = buf, got_sig
+
+        def failed(_msg):
+            self._warm, self._warm_sig = None, None
+
+        from .main_window import Worker      # imported late: main_window loads this module
+        self._warm = Worker(job, self)
+        self._warm.done.connect(got)
+        self._warm.failed.connect(failed)
+        self._warm.start()
+
     def _mix_ready(self) -> bool:
         """Mix the film's sound, unless the last mix still matches.
 
@@ -901,7 +970,11 @@ class MatchWindow(QMainWindow):
         if tl is None or not self._playing:
             self.stop_play()
             return
-        t = self._play_from + self._play_clock.elapsed() / 1000.0
+        # The sound is not audible the instant the stream starts - the device buffers a
+        # little first. The picture waits out exactly that much, or it leads the sound by
+        # that gap for the whole film.
+        lag = self._player.latency if self._player.playing else 0.0
+        t = self._play_from + max(0.0, self._play_clock.elapsed() / 1000.0 - lag)
         if t >= tl.total:
             self.timeline.playhead = tl.total - 0.01
             self._scrubbed(self.timeline.playhead)
@@ -1037,10 +1110,17 @@ class MatchWindow(QMainWindow):
 
     def closeEvent(self, e):
         self.stop_play()
+        self._warm_timer.stop()
         self._drop_preview()
         if not self.confirm_close():
             e.ignore()
             return
+        # Let the background decode finish before the window goes: it holds references to
+        # things that are about to be torn down, and a thread outliving them crashes.
+        w, self._warm = self._warm, None
+        if w is not None and w.isRunning():
+            w.cancelled = True
+            w.wait(4000)
         self.saver.save_now("force")
         super().closeEvent(e)
 

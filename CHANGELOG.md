@@ -13,6 +13,33 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ---
 
+## [1.28.0] - 2026-12-23
+
+### Fixed
+- **The preview's sound was out of step with its picture, by however far into the clip the
+  beep was.** `tau_range` works in tau - seconds from the beep - and the source time for a
+  tau is `beep_time + tau`. The mix read `lo` as if it were already a source time and then
+  clamped it to zero, so a stage whose beep was twelve seconds in played its audio from the
+  top of the clip while the picture started twelve seconds later. A test now measures the
+  lag against where the picture puts the same moment, for beeps at 2, 7 and 11 seconds.
+- A part whose lead-in reaches back past the start of its own clip is now silent for that
+  much and then plays, which is what the picture does. It used to start the sound early.
+- The picture waits out the sound device's own latency before advancing, instead of leading
+  the sound by that gap for the whole film.
+
+### Added
+- **The film's sound is got ready in the background.** Adding a clip, a stage or a track
+  starts decoding the mix on a worker thread, so pressing play is instant instead of
+  building the whole thing behind a dialog. Debounced, because dragging along the timeline
+  is dozens of changes a second; a mix that arrives for a film that has since changed is
+  dropped rather than used. The Qt-dependent part - working out each stage's source window -
+  is done first, on the UI thread, so nothing on the worker touches Qt.
+- A chosen music file has its shape read in the background too, so the waveform lane draws
+  as soon as it appears.
+
+### Changed
+- The S:t Eskils lettering is 15% smaller than the line it replaces, and centred on it.
+
 ## [1.27.0] - 2026-12-23
 
 ### Added

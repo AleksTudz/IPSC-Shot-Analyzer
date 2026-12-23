@@ -351,6 +351,7 @@ def _logo_ref(rc: RC, src: str) -> str:
 
 
 ESKILS_BLUE = QColor(9, 48, 82)          # the club's deep sea blue
+WORDMARK_SCALE = 0.85                    # the club's lettering, against the line it replaces
 
 
 def el_name_plate(p, rc: RC, el: Element, s: float, x=None, y=None):
@@ -385,7 +386,10 @@ def el_name_plate(p, rc: RC, el: Element, s: float, x=None, y=None):
     if show_club:
         clogo = sty.image(sh.club_logo_id) if pr.get("club_logo", True) else None
         fclub = sty.font(20 * s, "sb", spacing=0.8 * s)
-        mark = brand.wordmark(int(max(6, text_box_h(fclub))), sty.col("label")) if eskils else None
+        # A touch smaller than the line of text it stands in for: the lettering is all
+        # capitals and sits tall, so matching the text height makes it look oversized.
+        mark = (brand.wordmark(int(max(6, text_box_h(fclub) * WORDMARK_SCALE)), sty.col("label"))
+                if eskils else None)
         lines.append((sh.club.upper(), fclub, sty.col("label"),
                       None if mark is not None else clogo, mark))
     club_grip = (brand.gripen(int(max(8, text_box_h(sty.font(20 * s, "sb")) * 1.7)), outline=False)
@@ -431,7 +435,8 @@ def el_name_plate(p, rc: RC, el: Element, s: float, x=None, y=None):
         if im:
             tx += sty.draw_image(p, im, ix, ly + 2 * s, text_box_h(f) - 4 * s) + 6 * s
         if mark is not None:
-            mw = sty.draw_image(p, mark, tx, ly, mark.height())
+            # sat on the middle of the line it replaces, not its top, now that it is shorter
+            mw = sty.draw_image(p, mark, tx, ly + (text_box_h(f) - mark.height()) / 2, mark.height())
             if club_grip is not None:
                 sty.draw_image(p, club_grip, tx + mw + 12 * s,
                                ly + (mark.height() - club_grip.height()) / 2, club_grip.height())

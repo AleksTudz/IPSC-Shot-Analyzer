@@ -13,7 +13,7 @@ from __future__ import annotations
 
 import os
 import subprocess
-from typing import Callable, List, Optional, Tuple
+from typing import Callable, Dict, List, Optional, Tuple
 
 import numpy as np
 
@@ -46,15 +46,25 @@ def _decode(path: str, start: float, length: float) -> np.ndarray:
 
 
 def stage_span(path: str) -> Tuple[str, float]:
-    """(video, where the stage's part starts in it) --- the window the film shows."""
+    """(video, the second of that video the stage's part begins at).
+
+    tau_range works in tau - seconds from the beep - and the source time for a tau is
+    `beep_time + tau`, which is what src_time does. Reading lo as if it were already a
+    source time puts the sound wherever the beep happens to be: a stage whose beep is
+    twelve seconds in played its audio from the top of the clip while the picture started
+    twelve seconds later. The lead-in makes lo negative, so the answer can be negative too
+    - the caller pads that much silence rather than clamping, because clamping is the same
+    mistake in a smaller way.
+    """
     try:
         with open(path, encoding="utf-8") as f:
             pr = Project.from_json(f.read())
         from .media import probe
         from .overlay import Composer
         tracks = pr.tracks[:2 if pr.mode == "sbs" else 1]
-        lo, _act, _hi = Composer(pr, [probe(t.video_path) for t in tracks]).tau_range()
-        return tracks[0].video_path, max(0.0, lo)
+        comp = Composer(pr, [probe(t.video_path) for t in tracks])
+        lo, _act, _hi = comp.tau_range()
+        return tracks[0].video_path, float(comp.src_time(0, lo))
     except Exception:
         return "", 0.0
 
@@ -82,7 +92,25 @@ def signature(match: Match, timeline) -> tuple:
             round(float(a.fade_in), 3), round(float(a.fade_out), 3))
 
 
-def build(match: Match, timeline, progress: Optional[Callable[[float, str], None]] = None) -> np.ndarray:
+def spans_for(match: Match, timeline) -> Dict[str, Tuple[str, float]]:
+    """Work out every stage's source window up front.
+
+    stage_span builds a Composer, which is Qt's, so it belongs on the main thread. Doing it
+    here lets build() run on a worker without touching Qt at all - and the rest of build is
+    ffmpeg and numpy, which are happy anywhere.
+    """
+    out: Dict[str, Tuple[str, float]] = {}
+    for s in getattr(timeline, "slots", []):
+        e = getattr(s, "entry", None)
+        if e is not None and e.kind == KIND_STAGE:
+            p = e.abs_path(match.base_dir)
+            if p not in out:
+                out[p] = stage_span(p)
+    return out
+
+
+def build(match: Match, timeline, progress: Optional[Callable[[float, str], None]] = None,
+          spans: Optional[Dict[str, Tuple[str, float]]] = None) -> np.ndarray:
     """Mix the whole film's sound into one (n, 2) int16 buffer.
 
     Mixing happens in int32 so that overlapping sound adds without wrapping round; it is
@@ -106,11 +134,16 @@ def build(match: Match, timeline, progress: Optional[Callable[[float, str], None
         if gain <= 0:
             continue
         if s.entry.kind == KIND_STAGE:
-            src, off = stage_span(s.entry.abs_path(match.base_dir))
+            sp = s.entry.abs_path(match.base_dir)
+            src, off = (spans or {}).get(sp) or stage_span(sp)
         else:
             src = s.entry.abs_path(match.base_dir)
             off = s.entry.span()[0]
-        _place(acc, _decode(src, off, s.length), int(s.start * RATE), gain)
+        # A part that starts before its own video does (a lead-in longer than the run-up to
+        # the beep) is silent for that much and then plays; the picture does the same.
+        lead = max(0.0, -off)
+        got = _decode(src, max(0.0, off), max(0.0, s.length - lead))
+        _place(acc, got, int((s.start + lead) * RATE), gain)
 
     if a.path and os.path.exists(a.path):
         if progress:
@@ -172,6 +205,7 @@ class Player:
         self._buf: Optional[np.ndarray] = None
         self._pos = 0
         self.problem = ""
+        self.latency = 0.0      # how long after starting the stream the sound is actually heard
 
     @property
     def playing(self) -> bool:
@@ -204,6 +238,13 @@ class Player:
             self._stream = sd.OutputStream(samplerate=RATE, channels=CH, dtype="int16",
                                            callback=feed, blocksize=1024)
             self._stream.start()
+            # What the device says it will take before this is audible. The picture holds
+            # back by the same amount, or it runs ahead of the sound by that much for the
+            # whole film.
+            try:
+                self.latency = float(self._stream.latency or 0.0)
+            except Exception:
+                self.latency = 0.0
             self.problem = ""
             return True
         except Exception as exc:
@@ -212,6 +253,7 @@ class Player:
             return False
 
     def stop(self):
+        self.latency = 0.0
         s, self._stream = self._stream, None
         if s is not None:
             try:
