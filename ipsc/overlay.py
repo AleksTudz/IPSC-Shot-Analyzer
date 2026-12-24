@@ -697,15 +697,17 @@ def el_splits_list(p, rc: RC, el: Element, s: float, x=None, y=None):
     fi, fv = sty.font(18 * s, "sb"), sty.font(25 * s, "xb")
     for r, (i, sp) in enumerate(items):
         yy = y2 + 5 * s + r * rh
-        # the newest split slides up into its row and brightens as it lands, instead of the
-        # whole panel jumping a row taller
-        slide, fade = 0.0, 1.0
+        fade = 1.0
         if r == 0 and k > 0:
-            slide = rh * 0.55 * k
-            fade = 0.35 + 0.65 * (1.0 - k)
-            p.fillRect(QRectF(x + 6 * s, yy, w - 12 * s, rh),
-                       with_alpha(sty.col("shot"), int(140 * k)))
-        yy += slide
+            # The newest row brightens as it lands, and that is all it does.
+            #
+            # It used to slide half a row and dim to a third behind a solid red band at 140
+            # alpha. In the preview you rarely saw it - scrubbing drops most frames and the
+            # pulse is a couple of hundred milliseconds - but an export renders every frame,
+            # so each split put a red slab over the top row for six or seven frames with its
+            # own number half hidden behind and below it. The split you most want to read is
+            # the one that has just landed, and it was the one you could not read.
+            fade = 0.55 + 0.45 * (1.0 - k)
         a = int(255 * fade)
         draw_text(p, x + 12 * s, yy + 5 * s, f"{i + 1}", fi, with_alpha(sty.col("label"), a))
         c = split_color(sty, i, sp, st.median)

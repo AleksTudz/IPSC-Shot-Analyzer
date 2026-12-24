@@ -13,6 +13,19 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ---
 
+## [Unreleased]
+
+### Fixed
+- **A split you can read the moment it lands.** With split animation on, the newest row slid
+  half a row down, dimmed to a third of its brightness and sat behind a solid red band while
+  it arrived. Scrubbing the preview drops most frames and the pulse lasts a couple of hundred
+  milliseconds, so it was nearly invisible there; an export renders every frame, so each split
+  laid a red slab across the top row for six or seven frames running with its own number half
+  hidden behind and below it. The split you most want to read was the one you could not read.
+  The new row now simply brightens as it lands, and nothing moves.
+
+---
+
 ## [1.33.1] - 2026-12-24
 
 ### Fixed
