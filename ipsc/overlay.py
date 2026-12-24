@@ -1177,6 +1177,17 @@ def draw_trace(p: QPainter, sty: Style, frame_rect: QRectF, track: Track, src_t:
     stop_at = (shots[-1] + offset_t) if shots else None
     upto = src_t if stop_at is None else min(src_t, stop_at)
     pts = [(t + offset_t, x, y) for t, x, y in track.trace if t + offset_t <= upto]
+    # The head of the line is where the shooter is *now*, not where they were at the last
+    # sample taken. The marker above them is placed by trace_point_at(), which interpolates
+    # between samples, while this list stops at the newest sample at or before `upto` - so at
+    # twelve samples a second the line ended up to a whole sample behind the marker. On a
+    # moving shooter that is tens of pixels: the marker sits on them and the line stops short,
+    # which reads as the line not following the shooter.
+    head = trace_point_at(track.trace, upto - offset_t)
+    if head is not None and (not pts
+                             or abs(head[0] - pts[-1][1]) > 1e-9
+                             or abs(head[1] - pts[-1][2]) > 1e-9):
+        pts.append((upto, head[0], head[1]))
     if len(pts) < 2:
         return
     if stop_at is not None and src_t > stop_at:
