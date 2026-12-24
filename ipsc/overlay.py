@@ -686,7 +686,9 @@ def el_splits_list(p, rc: RC, el: Element, s: float, x=None, y=None):
         p.fillRect(QRectF(x + 12 * s, yy + rh / 2 - 1 * s, w - 46 * s, 2 * s),
                    with_alpha(sty.col("label"), 26))
 
-    k = pulse_k(st, rc.pulse_ms)
+    # "animate splits" now means the row that just landed animates - it used to replay the
+    # intro slide over the whole panel, which moved the box on every shot
+    k = pulse_k(st, rc.pulse_ms) if rc.split_anim[0] != "none" else 1.0
     fi, fv = sty.font(18 * s, "sb"), sty.font(25 * s, "xb")
     for r, (i, sp) in enumerate(items):
         yy = y2 + 5 * s + r * rh
@@ -1056,6 +1058,11 @@ def _anchor_row(rc: RC, live: List[Element], rects: dict, scales: dict, base: fl
                                  r.width(), r.height())
 
 
+# Elements that never take part in an animation that moves the whole element. A panel that
+# fills up during the run has to stay where it is, or every new entry drags the box with it.
+STILL_KINDS = ("splits_list",)
+
+
 def draw_elements(p: QPainter, rc: RC, elements: List[Element], hits=None, selected=None, frame_level=False):
     base = scale_for(rc.region) * rc.sty.t.scale
     live = [el for el in elements
@@ -1065,10 +1072,14 @@ def draw_elements(p: QPainter, rc: RC, elements: List[Element], hits=None, selec
         scales[el.id] = base * (el.scale if el.kind not in ("shape",) else 1.0)
         rects[el.id] = element_rect(rc, el, scales[el.id])
     _anchor_row(rc, live, rects, scales, base)
-    # the intro plays over the elements along the top of the picture, left to right
+    # The intro plays over the elements along the top of the picture, left to right. The
+    # splits panel is not one of them, even though it begins inside that band: it is a list
+    # that fills during the run, and a list that slides in and out is a list you cannot read.
+    # It holds its place from the first frame to the last, and the splits animate into it.
     eff, prog = rc.intro
     top_band = rc.region.top() + rc.region.height() * 0.38
-    tops = sorted([el for el in live if rects[el.id].top() < top_band],
+    tops = sorted([el for el in live
+                   if rects[el.id].top() < top_band and el.kind not in STILL_KINDS],
                   key=lambda e: rects[e.id].center().x())
     order = {el.id: i for i, el in enumerate(tops)}
     for el in live:
@@ -1080,11 +1091,6 @@ def draw_elements(p: QPainter, rc: RC, elements: List[Element], hits=None, selec
             t = intro_fx.stagger(prog, order[el.id], len(tops))
             passes = intro_fx.hud_passes(eff, t, r, rc.region, seed=hash(el.id) & 0xFFFF)
             cursor = intro_fx.cursor_rect(eff, t, r)
-        elif el.kind == "splits_list":
-            seff, sprog = rc.split_anim
-            if seff != "none" and sprog < 1.0:
-                passes = intro_fx.hud_passes(seff, sprog, r, rc.region, seed=hash(el.id) & 0xFFFF,
-                                             amount=0.35)
         for ps in passes:
             p.save()
             if ps.alpha < 1.0:

@@ -13,6 +13,25 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ---
 
+## [1.32.1] - 2026-12-24
+
+### Fixed
+- **The splits panel retracted and reappeared on every shot, in exports but not in the
+  preview.** It was taking part in two animations that move a whole element: the intro, which
+  slides the furniture along the top of the picture into place and which the panel sat inside
+  the band of, and a second pass that replayed that same slide over the entire panel each
+  time a split landed. The panel is now excluded from both - it holds one place from the
+  first frame to the last, and the splits animate into it, which is what an accumulating list
+  has to do to be readable.
+- Why it only showed in the export: the per-split slide lasts `pulse_ms`, 250 ms by default.
+  The preview renders at a reduced frame rate and skips frames while scrubbing, so it rarely
+  lands inside that window; an export renders every frame, so about seven consecutive frames
+  fall inside it and the whole slide plays out on each shot.
+- "Animate splits" now governs the row that has just landed, which is what it was meant to
+  do, rather than the movement of the whole box.
+
+---
+
 ## [1.32.0] - 2026-12-24
 
 ### Added
