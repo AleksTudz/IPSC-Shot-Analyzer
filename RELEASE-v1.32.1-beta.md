@@ -22,6 +22,39 @@ Measured by seeding on the Range Officer, whose red shirt can be found automatic
 
 Honest limit: that test follows a red shirt, which is the easiest case for a method built on colour, and the problem that prompted this was a black shirt on grey gravel. It is evidence the method is sound, not proof that any particular clip now works. The old patch matching is kept as a fallback for when the new tracker returns nothing at all.
 
+## The splits panel no longer jumps
+
+In exports — but not in the preview — the splits list retracted and slid back in on every
+shot. It was caught in two animations meant for whole blocks of furniture: the intro slide,
+because it sits in the band along the top of the picture, and a second pass that replayed
+that same slide over the entire panel each time a split landed. It now holds one place from
+the first frame to the last, and the splits animate into it, which is what a list that fills
+up has to do to be readable.
+
+Why only in the export: that slide lasts 250 ms. The preview drops frames while scrubbing and
+rarely lands inside the window; an export renders every frame, so about seven in a row fall
+inside it and the whole slide plays out on each shot.
+
+"Animate splits" now governs the row that has just landed, which is what it was always meant
+to mean.
+
+## The cover picture is fitted on purpose, not by accident
+
+A photograph is rarely the shape of the film it opens, and until now the app quietly cropped
+to the middle. Pick a cover whose shape differs from the export format and it now shows you
+that picture as it will actually come out, in both shapes a match can be exported as —
+landscape and vertical — side by side, each with its frame edge marked and thirds drawn to
+judge the crop against.
+
+Crop to fill, fit inside, stretch, or position by hand, with zoom and a left-right and
+up-down position for the part worth keeping. A wide team photo survives a landscape crop and
+loses half its people at 9:16, which is the sort of thing only visible by looking — so the
+question is asked when the picture is chosen rather than discovered after an export. A
+picture already the right shape is not interrupted, and a "Fit…" button reopens the dialog
+whenever you want it.
+
+Panning is new: which part of an oversized picture survived used to be the middle, always.
+
 ## Also fixed since 1.31.0
 
 - **A video that failed to decode reported nothing at all.** If the first frame did not come back, the app said it could not find the shooter, while ffmpeg's error went to /dev/null — and the preview kept playing the same file perfectly, because it decodes a different way. Decoding is now retried with hardware acceleration off, and failures are logged with ffmpeg's own words.
