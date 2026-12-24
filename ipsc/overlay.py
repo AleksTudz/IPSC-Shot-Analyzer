@@ -688,7 +688,12 @@ def el_splits_list(p, rc: RC, el: Element, s: float, x=None, y=None):
 
     # "animate splits" now means the row that just landed animates - it used to replay the
     # intro slide over the whole panel, which moved the box on every shot
-    k = pulse_k(st, rc.pulse_ms) if rc.split_anim[0] != "none" else 1.0
+    # k is how far through the landing animation the newest row is: 1.0 the instant a split
+    # arrives, decaying to 0. With the animation switched off there is no landing to be part
+    # way through, so it is 0 - pinning it to 1.0 leaves the panel permanently mid-animation,
+    # with a red bar across the top row, that row slid half a row down over the one below it
+    # and dimmed to a third.
+    k = pulse_k(st, rc.pulse_ms) if rc.split_anim[0] != "none" else 0.0
     fi, fv = sty.font(18 * s, "sb"), sty.font(25 * s, "xb")
     for r, (i, sp) in enumerate(items):
         yy = y2 + 5 * s + r * rh
