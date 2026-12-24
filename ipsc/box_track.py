@@ -32,6 +32,14 @@ FPS = 12.0
 HB, SB = 24, 16          # hue and saturation bins: enough to tell shirts apart, coarse
                          # enough that shade and camera noise do not split one colour in two
 
+# How far the perimeter may ever open up when the shooter is not being found. Each miss used
+# to widen it by half again with nothing stopping it, so after a second or so of not finding
+# them the "perimeter" was the whole frame, and the trace settled on whatever bright thing the
+# bay happened to contain - a sand pile, a berm, a white target stand. A person who cannot be
+# found has not moved to the far side of the stage: they are behind something, or standing
+# still in shade. The search stays where they were.
+MAX_GROW = 2.5
+
 
 def _hsv(frame: np.ndarray) -> np.ndarray:
     return cv2.cvtColor(frame, cv2.COLOR_BGR2HSV)
@@ -246,7 +254,7 @@ def track_box(path: str, t_start: float, t_end: float,
             # The perimeter has the box's proportions: it reaches along the body as far as
             # the body is long, and across it as far as it is wide.
             reach = 3.2 * max(wid, hei) * max(dt, 1.0 / fps)
-            grow = 1.0 + 0.5 * miss
+            grow = min(MAX_GROW, 1.0 + 0.5 * miss)
             pad_x = max(1.6 * wid, reach) * grow
             pad_y = max(1.6 * hei, reach) * grow
             x0, y0, x1, y1 = _window2(px, py, pad_x, pad_y, W, H)
@@ -280,6 +288,12 @@ def track_box(path: str, t_start: float, t_end: float,
                 shape = (min(a, area0) / max(a, area0)) * \
                         (min(asp, aspect0) / max(asp, aspect0, 1e-3))
                 d = float(np.hypot(cen[i][0] + x0 - px, cen[i][1] + y0 - py))
+                # A leash, not a discount. This used to only scale the score down, and never
+                # below 0.35 of it, so something bright enough at the very edge of the window
+                # still beat the threshold and the trace jumped to it. Nothing further away
+                # than the person could have travelled is a candidate at all.
+                if d > max(1.6 * max(wid, hei), reach) * grow:
+                    continue
                 near = 1.0 / (1.0 + (d / max(1.0, 0.5 * (pad_x + pad_y))) ** 2)
                 moving = 0.0
                 if mv is not None:
