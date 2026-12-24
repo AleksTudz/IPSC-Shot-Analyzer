@@ -13,6 +13,51 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ---
 
+## [1.33.0] - 2026-12-24
+
+### Added
+- **Draw the inside of the fault lines, and the path walked within them.** A competitor is
+  always inside the fault lines, so nothing outside them can be the shooter, whatever it
+  looks like - the cheapest and hardest constraint the tracker has. The area is the ground
+  they may use; the path is where they will actually go, and where both are drawn the
+  tighter wins. Either can be drawn more than once, for a stage that forks or has two
+  shooting boxes. Drawn once per stage, stored with it, and shown again when it is reopened.
+- **"Find fault lines"** proposes that area instead of making you draw it. The markings are
+  red on every stage, so red is masked, speckle dropped, and a band grown round what is
+  left. Deliberately not a convex hull: the corridor bends round the spoil heap and a hull
+  swallows it. Always a suggestion - clear it and draw by hand when it is wrong.
+
+### Changed
+- **The box tracker now asks "what moved?" first, and lets colour choose between the
+  answers.** Candidates used to come from colour alone, with movement worth a fifth of the
+  score and never allowed to decide. That is backwards on a shooter in a white shirt over
+  sunlit grey gravel, where every lit stone is "the pale thing" and a rock is an extremely
+  stable thing to keep matching. A rock cannot be a candidate now, because a rock does not
+  move. Nothing moving in the perimeter means the shooter is standing still to shoot, and
+  the answer is to hold.
+- **The app icon is the IPSC target from the result screen**, generated from the same
+  polygons and zone colours, so the two cannot drift apart. Three hits sit in the A zone.
+- **"Find shooter (AI)" and "Click shooter (AI)" are gone.** On straight-down video both
+  already did nothing but open the draw-a-box tool, and a drawn box routes to the right
+  tracker for either camera. Drawing the box is unchanged and is still what identifies the
+  shooter. Person detection itself stays, and still traces side-on footage.
+
+### Fixed
+- **Losing the shooter no longer hands the trace to the scenery.** Every frame they were not
+  found widened the search by half again with nothing capping it, so after about a second
+  the "perimeter" was the whole frame; and distance was a discount that never took a
+  candidate below 0.35 of its score, so a pale blob at the far edge still beat the
+  threshold. Growth is capped, and distance is now a gate: anything further off than the
+  person could have travelled is not a candidate at all.
+- **The splits panel no longer sits permanently mid-animation when "animate splits" is off.**
+  Turning it off pinned the landing animation to fully-arrived instead of not-started, which
+  left a red bar across the top row, that row slid half a row down onto the one below it and
+  dimmed to a third - on every frame of every export.
+- **The Setup .exe carries the app's own icon.** It had been shipping with Inno's generic
+  installer icon, so the file in a downloads folder looked unrelated to the app.
+
+---
+
 ## [1.32.1] - 2026-12-24
 
 ### Added
