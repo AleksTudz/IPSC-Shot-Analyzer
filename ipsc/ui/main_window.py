@@ -126,6 +126,7 @@ class MainWindow(QMainWindow):
         lv.setContentsMargins(6, 6, 6, 6)
         self.video = VideoView()
         self.video.roiSelected.connect(self._roi_selected)
+        self.video.areaDrawn.connect(self._area_drawn)
         lv.addWidget(self.video, 1)
         self.seekbar = SeekBar()
         self.seekbar.setToolTip("Click or drag to move through the whole video. Shaded = what the timeline shows.")
@@ -300,6 +301,12 @@ class MainWindow(QMainWindow):
         row.addWidget(btn("Draw box && track", self.start_box))
         row.addWidget(btn("Clear trace", lambda: self._edit(lambda t: setattr(t, "trace", []))))
         v.addLayout(row)
+        row = QHBoxLayout()
+        row.addWidget(btn("Draw shooting area", self.start_area,
+                          "Click round the fault lines. A competitor is always inside them, so "
+                          "nothing outside can be mistaken for the shooter. Drawn once per stage."))
+        row.addWidget(btn("Clear area", self.clear_area))
+        v.addLayout(row)
         rv.addWidget(self.move_group)
 
         self.score_panel = ScorePanel()
@@ -406,6 +413,9 @@ class MainWindow(QMainWindow):
             w.setEnabled(has)
         cam = camera_of(self.project, self.active_track()) if (has and self.active_track()) else None
         self.move_group.setVisible(cam == "topdown")
+        # bring the stage's fault lines back on screen when a stage is opened or switched
+        tr_ = self.active_track() if has else None
+        self.video.set_area(list(getattr(tr_, "shoot_area", []) or []) if tr_ is not None else [])
         hud = cam == CAMERA_HUD
         # the gun area only feeds the recoil check, which is off unless it's turned on in Settings
         self.gun_group.setVisible(hud and app_settings.get().recoil_check)
@@ -1402,9 +1412,11 @@ class MainWindow(QMainWindow):
 
         end = self._track_end(t, i, t_seed)
 
+        area = list(getattr(t, "shoot_area", []) or [])
         applog.step("box tracking", camera=camera_of(self.project, t), mode=self.project.mode,
                     seed=f"{seed_box[0]:.3f},{seed_box[1]:.3f} {seed_box[2]:.3f}x{seed_box[3]:.3f}",
-                    at=f"{t_seed:.2f}", lo=f"{lo:.2f}", hi=f"{hi:.2f}", video=os.path.basename(path))
+                    at=f"{t_seed:.2f}", lo=f"{lo:.2f}", hi=f"{hi:.2f}", video=os.path.basename(path),
+                    fault_lines=(f"{len(area)} corners" if area else "not drawn"))
 
         def job(progress, cancel):
             # The box the user drew is the answer to "which one is the shooter", and nothing
@@ -1422,7 +1434,7 @@ class MainWindow(QMainWindow):
             # of someone facing north matches the same person facing east hardly at all,
             # which is what used to make the trace let go and then sit on the gravel.
             pts = box_track.track_box(path, lo, hi, seed_box, seed_t=t_seed,
-                                      progress=progress, sizes=sizes)
+                                      progress=progress, sizes=sizes, area=area)
             if not pts:
                 # Keep the old way as a safety net rather than deleting it: it fails
                 # differently, and something is better than a refusal.
@@ -1480,6 +1492,27 @@ class MainWindow(QMainWindow):
         self._run(job, done, "Tracking the shooter (top-down)…")
 
     # =========================================================== tracking
+    def start_area(self):
+        """Trace the fault lines once, and the trace can never leave them again."""
+        if not self.project:
+            return
+        if self.view[0] != "edit":
+            self.view_box.setCurrentIndex(0)
+        self.stop_play()
+        self.video.set_area_mode(True)
+        self.video.setFocus()
+
+    def _area_drawn(self, pts):
+        self._edit(lambda t: setattr(t, "shoot_area", [(float(x), float(y)) for x, y in pts]))
+        self.video.set_area(pts)
+        self.statusBar().showMessage(
+            f"Shooting area set ({len(pts)} corners). The trace will stay inside it.", 8000)
+
+    def clear_area(self):
+        self._edit(lambda t: setattr(t, "shoot_area", []))
+        self.video.set_area([])
+        self.statusBar().showMessage("Shooting area cleared; the whole frame is in play again.", 6000)
+
     def start_box(self):
         if not self.project:
             return

@@ -158,6 +158,37 @@ def likeness(frame: np.ndarray, model: np.ndarray) -> np.ndarray:
     return bp
 
 
+def _drift(a: np.ndarray, b: np.ndarray) -> Tuple[float, float]:
+    """How far the whole picture moved between two frames - the drone, not the shooter.
+
+    NOT currently wired into the tracker. Judging movement against the scene rather than
+    against a fixed number is the right idea, and on a windy day with a drifting drone it
+    will matter. But measured on the T. Asplind clip it made things worse, not better: the
+    trace swapped to the Range Officer at 18s and wandered nearly twice as far overall. The
+    likely reason is that that clip has the overlay burned into it, and an animating timer
+    and progress bar inflate any whole-frame baseline, which raises the threshold until the
+    shooter's own movement stops clearing it. Kept here to be wired in and measured again on
+    raw footage, where the baseline means what it is supposed to mean.
+    """
+    k = 0.5                                   # the shift is a whole-frame property; half size is plenty
+    sa = cv2.resize(a, (0, 0), fx=k, fy=k).astype(np.float32)
+    sb = cv2.resize(b, (0, 0), fx=k, fy=k).astype(np.float32)
+    try:
+        (dx, dy), _resp = cv2.phaseCorrelate(sa, sb)
+    except cv2.error:
+        return 0.0, 0.0
+    return dx / k, dy / k
+
+
+def _aligned(b: np.ndarray, dx: float, dy: float) -> np.ndarray:
+    """`b` slid back onto `a`, so what is left of the difference is things that actually moved."""
+    if abs(dx) < 0.05 and abs(dy) < 0.05:
+        return b
+    m = np.float32([[1, 0, -dx], [0, 1, -dy]])
+    return cv2.warpAffine(b, m, (b.shape[1], b.shape[0]), flags=cv2.INTER_LINEAR,
+                          borderMode=cv2.BORDER_REPLICATE)
+
+
 def _window2(cx: float, cy: float, pad_x: float, pad_y: float, w: int, h: int):
     """A search window shaped like the box, not a circle."""
     x0 = int(max(0, cx - pad_x))
@@ -170,8 +201,14 @@ def _window2(cx: float, cy: float, pad_x: float, pad_y: float, w: int, h: int):
 def track_box(path: str, t_start: float, t_end: float,
               box: Tuple[float, float, float, float], seed_t: float,
               progress=None, fps: float = FPS, sizes: Optional[list] = None,
-              debug: Optional[list] = None) -> List[Tuple[float, float, float]]:
+              debug: Optional[list] = None,
+              area: Optional[list] = None) -> List[Tuple[float, float, float]]:
     """Follow the contents of `box` (normalised x, y, w, h) from seed_t, both ways.
+
+    `area` is the shooting area as normalised corners - the fault lines. A competitor is
+    always inside them, so nothing outside can be the shooter, whatever it looks like. It is
+    the cheapest and hardest constraint available here: it rules out the berms, the spoil
+    heaps and the bays either side before any matching is attempted.
 
     Returns (time, x, y) with x and y normalised to the frame, as the old tracker did, so the
     rest of the app does not care which of the two produced the trace.
@@ -229,6 +266,18 @@ def track_box(path: str, t_start: float, t_end: float,
         if i not in grays:
             grays[i] = cv2.cvtColor(frames[i], cv2.COLOR_BGR2GRAY)
         return grays[i]
+
+    # the fault lines, as a mask in working pixels, with a little margin: the drone drifts a
+    # few pixels over a run, and a competitor may stand with a foot right on the line
+    area_mask = None
+    if area and len(area) >= 3:
+        poly = np.array([[int(round(x * W)), int(round(y * H))] for x, y in area], np.int32)
+        area_mask = np.zeros((H, W), np.uint8)
+        cv2.fillPoly(area_mask, [poly], 255)
+        pad = max(5, int(0.025 * W)) | 1
+        area_mask = cv2.dilate(area_mask, np.ones((pad, pad), np.uint8))
+        applog.step("box tracking", area_corners=len(area),
+                    area_share=round(float((area_mask > 0).mean()), 3))
 
     lag = max(1, int(round(0.30 * fps)))
     total = max(1, len(frames))
@@ -321,6 +370,11 @@ def track_box(path: str, t_start: float, t_end: float,
                     asp = eh / max(1.0, float(ew))
                     shape = (min(pa, area0) / max(pa, area0)) * \
                             (min(asp, aspect0) / max(asp, aspect0, 1e-3))
+                    if area_mask is not None:
+                        ax = int(np.clip(round(ccx + x0), 0, W - 1))
+                        ay = int(np.clip(round(ccy + y0), 0, H - 1))
+                        if not area_mask[ay, ax]:
+                            continue        # outside the fault lines: cannot be the shooter
                     d = float(np.hypot(ccx + x0 - px, ccy + y0 - py))
                     # A leash, not a discount. Distance used to only scale the score down,
                     # and never below 0.35 of it, so something bright enough at the very edge
