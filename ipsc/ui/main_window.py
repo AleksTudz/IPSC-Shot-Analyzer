@@ -1477,12 +1477,18 @@ class MainWindow(QMainWindow):
                 mem.remember(sh, learned[0], float(np.median(sizes)) if sizes else 0.0,
                              list(learned[0].shape))
             size = float(np.median(sizes)) if sizes else 0.1
+            # The fallback above is the old patch matcher, and it takes no area and no path:
+            # when it runs, every limit that was drawn is silently off. Hold the trace inside
+            # them here so that is no longer true of whichever tracker ended up running.
+            pts, held = faultlines.hold_inside(pts or [], area, walk)
             start = topdown_track.movement_start(path, pts, size) if need_start and pts else None
-            return pts, size, start
+            return pts, size, start, held
 
         def done(res):
-            pts, size, start = res
-            applog.step("box tracking done", points=len(pts or []), size=f"{size:.3f}")
+            pts, size, start, held = res
+            applog.step("box tracking done", points=len(pts or []), size=f"{size:.3f}", held=held)
+            if pts and held:
+                applog.warn("%d of %d tracked points fell outside the drawn limits", held, len(pts))
             if not pts:
                 # One message used to cover every cause, which made this impossible to report
                 # usefully. The numbers that decide it are in the log and in the message, so a
