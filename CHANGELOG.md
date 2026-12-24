@@ -15,6 +15,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [1.32.0] - 2026-12-24
 
+### Added
+- **The stage list in the match editor shows each stage's number.** Stages are added in the
+  order they were shot, which is rarely the order they are listed in, and a name on its own
+  does not say which stage it was. Matches saved before this read the numbers out of their
+  stage files when opened, so an existing match gets them without anything being re-added.
+
 ### Changed
 - **Tracking now follows what the box is made of, not the pixels that were in it.** Matching
   a fixed patch is what made the trace let go and then sit on the gravel or jump to somebody

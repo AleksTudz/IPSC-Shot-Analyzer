@@ -139,3 +139,32 @@ m7 = Match.from_json(json.dumps(old), root)
 assert m7.entries[0].gain == 1.0 and m7.entries[0].span() == (0.0, None), \
     "a match saved before these existed must open unchanged"
 print("OK (trim and levels)")
+
+# --- the list says which stage is which -------------------------------------------------------
+# Stages are added in the order they were shot, which is rarely the order they are listed in,
+# and a name on its own does not say which stage it was.
+import json as _json  # noqa: E402
+import tempfile as _tf  # noqa: E402
+
+with _tf.TemporaryDirectory() as _d:
+    _p3 = os.path.join(_d, "s3.ipsc")
+    _json.dump({"stage_name": "Santas naughty list", "stage_no": "3", "tracks": []}, open(_p3, "w"))
+    _pn = os.path.join(_d, "sn.ipsc")
+    _json.dump({"stage_name": "Unnumbered", "tracks": []}, open(_pn, "w"))
+    _m = Match()
+    _m.base_dir = _d
+    assert _m.add_stage(_p3).display(_d) == "3. Santas naughty list"
+    assert _m.add_stage(_pn).display(_d) == "Unnumbered"          # no number to show
+    assert _m.add_stage(_p3, title="3. Santas naughty list").display(_d) == "3. Santas naughty list"
+
+    _mp = os.path.join(_d, "m.match")
+    open(_mp, "w").write(_m.to_json())
+    assert Match.load(_mp).entries[0].display(_d) == "3. Santas naughty list"
+
+    # A match saved before entries carried a number picks it up from the stage file on load.
+    _raw = _json.loads(_m.to_json())
+    for _e in _raw["entries"]:
+        _e.pop("number", None)
+    open(_mp, "w").write(_json.dumps(_raw))
+    assert Match.load(_mp).entries[0].display(_d) == "3. Santas naughty list"
+print("match list: each stage shows its number, and older matches pick theirs up on load")

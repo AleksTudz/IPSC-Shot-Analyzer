@@ -53,6 +53,7 @@ class Entry:
     path: str = ""
     label: str = ""           # free text, the user's own words: "Bloopers", "Prize table"
     title: str = ""           # what to show in the list; filled in when added
+    number: str = ""          # the stage's number on the match's schedule, shown in the list
     include: bool = True      # part of the next export
     caption: bool = False     # draw the label on screen during this entry
     trim_in: float = 0.0      # seconds to drop from the start (clips only; a stage trims its own)
@@ -78,6 +79,10 @@ class Entry:
         name = self.title or self.label or os.path.basename(self.path) or "(empty)"
         if self.kind == KIND_CLIP and self.label and self.label != name:
             name = f"{self.label} – {name}"
+        # Stages are added in the order they were shot, which is rarely the order they are
+        # listed in, and the name alone does not say which stage is which.
+        if self.kind == KIND_STAGE and self.number and not name.startswith(self.number):
+            name = f"{self.number}. {name}"
         return name if (not base_dir or self.exists(base_dir)) else f"{name}  [missing]"
 
 
@@ -163,7 +168,8 @@ class Match:
 
     # --- the list ---------------------------------------------------------
     def add_stage(self, path: str, title: str = "") -> Entry:
-        e = Entry(kind=KIND_STAGE, path=_rel(path, self.base_dir), title=title or _stage_title(path))
+        e = Entry(kind=KIND_STAGE, path=_rel(path, self.base_dir), title=title or _stage_title(path),
+                  number=_stage_number(path))
         self.entries.append(e)
         return e
 
@@ -195,6 +201,7 @@ class Match:
         entry.path = _rel(new_path, self.base_dir)
         if entry.kind == KIND_STAGE:
             entry.title = _stage_title(entry.abs_path(self.base_dir)) or entry.title
+            entry.number = _stage_number(entry.abs_path(self.base_dir)) or entry.number
 
     def rebase(self, new_dir: str) -> None:
         """Keep every link working when the match file itself moves."""
@@ -225,11 +232,18 @@ class Match:
         for ed in d.get("entries", []):
             m.entries.append(Entry(kind=ed.get("kind", KIND_STAGE), path=ed.get("path", ""),
                                    label=ed.get("label", ""), title=ed.get("title", ""),
+                                   number=str(ed.get("number", "") or ""),
                                    include=bool(ed.get("include", True)),
                                    caption=bool(ed.get("caption", False)),
                                    trim_in=float(ed.get("trim_in", 0.0) or 0.0),
                                    trim_out=float(ed.get("trim_out", 0.0) or 0.0),
                                    gain=float(ed.get("gain", 1.0) if ed.get("gain") is not None else 1.0)))
+        # Matches saved before stages carried their number get it now, by reading the stage
+        # files themselves - a few small JSON reads, and the alternative is a list of names
+        # with no numbers in it until every stage is re-added by hand.
+        for e in m.entries:
+            if e.kind == KIND_STAGE and not e.number and e.exists(base_dir):
+                e.number = _stage_number(e.abs_path(base_dir))
         i = d.get("intro") or {}
         m.intro = Intro(**{k: v for k, v in i.items() if k in Intro.__annotations__})
         if m.intro.text_pos not in TEXT_POS:
@@ -261,6 +275,15 @@ class Match:
     def load(path: str) -> "Match":
         with open(path, encoding="utf-8") as f:
             return Match.from_json(f.read(), os.path.dirname(os.path.abspath(path)))
+
+
+def _stage_number(path: str) -> str:
+    """The stage's number, read from the stage file as cheaply as its name is."""
+    try:
+        with open(path, encoding="utf-8") as f:
+            return str(json.load(f).get("stage_no") or "").strip()
+    except (OSError, ValueError, AttributeError):
+        return ""
 
 
 def _stage_title(path: str) -> str:
