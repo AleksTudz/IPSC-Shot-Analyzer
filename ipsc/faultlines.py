@@ -170,6 +170,7 @@ def hold_inside(pts, area, walk):
             x, y = last
             held += 1
         else:
-            held += 1           # before the first good sample there is nothing to hold at
+            held += 1           # nothing to hold at yet, and it cannot be the shooter
+            continue
         out.append((t, x, y) + tuple(p[3:]))
     return out, held

@@ -20,7 +20,7 @@ from PySide6.QtCore import QByteArray, QPointF, QRectF, Qt
 from PySide6.QtGui import (QColor, QFont, QFontDatabase, QFontMetricsF, QImage, QLinearGradient, QPainter,
                            QPainterPath, QPen, QPolygonF, QRadialGradient)
 
-from . import brand, scoring
+from . import brand, follow, scoring
 from .models import (CAMERA_TOPDOWN, LAYOUT_GHOST, MODE_HUD, MODE_SBS, MODE_TOPDOWN, Project, Track,
                      camera_of)
 from . import intro as intro_fx
@@ -1128,7 +1128,8 @@ def draw_elements(p: QPainter, rc: RC, elements: List[Element], hits=None, selec
 # ---------------------------------------------------------------------------
 # movement trace
 # ---------------------------------------------------------------------------
-def trace_point_at(trace, t) -> Optional[Tuple[float, float]]:
+def trace_point_at(trace, t, gap: float = 0.0) -> Optional[Tuple[float, float]]:
+    """Where the shooter was at t. With `gap`, None where the samples are further apart than that."""
     if not trace or t < trace[0][0]:
         return None
     ts = [q[0] for q in trace]
@@ -1138,6 +1139,8 @@ def trace_point_at(trace, t) -> Optional[Tuple[float, float]]:
     a, b = trace[max(0, i - 1)], trace[i]
     if b[0] == a[0]:
         return b[1], b[2]
+    if gap and b[0] - a[0] > gap and a[0] + 1e-6 < t < b[0] - 1e-6:
+        return None
     k = (t - a[0]) / (b[0] - a[0])
     return a[1] + (b[1] - a[1]) * k, a[2] + (b[2] - a[2]) * k
 
@@ -1185,7 +1188,12 @@ def draw_trace(p: QPainter, sty: Style, frame_rect: QRectF, track: Track, src_t:
     # twelve samples a second the line ended up to a whole sample behind the marker. On a
     # moving shooter that is tens of pixels: the marker sits on them and the line stops short,
     # which reads as the line not following the shooter.
-    head = trace_point_at(track.trace, upto - offset_t)
+    gap = follow.GAP if track.trace_by == follow.BY else 0.0
+    head = trace_point_at(track.trace, upto - offset_t, gap)
+    if gap and track.trace and track.stop_time is not None and \
+            track.trace[-1][0] + gap < min(upto - offset_t, track.stop_time):
+        head = None                 # lost for good before the run was over
+    lost = bool(gap) and head is None
     if head is not None and (not pts
                              or abs(head[0] - pts[-1][1]) > 1e-9
                              or abs(head[1] - pts[-1][2]) > 1e-9):
@@ -1203,8 +1211,13 @@ def draw_trace(p: QPainter, sty: Style, frame_rect: QRectF, track: Track, src_t:
     def mp(x, y):
         return QPointF(frame_rect.left() + x * frame_rect.width(), frame_rect.top() + y * frame_rect.height())
     path = QPainterPath(mp(pts[0][1], pts[0][2]))
-    for _, x, y in pts[1:]:
-        path.lineTo(mp(x, y))
+    for a, b in zip(pts, pts[1:]):
+        # Where the shooter was lost the line stops and starts again. A stroke across the gap
+        # would claim they went that way, and nobody saw them do it.
+        if gap and b[0] - a[0] > gap:
+            path.moveTo(mp(b[1], b[2]))
+        else:
+            path.lineTo(mp(b[1], b[2]))
     p.save()
     p.setOpacity(opacity)
     p.setBrush(Qt.NoBrush)
@@ -1225,7 +1238,7 @@ def draw_trace(p: QPainter, sty: Style, frame_rect: QRectF, track: Track, src_t:
         for n, st in enumerate(track.sorted_shots()):
             if st + offset_t > src_t:
                 break
-            q = trace_point_at(pts, st + offset_t)
+            q = trace_point_at(pts, st + offset_t, gap)
             if not q:
                 continue
             c = mp(*q)
@@ -1239,7 +1252,7 @@ def draw_trace(p: QPainter, sty: Style, frame_rect: QRectF, track: Track, src_t:
     cur = mp(pts[-1][1], pts[-1][2])
     tau = (src_t - track.beep_time) if track.beep_time is not None else None
     alpha = label_alpha(opt.get("label_when", "always"), tau, stop_at is not None and src_t > stop_at)
-    if label_on and opt.get("label", True) and alpha > 0.01:
+    if label_on and not lost and opt.get("label", True) and alpha > 0.01:
         p.setOpacity(min(1.0, (max(opacity, 0.9) if opacity > 0.95 else opacity) * alpha))
         # Keep well clear of the shooter. trace_size is the box that was drawn round them, which
         # misses outstretched arms and the gun, so the tag is pushed out past it by default and the

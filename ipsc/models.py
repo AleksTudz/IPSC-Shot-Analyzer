@@ -108,6 +108,7 @@ class Track:
     shot_conf: List[float] = field(default_factory=list)   # 0..1 visual confirmation per shot (-1 = n/a)
     stop_time: Optional[float] = None       # manual "last shot is here" cut-off (source seconds)
     trace: List[Tuple[float, float, float]] = field(default_factory=list)  # (t, x_norm, y_norm)
+    trace_by: str = ""                    # "follow": gaps in the trace mean the shooter was lost there
     trace_size: float = 0.0               # shooter's typical size in the video, in frame heights
     # Where the shooter may be: the ground inside the fault lines, traced on the picture as
     # one region or several, since a stage can have more than one place a competitor may

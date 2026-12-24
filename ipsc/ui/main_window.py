@@ -17,7 +17,7 @@ from PySide6.QtWidgets import (QAbstractItemView, QApplication, QCheckBox, QComb
                                QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget)
 
 from .. import __version__
-from .. import (applog, autosave, box_track, detect, faultlines, history as hist, learn, media,
+from .. import (applog, autosave, box_track, detect, faultlines, follow, history as hist, learn, media,
                 people, register, scoring, topdown_track, track_memory)
 from .. import settings as app_settings
 from ..export import export_video
@@ -1405,6 +1405,7 @@ class MainWindow(QMainWindow):
 
             def apply(tr):
                 tr.trace = [q for q in tr.trace if q[0] < t0] + list(pts)
+                tr.trace_by = ""
                 if size > 0:
                     tr.trace_size = size
             self._edit(apply)
@@ -1463,6 +1464,16 @@ class MainWindow(QMainWindow):
             # A shooter seen from above or from off to the side turns constantly, and a patch
             # of someone facing north matches the same person facing east hardly at all,
             # which is what used to make the trace let go and then sit on the gravel.
+            by = ""
+            if follow.available():
+                found, _gaps = follow.follow(path, lo, hi, seed_box, t_seed, progress=progress,
+                                             sizes=sizes, area=area, walk=walk)
+                if len(found) >= 6:
+                    size = float(np.median(sizes)) if sizes else 0.1
+                    start = topdown_track.movement_start(path, found, size) if need_start else None
+                    return found, size, start, 0, follow.BY
+                applog.warn("follow found %d points; trying the colour tracker", len(found))
+                sizes.clear()
             pts = box_track.track_box(path, lo, hi, seed_box, seed_t=t_seed,
                                       progress=progress, sizes=sizes, area=area, walk=walk)
             if not pts:
@@ -1482,10 +1493,10 @@ class MainWindow(QMainWindow):
             # them here so that is no longer true of whichever tracker ended up running.
             pts, held = faultlines.hold_inside(pts or [], area, walk)
             start = topdown_track.movement_start(path, pts, size) if need_start and pts else None
-            return pts, size, start, held
+            return pts, size, start, held, by
 
         def done(res):
-            pts, size, start, held = res
+            pts, size, start, held, by = res
             applog.step("box tracking done", points=len(pts or []), size=f"{size:.3f}", held=held)
             if pts and held:
                 applog.warn("%d of %d tracked points fell outside the drawn limits", held, len(pts))
@@ -1507,15 +1518,28 @@ class MainWindow(QMainWindow):
                 return
 
             def apply(tr):
-                if pts[0][0] >= t_seed - 0.01:      # traced forwards only: keep what came before
+                if by == follow.BY:
+                    tr.trace = follow.merge(tr.trace, tr.trace_by, pts)
+                elif pts[0][0] >= t_seed - 0.01:      # traced forwards only: keep what came before
                     tr.trace = [q for q in tr.trace if q[0] < t_seed] + list(pts)
                 else:
                     tr.trace = list(pts)
+                tr.trace_by = by
                 tr.trace_size = size
                 if start is not None and tr.beep_time is None:
                     tr.beep_time = max(0.0, start - 0.2)
             self._edit(apply)
             msg = f"Shooter traced from {pts[0][0]:.1f} s to {pts[-1][0]:.1f} s."
+            now = self.active_track()
+            if by == follow.BY and now is not None and now.trace:
+                holes = follow.breaks(now.trace)
+                if now.trace[0][0] > lo + 1.0:
+                    holes.insert(0, (lo, now.trace[0][0]))
+                if now.trace[-1][0] < hi - 1.0:
+                    holes.append((now.trace[-1][0], hi))
+                if holes:
+                    msg += (" Not found " + ", ".join(f"{a:.1f}–{b:.1f} s" for a, b in holes[:4])
+                            + ": the line is broken there. Draw a box at one of those moments to fill it in.")
             if start is not None and need_start:
                 msg += (f"\n\nNo start beep in this video, so the start signal was set from the shooter's first "
                         f"movement at {start:.2f} s (start = {max(0.0, start - 0.2):.2f} s). Check it: scrub to "

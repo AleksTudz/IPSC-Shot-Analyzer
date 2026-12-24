@@ -13,9 +13,19 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ---
 
-## [Unreleased]
+## [1.34.0] - 2026-12-24
+
+### Changed
+- **New tracker for top-down footage.** The old one worked only when the box was drawn at a lucky
+  moment. On the reference drone clip, marked by eye once a second and started from ten different
+  moments, the new one is on the shooter at 158 of 160 marks. It is OpenCV's CSRT, already in the
+  app, plus a check for having lost the shooter. All tuning so far is from that one clip.
+- **When the shooter is lost, the line breaks** instead of jumping to whatever is found next. The
+  app says where the gaps are, and a box drawn in a gap fills it and keeps the rest.
 
 ### Fixed
+- Drawn fault lines and paths now limit every tracker, not only the top-down one.
+- Switching on verbose logging from the Help menu no longer raises an error.
 - **A split you can read the moment it lands.** With split animation on, the newest row slid
   half a row down, dimmed to a third of its brightness and sat behind a solid red band while
   it arrived. Scrubbing the preview drops most frames and the pulse lasts a couple of hundred
