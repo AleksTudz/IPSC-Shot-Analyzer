@@ -13,6 +13,17 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ---
 
+## [1.33.1] - 2026-12-24
+
+### Fixed
+- **The trace now ends where the shooter is, not where the last sample was.** The marker over
+  the shooter is placed by interpolating between samples; the path was drawn from the samples
+  alone and stopped at the newest one at or before the current moment. At twelve samples a
+  second that left the line up to a whole sample behind the marker - tens of pixels on a
+  moving shooter - so the marker sat on them while the line stopped short.
+
+---
+
 ## [1.33.0] - 2026-12-24
 
 ### Added
