@@ -183,10 +183,16 @@ def render(intro, w: int, h: int, prog: float = 1.0, style=None) -> QImage:
             x, y, iw, ih = place(src.width(), src.height(), w, h, fit,
                                  float(_get(intro, "image_scale", 1.0)), ax, ay)
             if kind != "none":
-                # the animation rides on top of the placement rather than replacing it
+                # The animation enlarges the picture and slides it about; the placement decides
+                # which part of it is on screen. Feeding the animation's zoom back through
+                # place() keeps that anchor as the picture grows - scaling the already-placed
+                # box instead would pin its top-left corner and drift the zoom into it.
                 ox, oy, ow, oh = _image_transform(kind, max(0.0, min(1.0, prog)), w, h, 1.0)
-                x, y = x + (ox - (w - ow) / 2), y + (oy - (h - oh) / 2)
-                iw, ih = iw * (ow / max(1.0, w)), ih * (oh / max(1.0, h))
+                x, y, iw, ih = place(src.width(), src.height(), w, h, fit,
+                                     float(_get(intro, "image_scale", 1.0)) * (ow / max(1.0, w)),
+                                     ax, ay)
+                x += (ox + ow / 2) - w / 2
+                y += (oy + oh / 2) - h / 2
             scaled = src.scaled(max(2, int(iw)), max(2, int(ih)),
                                 Qt.IgnoreAspectRatio, Qt.SmoothTransformation)
             p.drawImage(QPointF(x, y), scaled)

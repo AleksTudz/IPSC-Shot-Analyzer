@@ -89,3 +89,32 @@ with tempfile.TemporaryDirectory() as d:
     assert misfits("", 1920, 1080) is False
     assert misfits(os.path.join(d, "nope.png"), 1920, 1080) is False
 print("asking: only when the shapes genuinely differ, never for a picture that already fits")
+
+# --- the defaults must render exactly as they did before this was added ----------------------
+# Old behaviour was: scale the picture to fill (or fit) the frame, then centre the overflow.
+# place() with the default anchor has to agree with that, or every match made before today
+# opens looking different.
+for fit_mode, expand in (("cover", True), ("contain", False)):
+    k = (max(W / SRC_W, H / SRC_H) if expand else min(W / SRC_W, H / SRC_H))
+    was_w, was_h = SRC_W * k, SRC_H * k
+    was_x, was_y = (W - was_w) / 2, (H - was_h) / 2      # centred, as the old code drew it
+    now = place(SRC_W, SRC_H, W, H, fit_mode)
+    assert abs(now[0] - was_x) < 0.01 and abs(now[1] - was_y) < 0.01, (fit_mode, now, was_x, was_y)
+    assert abs(now[2] - was_w) < 0.01 and abs(now[3] - was_h) < 0.01, (fit_mode, now)
+print("defaults unchanged: existing matches open exactly as before")
+
+# --- a zoom has to grow about its anchor, not crawl towards a corner -------------------------
+# Growing the picture while its top-left stays put would walk the subject off into that corner.
+def centre_at(scale, ax=0.5, ay=0.5):
+    x, y, iw, ih = place(SRC_W, SRC_H, W, H, "cover", scale, ax, ay)
+    return x + iw / 2, y + ih / 2
+
+c1, c2 = centre_at(1.0), centre_at(1.4)
+assert abs(c1[0] - c2[0]) < 0.01 and abs(c1[1] - c2[1]) < 0.01, (c1, c2)
+print(f"centred zoom holds its centre at ({c1[0]:.0f},{c1[1]:.0f}) from 1.0x to 1.4x")
+
+# anchored to an edge, that edge is what stays put as it grows
+a1 = place(SRC_W, SRC_H, 1080, 1920, "cover", 1.0, 0.0, 0.5)
+a2 = place(SRC_W, SRC_H, 1080, 1920, "cover", 1.6, 0.0, 0.5)
+assert a1[0] == a2[0] == 0.0, (a1, a2)
+print("anchored to the left edge, that edge stays at x=0 through the zoom")
