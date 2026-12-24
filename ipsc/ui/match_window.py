@@ -633,9 +633,12 @@ class MatchWindow(QMainWindow):
         self.intro_img.textEdited.connect(lambda t: self._intro_set("image", t.strip()))
         pick = QPushButton("Choose…")
         pick.clicked.connect(self._pick_image)
+        fitbtn = QPushButton("Fit…")
+        fitbtn.setToolTip("See the cover in every export format and choose how it is fitted")
+        fitbtn.clicked.connect(lambda: self._fit_cover(self.intro_img.text().strip(), force=True))
         clear = QPushButton("Clear")
         clear.clicked.connect(lambda: (self.intro_img.setText(""), self._intro_set("image", "")))
-        f.addRow("Picture", row(self.intro_img, pick, clear))
+        f.addRow("Picture", row(self.intro_img, pick, fitbtn, clear))
 
         self.img_fit = combo(IMAGE_FITS, 130)
         self.img_fit.currentIndexChanged.connect(
@@ -856,9 +859,38 @@ class MatchWindow(QMainWindow):
     def _pick_image(self):
         f, _ = QFileDialog.getOpenFileName(self, "Title card picture", self.m.base_dir or "",
                                            "Pictures (*.png *.jpg *.jpeg *.webp);;All files (*)")
-        if f:
-            self.intro_img.setText(f)
-            self._intro_set("image", f)
+        if not f:
+            return
+        self.intro_img.setText(f)
+        self._intro_set("image", f)
+        self._fit_cover(f)
+
+    def _fit_cover(self, path: str, force: bool = False):
+        """Ask how a picture that is not the frame's shape should meet it.
+
+        Only when it does not fit: a picture already the right shape has nothing to decide,
+        and a dialog for it would be in the way. Pressing Cancel leaves whatever was set
+        before, so this can be dismissed without changing anything. `force` is the "Fit…"
+        button, which opens it on demand however well the picture fits.
+        """
+        from ..match_export import spec_for
+        from .cover_dialog import CoverFitDialog, misfits
+        if not path or not os.path.exists(path):
+            return
+        w, h, _fps = spec_for(self.m)
+        if not force and not misfits(path, w, h):
+            return
+        i = self.m.intro
+        dlg = CoverFitDialog(path, getattr(i, "image_fit", "cover"), float(getattr(i, "image_scale", 1.0)),
+                             float(getattr(i, "image_x", 0.5)), float(getattr(i, "image_y", 0.5)), self)
+        if dlg.exec() != QDialog.Accepted:
+            return
+        fit, scale, ax, ay = dlg.values()
+        self._intro_set("image_fit", fit)
+        self._intro_set("image_scale", scale)
+        self._intro_set("image_x", ax)
+        self._intro_set("image_y", ay)
+        self._refresh()
 
     def _add_logos(self):
         """Several at once: a sponsor row is rarely one picture."""

@@ -15,6 +15,23 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [1.32.1] - 2026-12-24
 
+### Added
+- **The app asks how a cover picture should meet the frame, instead of silently cropping it.**
+  A photograph is rarely the shape of the film it opens. Pick a cover whose shape differs from
+  the export format and a dialog opens showing that picture as it will actually come out, in
+  both shapes a match can be exported as - landscape 16:9 and vertical 9:16 - side by side,
+  each with its frame edge marked and thirds drawn to judge the crop against. The choice is
+  crop to fill, fit inside, stretch, or position by hand, with zoom and a left-right and
+  up-down position for the part worth keeping. A wide team photo survives a 16:9 crop and
+  loses half its people at 9:16, which is the sort of thing only visible by looking, so the
+  question is asked at the point the picture is chosen rather than discovered after an export.
+  A picture already the right shape has nothing to decide and is not interrupted; a "Fit…"
+  button next to the picture opens the same dialog whenever you want it.
+- The cover can now be panned, not only zoomed. Choosing which part of an oversized picture
+  survives was previously impossible - it was always the middle - so a subject off to one
+  side could not be kept. The placement arithmetic is shared between the preview and the
+  export, so what the dialog shows is what is rendered.
+
 ### Fixed
 - **The splits panel retracted and reappeared on every shot, in exports but not in the
   preview.** It was taking part in two animations that move a whole element: the intro, which

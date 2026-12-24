@@ -112,8 +112,13 @@ class Intro:
     text_anim: str = "fade"    # see ipsc/intro_card.TEXT_ANIMS
     anim_ms: int = 700         # how long the words take to arrive, and to leave
     # the picture behind them
-    image_fit: str = "cover"   # cover / contain / stretch
+    image_fit: str = "cover"   # cover / contain / stretch / manual
     image_scale: float = 1.0
+    # Which part of the picture to keep when it is bigger than the frame, as a fraction of
+    # the overflow: 0.5 is the middle, 0 the left or top edge, 1 the right or bottom. Only
+    # does anything when there is overflow to choose from - that is, not for "contain".
+    image_x: float = 0.5
+    image_y: float = 0.5
     image_anim: str = "none"   # see ipsc/intro_card.IMAGE_ANIMS
     image_dim: float = 0.45
     # Sponsors and the like: a row of logos along the card, laid out for you rather than

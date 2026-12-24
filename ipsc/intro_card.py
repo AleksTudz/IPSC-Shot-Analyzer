@@ -49,7 +49,8 @@ IMAGE_ANIMS = [
     ("pan_down", "Pan down"),
 ]
 
-IMAGE_FITS = [("cover", "Fill the frame"), ("contain", "Fit inside"), ("stretch", "Stretch")]
+IMAGE_FITS = [("cover", "Crop to fill"), ("contain", "Fit inside"), ("stretch", "Stretch"),
+              ("manual", "Position by hand")]
 
 FONTS = [("", "Theme font"), ("Barlow Condensed", "Barlow Condensed"),
          ("Arial", "Arial"), ("Georgia", "Georgia"), ("Courier New", "Courier New"),
@@ -127,11 +128,28 @@ def _image_transform(kind: str, prog: float, w: int, h: int, scale: float):
     return x, y, iw, ih
 
 
-def _fitted(img: QImage, w: int, h: int, fit: str) -> QImage:
+def place(src_w: int, src_h: int, w: int, h: int, fit: str,
+          scale: float = 1.0, ax: float = 0.5, ay: float = 0.5):
+    """Where a picture of this size lands on a frame of that size: (x, y, width, height).
+
+    Separate from the drawing so the same arithmetic answers "how will this look" for a
+    preview, and so it can be tested without painting anything. `ax` and `ay` choose which
+    part survives when the picture is wider or taller than the frame: 0.5 keeps the middle,
+    0 the left or top edge, 1 the right or bottom.
+    """
+    if src_w <= 0 or src_h <= 0:
+        return 0.0, 0.0, float(w), float(h)
+    s = max(0.05, float(scale or 1.0))
     if fit == "stretch":
-        return img.scaled(w, h, Qt.IgnoreAspectRatio, Qt.SmoothTransformation)
-    mode = Qt.KeepAspectRatio if fit == "contain" else Qt.KeepAspectRatioByExpanding
-    return img.scaled(w, h, mode, Qt.SmoothTransformation)
+        iw, ih = w * s, h * s
+    else:
+        cover = fit != "contain"
+        k = max(w / src_w, h / src_h) if cover else min(w / src_w, h / src_h)
+        iw, ih = src_w * k * s, src_h * k * s
+    # the overflow is what there is to choose from; with none, the picture is centred
+    x = -(iw - w) * max(0.0, min(1.0, ax)) if iw > w else (w - iw) / 2
+    y = -(ih - h) * max(0.0, min(1.0, ay)) if ih > h else (h - ih) / 2
+    return x, y, iw, ih
 
 
 def _get(intro, name, default):
@@ -161,10 +179,17 @@ def render(intro, w: int, h: int, prog: float = 1.0, style=None) -> QImage:
         if not src.isNull():
             fit = _get(intro, "image_fit", "cover")
             kind = _get(intro, "image_anim", "none")
-            x, y, iw, ih = _image_transform(kind, max(0.0, min(1.0, prog)), w, h,
-                                            float(_get(intro, "image_scale", 1.0)))
-            scaled = _fitted(src, max(2, int(iw)), max(2, int(ih)), fit)
-            p.drawImage(QPointF(x + (iw - scaled.width()) / 2, y + (ih - scaled.height()) / 2), scaled)
+            ax, ay = float(_get(intro, "image_x", 0.5)), float(_get(intro, "image_y", 0.5))
+            x, y, iw, ih = place(src.width(), src.height(), w, h, fit,
+                                 float(_get(intro, "image_scale", 1.0)), ax, ay)
+            if kind != "none":
+                # the animation rides on top of the placement rather than replacing it
+                ox, oy, ow, oh = _image_transform(kind, max(0.0, min(1.0, prog)), w, h, 1.0)
+                x, y = x + (ox - (w - ow) / 2), y + (oy - (h - oh) / 2)
+                iw, ih = iw * (ow / max(1.0, w)), ih * (oh / max(1.0, h))
+            scaled = src.scaled(max(2, int(iw)), max(2, int(ih)),
+                                Qt.IgnoreAspectRatio, Qt.SmoothTransformation)
+            p.drawImage(QPointF(x, y), scaled)
             dim = float(_get(intro, "image_dim", 0.45))
             if dim > 0:
                 p.fillRect(QRectF(0, 0, w, h), QColor(0, 0, 0, int(255 * max(0.0, min(1.0, dim)))))
