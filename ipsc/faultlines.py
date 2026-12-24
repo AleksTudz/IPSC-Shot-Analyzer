@@ -108,3 +108,68 @@ def detect(frame: np.ndarray, band: float = BAND) -> Optional[List[Tuple[float, 
     if len(poly) < 3:
         return None
     return [(float(p[0][0]) / w, float(p[0][1]) / h) for p in poly]
+
+
+# How far outside a drawn limit a point may still sit, as a fraction of the frame. The drone
+# drifts a little and a drawn line is drawn by hand, so a hard edge would clip honest samples.
+MARGIN = 0.02
+
+# How wide the walked path is taken to be, as a fraction of the frame. Matches box_track.
+PATH_W = 0.075
+
+
+def limit_mask(area, walk, n: int = 1000) -> Optional[np.ndarray]:
+    """The ground the shooter is allowed to be on, as a square mask in normalised coordinates.
+
+    `area` is the inside of the fault lines and `walk` the line or lines they can walk along.
+    Where both are given the tighter of the two wins, which is the path. Returns None when
+    nothing was drawn, which means no limit rather than no ground.
+    """
+    regions = regions_of(area)
+    walks = regions_of(walk, min_pts=2)
+    if not regions and not walks:
+        return None
+    m = None
+    if regions:
+        m = np.zeros((n, n), np.uint8)
+        for r in regions:
+            cv2.fillPoly(m, [np.array([[int(round(x * n)), int(round(y * n))] for x, y in r],
+                                      np.int32)], 255)
+    if walks:
+        w = np.zeros((n, n), np.uint8)
+        for line in walks:
+            cv2.polylines(w, [np.array([[int(round(x * n)), int(round(y * n))] for x, y in line],
+                                       np.int32)], False, 255, max(1, int(round(PATH_W * n))))
+        m = w if m is None else cv2.bitwise_and(m, w)
+    pad = max(1, int(round(MARGIN * n)) * 2 + 1)
+    return cv2.dilate(m, np.ones((pad, pad), np.uint8))
+
+
+def hold_inside(pts, area, walk):
+    """Keep a trace inside the drawn limits by holding still, the way the tracker itself does.
+
+    A sample outside the fault lines is not a shooter who stepped out, it is the trace having
+    been handed to something else - the RO, a rock, a patch of gravel. The honest answer is the
+    last place the shooter was known to be, not the place the tracker wandered off to. Returns
+    the trace and how many samples had to be held.
+    """
+    m = limit_mask(area, walk)
+    if m is None or not pts:
+        return list(pts), 0
+    n = m.shape[0]
+
+    def ok(x, y):
+        return bool(m[int(np.clip(round(y * n), 0, n - 1)), int(np.clip(round(x * n), 0, n - 1))])
+
+    out, held, last = [], 0, None
+    for p in pts:
+        t, x, y = p[0], p[1], p[2]
+        if ok(x, y):
+            last = (x, y)
+        elif last is not None:
+            x, y = last
+            held += 1
+        else:
+            held += 1           # before the first good sample there is nothing to hold at
+        out.append((t, x, y) + tuple(p[3:]))
+    return out, held

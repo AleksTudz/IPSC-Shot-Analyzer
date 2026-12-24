@@ -1392,22 +1392,40 @@ class MainWindow(QMainWindow):
                 pts = detect.track_shooter(path, t0, end, seed_box, progress)
                 bw, bh = (seed_box[2], seed_box[3]) if len(seed_box) >= 4 else (0.0, 0.0)
                 sizes = [max(bh, bw * info.width / max(1, info.height))] if bh > 0.01 else []
-            return pts, (float(np.median(sizes)) if sizes else 0.0)
+            # The limits the user drew are binding here too. Only the top-down tracker ever
+            # consulted them, so on every other path the trace sailed straight through the
+            # fault lines and redrawing them changed nothing at all.
+            pts, held = faultlines.hold_inside(
+                pts or [], list(getattr(t, "shoot_area", []) or []),
+                list(getattr(t, "shoot_path", []) or []))
+            return pts, (float(np.median(sizes)) if sizes else 0.0), held
 
         def done(res):
-            pts, size = res
+            pts, size, held = res
 
             def apply(tr):
                 tr.trace = [q for q in tr.trace if q[0] < t0] + list(pts)
                 if size > 0:
                     tr.trace_size = size
             self._edit(apply)
-            if pts and pts[-1][0] < end - 0.5:
+            if pts and held > len(pts) * 0.4:
+                # Most of the trace landed outside the drawn limits. The tracker that honours
+                # them properly is the top-down one, and it only runs when the camera is set
+                # to top-down; on any other setting this is all that holds the trace in.
+                QMessageBox.warning(
+                    self, "Tracking",
+                    f"{held} of {len(pts)} tracked points fell outside the limits you drew, so "
+                    "they were held at the last known position.\n\nIf this is straight-down "
+                    "footage, set the stage to Top-down and track again: that tracker searches "
+                    "only inside the lines, instead of being pulled back inside afterwards.")
+            elif pts and pts[-1][0] < end - 0.5:
                 QMessageBox.information(self, "Tracking",
                                         f"Lost the shooter at {pts[-1][0]:.2f} s. Scrub there and draw "
                                         "a box around the shooter to continue the trace.")
             elif label:
                 self.statusBar().showMessage(label, 10000)
+            if held:
+                applog.step("tracking", held_inside=held, of=len(pts))
         self._run(job, done, "Tracking shooter…")
 
     def _run_topdown_tracking(self, t, i, t_seed, seed_box):
