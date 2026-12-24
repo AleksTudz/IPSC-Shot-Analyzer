@@ -440,7 +440,7 @@ class MainWindow(QMainWindow):
         applog.setup(bool(on))
         if on:
             applog.info("verbose logging switched on from the Help menu")
-        self.status.showMessage(
+        self.statusBar().showMessage(          # there is no self.status; this threw every time
             f"Verbose logging {'on' if on else 'off'} — {applog.log_path()}", 8000)
 
     def open_log_folder(self):
