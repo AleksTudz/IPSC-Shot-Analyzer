@@ -10,6 +10,7 @@ class VideoView(QWidget):
     roiSelected = Signal(float, float, float, float)
     pointClicked = Signal(float, float)
     areaDrawn = Signal(list)          # the shooting area, as normalised (x, y) corners
+    pathDrawn = Signal(list)          # a line the shooter walks, as normalised (x, y) points
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -21,7 +22,9 @@ class VideoView(QWidget):
         self._p1 = None
         self.area_mode = False
         self._pts: list = []
-        self.area: list = []          # the stage's fault lines, once drawn, kept on screen
+        self.area_closed = True
+        self.area: list = []          # the stage's drawn regions, kept on screen
+        self.paths: list = []         # and the lines walked inside them
         self.message = "File ▸ New stage… to start"
 
     def set_image(self, img: QImage):
@@ -37,8 +40,14 @@ class VideoView(QWidget):
         self.update()
 
     def set_area_mode(self, on: bool,
-                      hint: str = "Click round the shooting area – Enter to close, Esc to cancel"):
-        """Trace the fault lines: a shooter is always inside them, so the trace can be too."""
+                      hint: str = "Click round the shooting area – Enter to close, Esc to cancel",
+                      closed: bool = True):
+        """Trace the fault lines, or the line walked inside them.
+
+        Closed gives a region - the ground a competitor may use. Open gives a path, which the
+        tracker gives a width: tighter again, because it is where they will actually go.
+        """
+        self.area_closed = closed
         self.area_mode = on
         self.box_hint = hint
         self._pts = []
@@ -47,8 +56,13 @@ class VideoView(QWidget):
             self.setFocus()
         self.update()
 
-    def set_area(self, pts: list):
-        self.area = list(pts or [])
+    def set_area(self, regions: list):
+        """Every region the shooter may be in - a stage can have more than one."""
+        self.area = [list(r) for r in (regions or []) if len(r) >= 3]
+        self.update()
+
+    def set_paths(self, paths: list):
+        self.paths = [list(r) for r in (paths or []) if len(r) >= 2]
         self.update()
 
     def _to_norm(self, pt) -> tuple:
@@ -62,11 +76,13 @@ class VideoView(QWidget):
 
     def _close_area(self):
         pts, self._pts = self._pts, []
-        self.area_mode = False
+        closed, self.area_mode = self.area_closed, False
         self.setCursor(Qt.ArrowCursor)
         self.update()
-        if len(pts) >= 3:
+        if closed and len(pts) >= 3:
             self.areaDrawn.emit(pts)
+        elif not closed and len(pts) >= 2:
+            self.pathDrawn.emit(pts)
 
     def image_rect(self) -> QRectF:
         if not self.img:
@@ -85,21 +101,29 @@ class VideoView(QWidget):
         else:
             p.setPen(QColor(150, 150, 150))
             p.drawText(self.rect(), Qt.AlignCenter, self.message)
-        if self.area and not self.area_mode:
-            # the stage outline stays visible, so it is obvious the limit is set
+        if self.area:
+            # the outlines stay visible, so it is obvious the limit is set and where it runs
             p.setPen(QPen(QColor(90, 210, 255, 150), 2, Qt.DashLine))
-            poly = [self._from_norm(q) for q in self.area]
-            for a, b in zip(poly, poly[1:] + poly[:1]):
-                p.drawLine(a, b)
+            for region in self.area:
+                poly = [self._from_norm(q) for q in region]
+                for a, b in zip(poly, poly[1:] + poly[:1]):
+                    p.drawLine(a, b)
+        if self.paths:
+            p.setPen(QPen(QColor(255, 215, 70, 170), 4))
+            for line in self.paths:
+                poly = [self._from_norm(q) for q in line]
+                for a, b in zip(poly, poly[1:]):
+                    p.drawLine(a, b)
         if self.area_mode:
-            p.setPen(QColor(90, 210, 255))
+            live = QColor(90, 210, 255) if self.area_closed else QColor(255, 215, 70)
+            p.setPen(live)
             p.drawText(QPointF(12, 22), getattr(self, "box_hint", ""))
             if self._pts:
                 poly = [self._from_norm(q) for q in self._pts]
-                p.setPen(QPen(QColor(90, 210, 255), 2))
+                p.setPen(QPen(live, 3 if not self.area_closed else 2))
                 for a, b in zip(poly, poly[1:]):
                     p.drawLine(a, b)
-                if len(poly) >= 3:
+                if self.area_closed and len(poly) >= 3:
                     p.setPen(QPen(QColor(90, 210, 255, 110), 2, Qt.DashLine))
                     p.drawLine(poly[-1], poly[0])
                 p.setPen(QPen(QColor(255, 255, 255), 1))

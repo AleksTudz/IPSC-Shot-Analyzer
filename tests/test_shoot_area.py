@@ -53,15 +53,23 @@ with tempfile.TemporaryDirectory() as d:
 
     box = ((SHOOTER[0] - 20) / W, (SHOOTER[1] - 40) / H, 40 / W, 80 / H)
 
-    def ran(area):
-        pts = track_box(clip, 0.0, float(SECS), box, seed_t=1.0, area=area)
+    def ran(area, walk=None):
+        pts = track_box(clip, 0.0, float(SECS), box, seed_t=1.0, area=area, walk=walk)
         assert pts, "the tracker returned nothing"
         late = [(p[1] * W, p[2] * H) for p in pts if p[0] > GONE_AT + 1.0]
         near = [np.hypot(x - DECOY[0], y - DECOY[1]) for x, y in late]
         return float(min(near)) if near else 1e9
 
+    # a stage with two places the shooter may stand: the decoy is in neither
+    SECOND = [(0.70, 0.25), (0.95, 0.25), (0.95, 0.60), (0.70, 0.60)]
+
+    # the line the shooter walks, which runs along their side of the fault line only
+    WALK = [(0.17, SHOOTER[1] / H), (0.45, SHOOTER[1] / H)]
+
     free = ran(None)
     held = ran(AREA)
+    two = ran([AREA, SECOND])
+    walked = ran(None, WALK)
     print(f"without the fault lines: closest approach to the decoy {free:.0f}px")
     print(f"with them:               closest approach to the decoy {held:.0f}px")
 
@@ -71,3 +79,17 @@ with tempfile.TemporaryDirectory() as d:
                        f"so this test is not exercising what it claims to")
     assert held > 110, f"the trace reached a decoy outside the fault lines ({held:.0f}px away)"
     print("the line decides: an identical, moving, nearby decoy outside it is never taken")
+
+    # Several regions behave like their union, not like the first one: adding a second place
+    # the shooter could stand must not re-admit the decoy, which is in neither.
+    print(f"with two regions:        closest approach to the decoy {two:.0f}px")
+    assert two > 110, f"a second region let the decoy back in ({two:.0f}px away)"
+    assert abs(two - held) < 60, (
+        f"adding an unrelated second region changed the trace ({held:.0f}px -> {two:.0f}px)")
+    print("two regions behave as their union: the decoy is in neither, so it is still refused")
+
+    # A drawn path is the tighter limit and stands on its own: no area, just the line the
+    # shooter walks, which the decoy is nowhere near.
+    print(f"with a walked path only: closest approach to the decoy {walked:.0f}px")
+    assert walked > 110, f"the decoy was taken despite being off the walked path ({walked:.0f}px)"
+    print("a path alone is enough: the decoy is not on it, so it is never taken")

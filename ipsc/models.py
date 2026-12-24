@@ -109,11 +109,17 @@ class Track:
     stop_time: Optional[float] = None       # manual "last shot is here" cut-off (source seconds)
     trace: List[Tuple[float, float, float]] = field(default_factory=list)  # (t, x_norm, y_norm)
     trace_size: float = 0.0               # shooter's typical size in the video, in frame heights
-    # The shooting area, as normalised (x, y) corners: the fault lines, traced once on the
-    # picture. A competitor is always inside them, so the trace never has to consider
-    # anything outside - which rules out most of the frame, the berms and the spoil heaps
-    # included, before any matching is attempted.
-    shoot_area: List[Tuple[float, float]] = field(default_factory=list)
+    # Where the shooter may be: the ground inside the fault lines, traced on the picture as
+    # one region or several, since a stage can have more than one place a competitor may
+    # stand. A competitor is always inside them, so the trace never has to consider anything
+    # outside - which rules out most of the frame, the berms and the spoil heaps included,
+    # before any matching is attempted. Read it through faultlines.regions_of(), which also
+    # accepts the single bare polygon that stages saved earlier today may hold.
+    shoot_area: List = field(default_factory=list)
+    # The line or lines the shooter actually walks, inside that area: a thin corridor rather
+    # than a region, and a much tighter constraint where it is drawn. Stored as polylines of
+    # normalised points; the tracker gives them a width.
+    shoot_path: List = field(default_factory=list)
     rejected: List[float] = field(default_factory=list)   # loud bangs ignored: no gun recoil (HUD)
     gun_roi: Optional[Tuple[float, float, float, float]] = None   # where the gun is in a HUD frame
     camera: str = ""                      # "hud" or "topdown"; "" = follow the stage's own type
@@ -253,7 +259,9 @@ class Project:
         for td in d.get("tracks", []):
             sh = Shooter(**td.pop("shooter", {}))
             td["trace"] = [tuple(x) for x in td.get("trace", [])]
-            td["shoot_area"] = [tuple(x) for x in td.get("shoot_area", [])]
+            for key in ("shoot_area", "shoot_path"):
+                td[key] = [[tuple(p) for p in r] if isinstance(r[0], (list, tuple)) else tuple(r)
+                           for r in td.get(key, []) if r]
             tracks.append(Track(shooter=sh, **td))
         assets = {}
         for k, a in d.get("assets", {}).items():

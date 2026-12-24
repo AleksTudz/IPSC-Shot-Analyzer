@@ -24,7 +24,7 @@ from typing import List, Optional, Tuple
 import cv2
 import numpy as np
 
-from . import applog
+from . import applog, faultlines
 from .media import iter_frames, probe
 
 WORK_W = 960
@@ -198,17 +198,29 @@ def _window2(cx: float, cy: float, pad_x: float, pad_y: float, w: int, h: int):
     return x0, y0, max(x0 + 4, x1), max(y0 + 4, y1)
 
 
+# How wide the walked path is taken to be, as a fraction of the frame. The line someone
+# draws is the route, not the width of a person's wanderings either side of it, so it is
+# given room: a competitor steps off the line to lean round a barricade and steps back.
+PATH_W = 0.075
+
+
 def track_box(path: str, t_start: float, t_end: float,
               box: Tuple[float, float, float, float], seed_t: float,
               progress=None, fps: float = FPS, sizes: Optional[list] = None,
               debug: Optional[list] = None,
-              area: Optional[list] = None) -> List[Tuple[float, float, float]]:
+              area: Optional[list] = None,
+              walk: Optional[list] = None) -> List[Tuple[float, float, float]]:
     """Follow the contents of `box` (normalised x, y, w, h) from seed_t, both ways.
 
-    `area` is the shooting area as normalised corners - the fault lines. A competitor is
-    always inside them, so nothing outside can be the shooter, whatever it looks like. It is
-    the cheapest and hardest constraint available here: it rules out the berms, the spoil
-    heaps and the bays either side before any matching is attempted.
+    `area` is the shooting area inside the fault lines, as normalised corners - either one
+    region or several, since a stage can have more than one place a competitor may stand. A
+    competitor is always inside them, so nothing outside can be the shooter, whatever it
+    looks like. It is the cheapest and hardest constraint available here: it rules out the
+    berms, the spoil heaps and the bays either side before any matching is attempted.
+
+    `walk` is the line or lines the shooter actually walks inside that area, given a width
+    here. Where both are drawn the tighter of the two wins, which is the path: the area says
+    where a competitor is allowed to be, the path says where they will actually go.
 
     Returns (time, x, y) with x and y normalised to the frame, as the old tracker did, so the
     rest of the app does not care which of the two produced the trace.
@@ -270,13 +282,26 @@ def track_box(path: str, t_start: float, t_end: float,
     # the fault lines, as a mask in working pixels, with a little margin: the drone drifts a
     # few pixels over a run, and a competitor may stand with a foot right on the line
     area_mask = None
-    if area and len(area) >= 3:
-        poly = np.array([[int(round(x * W)), int(round(y * H))] for x, y in area], np.int32)
+    regions = faultlines.regions_of(area)
+    walks = faultlines.regions_of(walk, min_pts=2)      # two points is a path; three is a region
+    if regions:
         area_mask = np.zeros((H, W), np.uint8)
-        cv2.fillPoly(area_mask, [poly], 255)
+        for poly in regions:
+            cv2.fillPoly(area_mask, [np.array([[int(round(x * W)), int(round(y * H))]
+                                               for x, y in poly], np.int32)], 255)
         pad = max(5, int(0.025 * W)) | 1
         area_mask = cv2.dilate(area_mask, np.ones((pad, pad), np.uint8))
-        applog.step("box tracking", area_corners=len(area),
+    if walks:
+        thick = max(7, int(PATH_W * W))
+        walk_mask = np.zeros((H, W), np.uint8)
+        for line in walks:
+            cv2.polylines(walk_mask, [np.array([[int(round(x * W)), int(round(y * H))]
+                                                for x, y in line], np.int32)],
+                          False, 255, thick, lineType=cv2.LINE_8)
+        # both drawn: the tighter wins, and the path is the tighter
+        area_mask = walk_mask if area_mask is None else cv2.bitwise_and(area_mask, walk_mask)
+    if area_mask is not None:
+        applog.step("box tracking", areas=len(regions), paths=len(walks),
                     area_share=round(float((area_mask > 0).mean()), 3))
 
     lag = max(1, int(round(0.30 * fps)))
