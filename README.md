@@ -8,6 +8,10 @@ with the score.
 Everything runs on your own computer: no account, no upload, no internet connection needed (the only
 optional online feature is fetching your results from Shoot'n Score It).
 
+[Download a build](https://github.com/AleksTudz/IPSC-Shot-Analyzer/releases/latest) ·
+[What changed](CHANGELOG.md) ·
+[Known issues and what's planned](https://github.com/AleksTudz/IPSC-Shot-Analyzer/issues)
+
 ![modes](https://img.shields.io/badge/modes-HUD%20%7C%20top--down%20%7C%20side--by--side-informational)
 ![python](https://img.shields.io/badge/python-3.15-blue)
 ![platform](https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-lightgrey)
