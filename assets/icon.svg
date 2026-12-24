@@ -4,43 +4,26 @@
       <stop offset="0" stop-color="#1b2430"/>
       <stop offset="1" stop-color="#0c1117"/>
     </linearGradient>
-    <linearGradient id="amber" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0" stop-color="#ffc766"/>
-      <stop offset="1" stop-color="#f09410"/>
-    </linearGradient>
-    <mask id="cutplay">
-      <rect x="0" y="0" width="512" height="512" fill="#fff"/>
-      <!-- play triangle knocked out of the target, so the mark reads as "video" at any size -->
-      <path d="M214 176 L214 336 L348 256 Z" fill="#000"/>
-    </mask>
   </defs>
 
   <rect x="0" y="0" width="512" height="512" rx="114" fill="url(#bg)"/>
   <rect x="7" y="7" width="498" height="498" rx="108" fill="none" stroke="#2a3542" stroke-width="6"/>
 
-  <!-- the competition target silhouette: instantly readable as shooting -->
-  <g mask="url(#cutplay)">
-    <path d="M256 74
-             L372 112 L404 196 L404 300 L372 384 L256 438
-             L140 384 L108 300 L108 196 L140 112 Z"
-          fill="url(#amber)"/>
+  <!-- the IPSC target of the result screen: D, C and A, in the same colours -->
+  <g stroke="#0a0a0a" stroke-opacity="0.8" stroke-width="7" stroke-linejoin="round">
+    <polygon points="197.0,34.0 315.0,34.0 430.7,181.4 430.7,330.6 315.0,478.0 197.0,478.0 81.3,330.6 81.3,181.4" fill="#C9824A"/>
+    <polygon points="197.0,34.0 315.0,34.0 371.3,181.4 371.3,296.0 294.4,384.3 217.6,384.3 140.7,296.0 140.7,181.4" fill="#D9B85C"/>
+    <polygon points="237.1,54.9 274.9,54.9 314.0,179.2 314.0,248.5 274.9,303.5 237.1,303.5 198.0,248.5 198.0,179.2" fill="#6FA35A"/>
   </g>
 
-  <!-- sight brackets, the same language as the result screen -->
-  <g stroke="#ffc766" stroke-width="15" stroke-linecap="square" fill="none" opacity="0.92">
-    <path d="M96 150 L96 104 L142 104"/>
-    <path d="M416 150 L416 104 L370 104"/>
-    <path d="M96 362 L96 408 L142 408"/>
-    <path d="M416 362 L416 408 L370 408"/>
-  </g>
-
-  <!-- a timing tick on each flank: this tool is about the clock as much as the hits -->
-  <g fill="#ffc766" opacity="0.55">
-    <rect x="62" y="236" width="26" height="8" rx="4"/>
-    <rect x="424" y="236" width="26" height="8" rx="4"/>
-    <rect x="62" y="268" width="16" height="8" rx="4"/>
-    <rect x="434" y="268" width="16" height="8" rx="4"/>
-    <rect x="62" y="204" width="16" height="8" rx="4"/>
-    <rect x="434" y="204" width="16" height="8" rx="4"/>
+  <!-- a group in the A zone, as the end screen punches them. Three on a diagonal, not two
+       side by side: a symmetric pair inside a narrow zone reads as a pair of eyes. -->
+  <g>
+    <circle cx="242.0" cy="145.0" r="18.2" fill="#120f0e"/>
+    <circle cx="242.0" cy="145.0" r="18.2" fill="none" stroke="#ffecbe" stroke-opacity="0.45" stroke-width="7.6"/>
+    <circle cx="270.7" cy="173.9" r="18.2" fill="#120f0e"/>
+    <circle cx="270.7" cy="173.9" r="18.2" fill="none" stroke="#ffecbe" stroke-opacity="0.45" stroke-width="7.6"/>
+    <circle cx="249.7" cy="207.2" r="18.2" fill="#120f0e"/>
+    <circle cx="249.7" cy="207.2" r="18.2" fill="none" stroke="#ffecbe" stroke-opacity="0.45" stroke-width="7.6"/>
   </g>
 </svg>

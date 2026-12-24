@@ -30,6 +30,10 @@ PrivilegesRequired=lowest
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 UninstallDisplayIcon={app}\{#AppExe}
+; The Setup .exe carries the app's own icon. Without this it ships with Inno's generic
+; installer icon, so the thing in the downloads folder looks like nothing to do with us -
+; which matters most for an unsigned installer people are already being warned about.
+SetupIconFile=..\assets\icon.ico
 ; the payload is large; show the person what is happening
 SetupLogging=yes
 
