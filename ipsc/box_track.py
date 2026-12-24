@@ -270,37 +270,69 @@ def track_box(path: str, t_start: float, t_end: float,
                 if ga.shape == gb.shape and ga.size:
                     mv = cv2.GaussianBlur(cv2.absdiff(ga, gb), (0, 0), 2.0)
 
-            thr = max(60, int(bp.max() * 0.45))
-            mask = (bp >= thr).astype(np.uint8) * 255
-            mask = cv2.morphologyEx(mask, cv2.MORPH_OPEN, np.ones((3, 3), np.uint8))
-            mask = cv2.morphologyEx(mask, cv2.MORPH_CLOSE, np.ones((7, 7), np.uint8))
-            n, lbl, st, cen = cv2.connectedComponentsWithStats(mask, 8)
+            # Motion proposes, colour disposes.
+            #
+            # Candidates used to come from colour alone, with movement worth a fifth of the
+            # score and never allowed to decide. On a shooter in a white shirt over sunlit
+            # grey gravel that cannot work: every lit stone is "the pale thing", and once the
+            # trace settles on one it matches perfectly for ever, because a rock is an
+            # extremely stable thing to look at. Measured on the clip that prompted this, it
+            # held the shooter for nine seconds and then sat on the same patch of gravel for
+            # the remaining eleven while he walked the length of the bay.
+            #
+            # So the question asked first is now "what moved?", and colour only chooses
+            # between the things that did. A rock cannot be a candidate, because a rock does
+            # not move. Nothing moved at all means the shooter is standing still to shoot,
+            # and the answer is to stay where they are - not to go looking.
             best, score = None, 0.0
-            for i in range(1, n):
-                x, y, w, h, a = (int(v) for v in st[i])
-                if a < 0.18 * area0 or a > 6.0 * area0:
-                    continue                       # the wrong size to be this person
-                piece = lbl[y:y + h, x:x + w] == i
-                look = float(bp[y:y + h, x:x + w][piece].mean()) / 255.0
-                # shape: both how big the blob is and whether it is the same shape of thing -
-                # a person who was twice as tall as wide still is, whichever way they turn
-                asp = h / max(1.0, float(w))
-                shape = (min(a, area0) / max(a, area0)) * \
-                        (min(asp, aspect0) / max(asp, aspect0, 1e-3))
-                d = float(np.hypot(cen[i][0] + x0 - px, cen[i][1] + y0 - py))
-                # A leash, not a discount. This used to only scale the score down, and never
-                # below 0.35 of it, so something bright enough at the very edge of the window
-                # still beat the threshold and the trace jumped to it. Nothing further away
-                # than the person could have travelled is a candidate at all.
-                if d > max(1.6 * max(wid, hei), reach) * grow:
-                    continue
-                near = 1.0 / (1.0 + (d / max(1.0, 0.5 * (pad_x + pad_y))) ** 2)
-                moving = 0.0
-                if mv is not None:
-                    moving = min(1.0, float(mv[y:y + h, x:x + w][piece].mean()) / 24.0)
-                s = (0.55 * look + 0.25 * shape + 0.20 * moving) * (0.35 + 0.65 * near)
-                if s > score:
-                    score, best = s, (cen[i][0] + x0, cen[i][1] + y0, a, (x, y, w, h))
+            if mv is not None:
+                floor = max(5.0, float(np.median(mv)) * 2.5 + 3.5)
+                mask = (mv >= max(floor, float(mv.max()) * 0.30)).astype(np.uint8) * 255
+                mask = cv2.morphologyEx(mask, cv2.MORPH_CLOSE, np.ones((9, 9), np.uint8))
+                mask = cv2.morphologyEx(mask, cv2.MORPH_OPEN, np.ones((3, 3), np.uint8))
+                n, lbl, st, cen = cv2.connectedComponentsWithStats(mask, 8)
+                thr_c = max(50, int(bp.max() * 0.40))
+                for i in range(1, n):
+                    x, y, w, h, a = (int(v) for v in st[i])
+                    # A walking person smears over where they were and where they are, so the
+                    # moving region is bigger than the body and is judged loosely here. The
+                    # body itself is picked out of it below, and judged strictly.
+                    if a < 0.10 * area0 or a > 14.0 * area0:
+                        continue
+                    region = lbl[y:y + h, x:x + w] == i
+                    bpr = bp[y:y + h, x:x + w]
+                    piece = region & (bpr >= thr_c)
+                    pa = int(piece.sum())
+                    if pa < max(8, int(0.10 * area0)):
+                        continue              # something moved, but none of it looks like them
+                    ys_, xs_ = np.nonzero(piece)
+                    # named ex/ey, not bx/bw: bx, by, bw and bh are the drawn box, closed
+                    # over from the enclosing scope, and assigning them here would shadow it
+                    ex0, ex1 = int(xs_.min()), int(xs_.max())
+                    ey0, ey1 = int(ys_.min()), int(ys_.max())
+                    ew, eh = ex1 - ex0 + 1, ey1 - ey0 + 1
+                    # the centre is where the colour is, inside the thing that moved, rather
+                    # than the middle of the smear - which sits between two footfalls
+                    wts = bpr[piece].astype(np.float32)
+                    tot = max(1e-6, float(wts.sum()))
+                    ccx = x + float((xs_ * wts).sum() / tot)
+                    ccy = y + float((ys_ * wts).sum() / tot)
+                    look = float(bpr[piece].mean()) / 255.0
+                    asp = eh / max(1.0, float(ew))
+                    shape = (min(pa, area0) / max(pa, area0)) * \
+                            (min(asp, aspect0) / max(asp, aspect0, 1e-3))
+                    d = float(np.hypot(ccx + x0 - px, ccy + y0 - py))
+                    # A leash, not a discount. Distance used to only scale the score down,
+                    # and never below 0.35 of it, so something bright enough at the very edge
+                    # of the window still beat the threshold and the trace jumped to it.
+                    if d > max(1.6 * max(wid, hei), reach) * grow:
+                        continue
+                    near = 1.0 / (1.0 + (d / max(1.0, 0.5 * (pad_x + pad_y))) ** 2)
+                    moving = min(1.0, float(mv[y:y + h, x:x + w][region].mean()) / 24.0)
+                    s = (0.45 * look + 0.30 * shape + 0.25 * moving) * (0.35 + 0.65 * near)
+                    if s > score:
+                        score, best = s, (ccx + x0, ccy + y0, pa,
+                                          (x + ex0, y + ey0, ew, eh))
             sig_ok = 1.0
             if best is not None and seed_sig is not None:
                 # Is this still made of the same things, in the same proportions, as what was

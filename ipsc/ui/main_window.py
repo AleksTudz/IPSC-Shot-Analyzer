@@ -126,7 +126,6 @@ class MainWindow(QMainWindow):
         lv.setContentsMargins(6, 6, 6, 6)
         self.video = VideoView()
         self.video.roiSelected.connect(self._roi_selected)
-        self.video.pointClicked.connect(self._shooter_clicked)
         lv.addWidget(self.video, 1)
         self.seekbar = SeekBar()
         self.seekbar.setToolTip("Click or drag to move through the whole video. Shaded = what the timeline shows.")
@@ -292,24 +291,14 @@ class MainWindow(QMainWindow):
 
         self.move_group = QGroupBox("Movement trace (top-down)")
         v = QVBoxLayout(self.move_group)
-        lbl = QLabel("'Find shooter' lets the AI pick the shooter and follow them. If it picks the wrong person, "
-                     "use 'Click shooter' and click on the right one. 'Draw box' is the manual fallback: "
-                     "go to the start beep, press it and drag a box around the shooter. "
+        lbl = QLabel("Go to the start beep, press 'Draw box && track' and drag a box around the shooter. "
+                     "The trace runs forwards and backwards from there. "
                      "If tracking is lost, scrub to that point and draw again – the trace continues from there.")
         lbl.setWordWrap(True)
         v.addWidget(lbl)
         row = QHBoxLayout()
         row.addWidget(btn("Draw box && track", self.start_box))
         row.addWidget(btn("Clear trace", lambda: self._edit(lambda t: setattr(t, "trace", []))))
-        v.addLayout(row)
-        row = QHBoxLayout()
-        b_find = btn("Find shooter (AI)", self.find_shooter_ai, "Detect people and follow the one who starts moving "
-                     "at the beep")
-        b_click = btn("Click shooter (AI)", self.click_shooter_ai, "Click on the shooter in the picture")
-        row.addWidget(b_find)
-        row.addWidget(b_click)
-        for b_ in (b_find, b_click):
-            b_.setEnabled(people.available())
         v.addLayout(row)
         rv.addWidget(self.move_group)
 
@@ -1395,8 +1384,8 @@ class MainWindow(QMainWindow):
             self._edit(apply)
             if pts and pts[-1][0] < end - 0.5:
                 QMessageBox.information(self, "Tracking",
-                                        f"Lost the shooter at {pts[-1][0]:.2f} s. Scrub there and use "
-                                        "'Click shooter' (or draw a box) to continue the trace.")
+                                        f"Lost the shooter at {pts[-1][0]:.2f} s. Scrub there and draw "
+                                        "a box around the shooter to continue the trace.")
             elif label:
                 self.statusBar().showMessage(label, 10000)
         self._run(job, done, "Tracking shooter…")
@@ -1489,80 +1478,6 @@ class MainWindow(QMainWindow):
                 box.show()
             self.statusBar().showMessage(msg.replace("\n\n", " "), 10000)
         self._run(job, done, "Tracking the shooter (top-down)…")
-
-    def find_shooter_ai(self):
-        if not self.project:
-            return
-
-        if self.view[0] != "edit":
-            self.view_box.setCurrentIndex(0)
-        self.stop_play()
-        t = self.active_track()
-        t0 = t.beep_time if t.beep_time is not None else self.pos
-        path = t.video_path
-        if self._from_above():
-            # From straight above there is no reliable way to tell the shooter from the RO
-            # standing a metre behind them, and guessing wrong costs the whole trace. The box
-            # is one drag and it is never wrong, so ask for it rather than guess.
-            self.statusBar().showMessage("Straight-down video: drag a box around the shooter.", 6000)
-            self.start_box()
-            return
-
-        def job(progress, cancel):
-            progress(0.1, "Looking for the shooter")
-            return people.auto_pick_shooter(path, t0)
-
-        def done(box):
-            if box is None:
-                QMessageBox.information(
-                    self, "Find shooter",
-                    "No person found at the start beep." + (
-                        "\n\nFrom straight above (drone) the person detector can't see people. Scrub to a moment "
-                        "where the shooter stands clear of the RO and others, then use 'Draw box & track' or "
-                        "'Click shooter': the app traces the whole stage from there, forwards and backwards."
-                        if self._from_above() else " Use 'Click shooter' on a frame where they're visible, "
-                        "or draw a box."))
-                return
-            self.seek(t0)
-            self._run_tracking(t0, box, "Shooter found and tracked. Wrong person? Use 'Click shooter'.")
-        self._run(job, done, "Finding the shooter…")
-
-    def click_shooter_ai(self):
-        if not self.project:
-            return
-        if self.view[0] != "edit":
-            self.view_box.setCurrentIndex(0)
-        self.stop_play()
-        if self._from_above():
-            self.statusBar().showMessage("Straight-down video: drag a box around the shooter.", 6000)
-            self.start_box()
-            return
-        self.video.set_box_mode(True, "Click on the shooter (Esc to cancel)", click=True)
-        self.video.setFocus()
-
-    def _shooter_clicked(self, x, y):
-        t = self.active_track()
-        t0 = self.pos
-        path = t.video_path
-        if self._from_above() and not (people.available() and people.pick_box(people.people_at(path, t0),
-                                                                              point=(x, y))):
-            i = self.active_index()                 # nobody detected (straight down): person-sized box
-            ar = self.infos[i].width / max(1, self.infos[i].height)
-            h = t.trace_size or 0.11
-            w = h / ar * 0.7
-            self._run_tracking(t0, (max(0.0, x - w / 2), max(0.0, y - h / 2), w, h), "Shooter tracked.")
-            return
-
-        def job(progress, cancel):
-            return people.pick_box(people.people_at(path, t0), point=(x, y))
-
-        def done(box):
-            if box is None:
-                QMessageBox.information(self, "Click shooter", "No person found where you clicked. Try another "
-                                        "frame, or draw a box around the shooter instead.")
-                return
-            self._run_tracking(t0, box, "Shooter tracked.")
-        self._run(job, done, "Finding the person you clicked…")
 
     # =========================================================== tracking
     def start_box(self):
