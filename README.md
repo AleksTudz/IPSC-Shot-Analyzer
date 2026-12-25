@@ -216,8 +216,9 @@ line under *Find beep + shots* shows which options are on; click *Settings…* t
    Sensitivity and *Shortest split* + *Re-detect shots* rerun detection with the beep kept.
 4. **Last shot**: by default the run ends on the last detected shot. If noise after your last shot was picked up
    (other bays, steel ringing), put the playhead after your real last shot and press **L**.
-5. **Movement (top-down / side-by-side)**: press *Find shooter (AI)*, or *Click shooter (AI)* / *Draw box & track*.
-   If the tracker loses the shooter, scrub there and draw a new box. The trace continues from that point.
+5. **Movement (top-down / side-by-side)**: a new top-down clip is searched for the fastest-moving person, who is
+   followed through the whole run. In a side-by-side stage, choose each shooter in the list next to *Play* and press
+   *Find shooter automatically*. If the app picked someone else, press *Identify shooter* and click the right person.
 6. Pick **Final preview** in the view menu under the video, then **Export video** (MP4, H.264, original audio;
    in side-by-side both audio tracks are mixed and synced on the beep). The end screen is appended.
 
@@ -796,10 +797,10 @@ like compared with everything else on the range (neighbouring bays, steel ringin
 `ipsc/ai_models/`) finds everyone in the picture. The tracker then follows the shooter by position, direction and
 clothing colour, and bridges short moments where they're hidden behind a wall, barrel or the RO.
 * **Find shooter automatically** (top-down): looks through the whole clip and follows the fastest-moving person.
-  Runs by itself on a new top-down clip. If it picks someone else, draw a box around the shooter.
+  Runs by itself on a new top-down clip.
+* **Identify shooter**: puts a box around everybody; click the one who is the shooter. Move the playhead and the
+  boxes follow. Clicking the shooter again where the line is broken fills in the gap.
 * **Major movements only**: stops, and the way between them. Untick to see every small movement.
-* **Draw box & track** still works and uses the AI when there's a person in the box. Otherwise, e.g. a camera
-  pointing straight down where people don't look like people, it falls back to the classic tracker.
 
 ## Speed
 
@@ -870,9 +871,8 @@ Person detectors are trained on people seen from the side and don't see them fro
 so top-down video uses its own tracker: it cancels the drone's drift, learns the empty bay, ignores
 shadows and follows the shooter's clothing colours (while avoiding everyone else's, like the RO's).
 
-1. Scrub to a moment where the shooter stands **clear of the RO and others**.
-2. **Draw box & track** around the shooter (or **Click shooter**). The app traces the whole stage from
-   there, forwards and backwards.
+1. The fastest-moving person is found and followed by itself, forwards and backwards through the clip.
+2. Wrong person? **Identify shooter**, and click the right one, best at a moment they stand in plain view.
 3. Silent video (no start beep): the start signal is set from the shooter's **first movement** (the
    draw), ~0.2 s before it. Check it and press **B** to correct.
 4. Enter the **shot timer** time (Stage setup, or from Shoot'n Score It): the run lasts until then.

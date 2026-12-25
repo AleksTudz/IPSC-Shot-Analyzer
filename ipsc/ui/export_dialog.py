@@ -5,13 +5,13 @@ from __future__ import annotations
 import copy
 
 import numpy as np
-from PySide6.QtCore import Qt, QTimer
+from PySide6.QtCore import QElapsedTimer, Qt, QThread, QTimer, Signal
 from PySide6.QtGui import QImage, QPixmap
 from PySide6.QtWidgets import (QCheckBox, QComboBox, QDialog, QDialogButtonBox, QDoubleSpinBox, QFormLayout,
                                QHBoxLayout, QLabel, QPushButton, QSpinBox, QTabWidget, QVBoxLayout, QWidget)
 
 from .. import outputs
-from ..media import grab_frame
+from ..media import grab_frame, iter_frames
 from ..intro import HUD_EFFECTS, MARKER_EFFECTS
 from ..models import MODE_HUD
 from ..overlay import EFFECTS, Composer
@@ -33,6 +33,29 @@ def _secs(value, hi=120.0, step=0.5) -> QDoubleSpinBox:
     w.setSuffix(" s")
     w.setValue(value)
     return w
+
+
+class _Opening(QThread):
+    """Reads the first seconds of the finished clip, small, for the intro preview."""
+    ready = Signal(float, list)
+    WIDTH, FPS = 800, 20.0
+
+    def __init__(self, jobs, start, length, parent):
+        super().__init__(parent)
+        self.jobs, self.start_at, self.length, self.stop = jobs, start, length, False
+
+    def run(self):
+        clips = []
+        for path, t0, info in self.jobs:
+            got = []
+            t0 = max(0.0, t0)
+            for _, f in iter_frames(path, t0, min(info.duration, t0 + self.length), width=self.WIDTH,
+                                    fps=self.FPS, src_fps=info.fps):
+                if self.stop:
+                    return
+                got.append(f.copy())
+            clips.append(got)
+        self.ready.emit(self.start_at, clips)
 
 
 class ExportDialog(QDialog):
@@ -74,6 +97,14 @@ class ExportDialog(QDialog):
         self._preview_timer.setSingleShot(True)
         self._preview_timer.setInterval(120)
         self._preview_timer.timeout.connect(self._draw_preview)
+
+        # the intro, playing round and round while its tab is open
+        self._opening, self._opening_at, self._loader = [], None, None
+        self._clock = QElapsedTimer()
+        self._intro_timer = QTimer(self)
+        self._intro_timer.setInterval(33)
+        self._intro_timer.timeout.connect(self._intro_frame)
+        self.tabs.currentChanged.connect(self._intro_tab)
 
         self._from_settings()
         self._loading = False
@@ -197,7 +228,12 @@ class ExportDialog(QDialog):
         lay.addLayout(f)
         self.intro_note = _note("")
         lay.addWidget(self.intro_note)
-        lay.addStretch(1)
+        self.intro_view = QLabel("Loading the start of the clip…")
+        self.intro_view.setAlignment(Qt.AlignCenter)
+        self.intro_view.setMinimumHeight(300)
+        self.intro_view.setStyleSheet("background:#0e1014; border:1px solid #2a2f38")
+        lay.addWidget(self.intro_view, 1)
+        self.intro_tab = w
         return w
 
     def _tab_end(self) -> QWidget:
@@ -429,6 +465,63 @@ class ExportDialog(QDialog):
                               f"{self.ex.end_out_ms / 1000:.1f} s out).")
         if self.preview.isVisible():
             self._preview_timer.start()
+        self._intro_tab()
+
+    # -------------------------------------------------------- intro preview
+    def _intro_tab(self, *_):
+        """Play the intro while its tab is showing, from the start again after every change."""
+        if self.tabs.currentWidget() is not self.intro_tab:
+            self._intro_timer.stop()
+            return
+        try:
+            self._intro_comp = Composer(self.pr, self.infos)
+            start = self._intro_comp.tau_range()[0]
+        except Exception:  # noqa: BLE001
+            self.intro_view.setText("(no preview)")
+            return
+        need = self.ex.intro_ms / 1000.0 + 1.0
+        have = len(self._opening[0]) / _Opening.FPS if self._opening and self._opening[0] else 0.0
+        if self._opening_at != (round(start, 2),) or have < need - 0.2 and have < 8.9:
+            if self._loader is None or self._loader.isFinished() or self._loader.start_at != start:
+                self._stop_loading()
+                jobs = [(t.video_path, self._intro_comp.src_time(i, start), info)
+                        for i, (t, info) in enumerate(zip(self._intro_comp.tracks(), self.infos))]
+                self._loader = _Opening(jobs, start, min(9.0, max(3.0, need)), self)
+                self._loader.ready.connect(self._opening_ready)
+                self._loader.start()
+        self._clock.start()
+        self._intro_timer.start()
+
+    def _opening_ready(self, start, clips):
+        self._opening, self._opening_at = clips, (round(start, 2),)
+        self._clock.start()
+
+    def _intro_frame(self):
+        if not self._opening or not all(self._opening):
+            return
+        length = self.ex.intro_ms / 1000.0 + 1.0            # and a moment to look at it in place
+        t = (self._clock.elapsed() / 1000.0) % (length + 0.3)
+        frames = [c[min(len(c) - 1, int(t * _Opening.FPS))] for c in self._opening]
+        try:
+            comp = self._intro_comp
+            img = comp.compose(self._opening_at[0] + min(t, length), frames,
+                               scale=min(1.0, _Opening.WIDTH / max(1, comp.W)))
+            self.intro_view.setPixmap(QPixmap.fromImage(img).scaled(
+                self.intro_view.width() - 8, self.intro_view.height() - 8, Qt.KeepAspectRatio,
+                Qt.SmoothTransformation))
+        except Exception:  # noqa: BLE001 – the preview is a nicety, never a reason to fail
+            self._intro_timer.stop()
+            self.intro_view.setText("(no preview)")
+
+    def _stop_loading(self):
+        if self._loader is not None and self._loader.isRunning():
+            self._loader.stop = True
+            self._loader.wait(5000)
+
+    def done(self, result):
+        self._intro_timer.stop()
+        self._stop_loading()
+        super().done(result)
 
     def _draw_preview(self):
         """One frame of the result screen, as it looks once everything has landed."""

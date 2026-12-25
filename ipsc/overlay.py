@@ -1185,7 +1185,10 @@ def draw_trace(p: QPainter, sty: Style, frame_rect: QRectF, track: Track, src_t:
     shots = track.sorted_shots()
     stop_at = (shots[-1] + offset_t) if shots else None
     upto = src_t if stop_at is None else min(src_t, stop_at)
-    pts = [(t + offset_t, x, y) for t, x, y in track.trace if t + offset_t <= upto]
+    # The line is the run, so it starts at the beep. Waiting for it, there is only the name tag.
+    begin = track.beep_time + offset_t if track.beep_time is not None else None
+    pts = [(t + offset_t, x, y) for t, x, y in track.trace
+           if t + offset_t <= upto and (begin is None or t + offset_t > begin)]
     # The head of the line is where the shooter is *now*, not where they were at the last
     # sample taken. The marker above them is placed by trace_point_at(), which interpolates
     # between samples, while this list stops at the newest sample at or before `upto` - so at
@@ -1205,7 +1208,12 @@ def draw_trace(p: QPainter, sty: Style, frame_rect: QRectF, track: Track, src_t:
                              or abs(head[0] - pts[-1][1]) > 1e-9
                              or abs(head[1] - pts[-1][2]) > 1e-9):
         pts.append((upto, head[0], head[1]))
-    if len(pts) < 2:
+    waiting = begin is not None and upto < begin
+    if begin is not None and not waiting:
+        first = trace_point_at(track.trace, track.beep_time, gap)
+        if first is not None:
+            pts.insert(0, (begin, first[0], first[1]))
+    if len(pts) < 2 and not (waiting and head is not None):
         return
     if stop_at is not None and src_t > stop_at:
         after = float(opt.get("after_last", 35)) / 100.0
@@ -1232,6 +1240,8 @@ def draw_trace(p: QPainter, sty: Style, frame_rect: QRectF, track: Track, src_t:
     p.save()
     p.setOpacity(opacity)
     p.setBrush(Qt.NoBrush)
+    if waiting:
+        path = QPainterPath()
     if not guess.isEmpty():
         for col, wd in ((QColor(0, 0, 0, 170), 7.5), (color, 4.0)):
             pen = QPen(col, wd * s * lw, Qt.CustomDashLine, Qt.FlatCap)
@@ -1244,7 +1254,7 @@ def draw_trace(p: QPainter, sty: Style, frame_rect: QRectF, track: Track, src_t:
         p.drawPath(path)
     dots = opt.get("marker_style", "dots") == "dots"
     # Dots on the line mean shots. Time marks look the same, so they give way once there are any.
-    if opt.get("beads", True) and not (dots and shots and opt.get("markers", True)):
+    if opt.get("beads", True) and not waiting and not (dots and shots and opt.get("markers", True)):
         nxt = pts[0][0] + 0.5
         p.setPen(QPen(color.darker(170), 2 * s))
         p.setBrush(QColor(255, 255, 255))
@@ -1255,6 +1265,8 @@ def draw_trace(p: QPainter, sty: Style, frame_rect: QRectF, track: Track, src_t:
                 nxt += 0.5
     if opt.get("stops", True):
         for a, b, x, y in track.trace_stops:
+            if waiting or (begin is not None and b + offset_t < begin):
+                continue                        # stood there before the run, not during it
             if a + min(autofind.EASE_S, 0.4 * (b - a)) + offset_t <= upto:      # once they are there
                 p.setPen(QPen(QColor(255, 255, 255), 2 * s * lw))
                 p.setBrush(color.darker(170))
@@ -1358,7 +1370,15 @@ def draw_trace(p: QPainter, sty: Style, frame_rect: QRectF, track: Track, src_t:
 # ---------------------------------------------------------------------------
 # ghost: shooter 2 blended onto shooter 1, only where shooter 2 differs from the background
 # ---------------------------------------------------------------------------
-def ghost_blend(base: np.ndarray, ghost: np.ndarray, color: QColor, opacity: float) -> np.ndarray:
+def ghost_blend(base: np.ndarray, ghost: np.ndarray, color: QColor, opacity: float,
+                where: Optional[Tuple[float, float, float]] = None) -> np.ndarray:
+    """Shooter 2, tinted, over shooter 1's picture.
+
+    `where` is where shooter 2 stands and how tall they are, in pixels. Nothing further from there
+    is taken from the second video: the two are never the same but for the shooters - shadows have
+    moved, another RO stands there, the bay is a pixel off - and all of that laid over the first
+    picture only makes it look out of focus.
+    """
     h, w = base.shape[:2]
     sw, sh = max(8, w // 4), max(8, h // 4)
     a = cv2.GaussianBlur(cv2.resize(base, (sw, sh), interpolation=cv2.INTER_AREA), (5, 5), 0)
@@ -1367,6 +1387,15 @@ def ghost_blend(base: np.ndarray, ghost: np.ndarray, color: QColor, opacity: flo
     _, mb = cv2.threshold(d, 26, 255, cv2.THRESH_BINARY)
     mb = cv2.morphologyEx(mb, cv2.MORPH_OPEN, np.ones((3, 3), np.uint8))
     mb = cv2.dilate(mb, np.ones((5, 5), np.uint8))
+    if where is not None:
+        cx, cy, tall = where[0] * sw / w, where[1] * sh / h, max(6.0, where[2] * sh / h)
+        near, core = np.zeros_like(mb), np.zeros_like(mb)
+        cv2.circle(near, (int(round(cx)), int(round(cy))), int(round(0.8 * tall)), 255, -1)
+        cv2.circle(core, (int(round(cx)), int(round(cy))), int(round(0.4 * tall)), 255, -1)
+        mb = cv2.bitwise_and(mb, near)
+        n, lab = cv2.connectedComponents(mb, connectivity=8)
+        keep = np.unique(lab[(core > 0) & (mb > 0)])       # the person there, not the edge of the next one
+        mb = np.where(np.isin(lab, keep), mb, 0).astype(np.uint8)
     edge = cv2.subtract(cv2.dilate(mb, np.ones((3, 3), np.uint8)), cv2.erode(mb, np.ones((3, 3), np.uint8)))
     body = cv2.resize(cv2.GaussianBlur(mb, (0, 0), 1.5), (w, h), interpolation=cv2.INTER_LINEAR)
     edge = cv2.resize(cv2.GaussianBlur(edge, (0, 0), 1.2), (w, h), interpolation=cv2.INTER_LINEAR)
@@ -2039,7 +2068,16 @@ class Composer:
                 f2 = al.warp(frames[1], self.src_time(0, tau_draw), self.src_time(1, tau_draw), (W, H))
             else:
                 f2 = self._fit(frames[1], W, H)
-            canvas = ghost_blend(self._fit(frames[0], W, H), f2, sty.shooter(1), ex.ghost_opacity)
+            canvas = self._fit(frames[0], W, H)
+            t2 = tracks[1]
+            if not t2.trace:                                  # not followed yet: all there is to go by is
+                canvas = ghost_blend(canvas, f2, sty.shooter(1), ex.ghost_opacity)      # what differs
+            else:
+                m = self._ghost_track(t2)
+                q = trace_point_at(m.trace_full or m.trace, self.src_time(1, tau_draw), follow.BRIDGE)
+                if q is not None:
+                    canvas = ghost_blend(canvas, f2, sty.shooter(1), ex.ghost_opacity,
+                                         (q[0] * W, q[1] * H, (t2.trace_size or 0.12) * H))
         elif pr.mode == MODE_SBS and len(frames) >= 2:
             canvas = np.zeros((H, W, 3), np.uint8)
             canvas[:] = (12, 10, 8)
@@ -2135,8 +2173,12 @@ class Composer:
         els = pr.theme.elements
         # the shooter intro, over whoever is being tracked
         if ex.intro_marker != "none" and intro_prog < 1.0 and pr.mode != MODE_HUD:
-            rects = ([full, full] if pr.layout == LAYOUT_GHOST else self.regions(W, H, scale)) \
-                if pr.mode == MODE_SBS else [full]
+            # over the picture itself: in a panel that is not the whole half of the screen, since the
+            # video keeps its shape and sits in the middle of it
+            rects = [full, full]
+            if pr.mode == MODE_SBS and pr.layout != LAYOUT_GHOST:
+                rects = [QRectF(q.left() * scale, q.top() * scale, q.width() * scale, q.height() * scale)
+                         for q in self.panels]
             for i, t in enumerate(tracks):
                 if not topdown[i]:                  # nothing to put a reticle on in a head-cam clip
                     continue

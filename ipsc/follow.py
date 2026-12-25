@@ -62,6 +62,21 @@ def merge(old, old_by: str, new):
     return sorted(kept + list(new))
 
 
+def same_person(old, new, size: float, aspect: float = 16 / 9) -> bool:
+    """Whether two traces are of one person: side by side for most of the time they share."""
+    if len(old) < 2 or len(new) < 2:
+        return False
+    t, u = np.array([q[0] for q in old]), np.array([q[0] for q in new])
+    k = np.clip(np.searchsorted(t, u), 1, len(t) - 1)
+    k -= (u - t[k - 1]) < (t[k] - u)
+    near = np.abs(t[k] - u) < 0.1
+    if near.sum() < 12:
+        return bool(near.sum() == 0)            # nothing shared: this fills in where there was nothing
+    a, b = np.array(old)[k[near]], np.array(new)[near]
+    off = np.hypot((a[:, 1] - b[:, 1]) * aspect, a[:, 2] - b[:, 2])
+    return bool(np.median(off) < 0.6 * max(0.04, size))
+
+
 def breaks(trace) -> List[Tuple[float, float]]:
     """Where the line has to stop and start again: from, to."""
     return [(p[0], q[0]) for p, q in zip(trace, trace[1:]) if q[0] - p[0] > GAP]
@@ -132,6 +147,16 @@ def _colours(patch, mask) -> Optional[np.ndarray]:
 
 def _alike(a, b) -> float:
     return 0.0 if a is None or b is None else float(np.sqrt(a * b).sum())
+
+
+def _tracker(f, r):
+    """A tracker on that box, moved just inside the picture if it hangs over the edge, where
+    OpenCV would stop with an error."""
+    H, W = f.shape[:2]
+    w, h = min(int(r[2]), W), min(int(r[3]), H)
+    tr = cv2.TrackerCSRT_create()
+    tr.init(f, (max(0, min(int(r[0]), W - w)), max(0, min(int(r[1]), H - h)), w, h))
+    return tr
 
 
 def follow(path: str, lo: float, hi: float, box, seed_t: float, progress=None,
@@ -270,8 +295,7 @@ def follow(path: str, lo: float, hi: float, box, seed_t: float, progress=None,
     def run(frames, sizes, second=False):
         own.eye = people.another_detector() if second and eye is not None else eye
         own.looks, own.others = list(first_looks), []
-        tr = cv2.TrackerCSRT_create()
-        tr.init(f0, r0)
+        tr = _tracker(f0, r0)
         good, gaps, doubt = [], [], []
         last = (seed_t, r0[0] + r0[2] / 2, r0[1] + r0[3] / 2)
         lost_at = None
@@ -310,8 +334,7 @@ def follow(path: str, lo: float, hi: float, box, seed_t: float, progress=None,
                         continue                # that is the RO, or somebody else already met
                 strikes = 0
                 unproven = None if sure or eye is None else (t, last, len(good))
-                tr = cv2.TrackerCSRT_create()
-                tr.init(f, tuple(int(v) for v in r))
+                tr = _tracker(f, r)
                 gaps.append((last[0], t))
                 lost_at, doubt = None, []
                 last = (t, r[0] + r[2] / 2, r[1] + r[3] / 2)
@@ -343,8 +366,7 @@ def follow(path: str, lo: float, hi: float, box, seed_t: float, progress=None,
                         # still them, but the box has slid to their edge: centre it again
                         cx, cy = mx, my
                         r = (cx - r0[2] / 2, cy - r0[3] / 2, r0[2], r0[3])
-                        tr = cv2.TrackerCSRT_create()
-                        tr.init(f, tuple(int(v) for v in r))
+                        tr = _tracker(f, r)
                 elif not other and any(d[4] and d[0] >= 0.35 for d in inside):
                     # the only person here is known to be somebody else
                     strikes += 1
@@ -373,8 +395,7 @@ def follow(path: str, lo: float, hi: float, box, seed_t: float, progress=None,
                         b = max(other, key=lambda d: d[0] * d[1])[2]
                         cx, cy = middle(b)
                         r = (cx - r0[2] / 2, cy - r0[3] / 2, r0[2], r0[3])
-                        tr = cv2.TrackerCSRT_create()
-                        tr.init(f, tuple(int(v) for v in r))
+                        tr = _tracker(f, r)
                         good[:] = [g for g in good if abs(g[0] - seed_t) < abs(slipped - seed_t)]
                         doubt, strikes, unproven = [], 0, None
                         gaps.append((good[-1][0] if good else seed_t, t))

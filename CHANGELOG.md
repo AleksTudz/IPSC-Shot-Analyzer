@@ -13,16 +13,34 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ---
 
-## [1.38.0] - 2026-12-25
+## [1.40.0] - 2026-12-25 - Public beta
 
 ### Added
+- **Identify shooter** (top-down): a box around everybody, and you click the one who is the shooter.
+  Move the playhead and the boxes follow. Clicking the same person where the line is broken fills
+  the gap.
+- **The intro can be previewed**: the Intro tab in the export window plays it on your own clip.
 - **Export on an Nvidia graphics card** (Settings, General; off by default). The app checks that the
   card really can before relying on it, and the processor takes over if it can't or gives up part
   way. Matches always use the processor, since their parts are joined without re-encoding.
 
 ### Changed
+- **Ghost overlay**: only shooter 2 and their trace are laid over the picture. Their shadows, RO and
+  bay used to come along, and made it look out of focus. Needs shooter 2 to have a trace.
+- **The trace starts at the beep.** Before it, there is only the name tag.
 - Vertical exports take a little over half the time, and landscape ones somewhat less than before.
-  Reading, drawing and writing now overlap. The picture is the same.
+- *Draw box & track*, *Draw shooting area*, *Draw path*, *Find fault lines*, *Clear limits* and *Wrong
+  person* are gone. Limits drawn in older stages no longer have any effect.
+
+### Fixed
+- Side by side, the intro over the shooter landed far below them, since it was placed in the whole
+  half of the screen and not in the picture.
+- Tracking could stop with an error when the shooter was found again at the very edge of the picture.
+
+### Known issues
+- A shooter in dark clothes can lose to the RO when the app picks by itself. Use *Identify shooter*,
+  and click them where they stand still in the bay, after the first sprint.
+- Side-on footage has not been tested.
 
 ---
 

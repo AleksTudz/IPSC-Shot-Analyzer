@@ -170,14 +170,15 @@ def _top_speed(p) -> Tuple[float, float]:
     return best
 
 
-def fastest(path: str, lo: float, hi: float, progress=None, area=None, walk=None, ignore=None
-            ) -> Optional[dict]:
+def fastest(path: str, lo: float, hi: float, progress=None, area=None, walk=None, ignore=None,
+            crowd: Optional[dict] = None) -> Optional[dict]:
     """The fastest-moving person between lo and hi, or None if nobody ran.
 
     Returns {"t", "box" (normalised x, y, w, h), "speed", "at", "next", "others"}: a moment they
     are in plain view, the box round them then, their top speed and when, the runner-up's score,
     and the runners-up themselves, fastest first, in the same form.
-    `ignore` is a list of normalised boxes that are not part of the scene.
+    `ignore` is a list of normalised boxes that are not part of the scene. `crowd` is filled with
+    everything that was seen to move, for people_at().
     """
     info = probe(path)
     n = 45
@@ -240,6 +241,8 @@ def fastest(path: str, lo: float, hi: float, progress=None, area=None, walk=None
         for at, job in busy:
             links.add(at, job.result())
     tracks = links.all()
+    if crowd is not None:
+        crowd.update(tracks=tracks, mats=mats, shape=(H, W))
     ranked = sorted(((*_top_speed(p), i) for i, p in enumerate(tracks)), reverse=True)[:12]
     ranked = [q for q in ranked if q[0] >= MIN_SPEED]
     found = []
@@ -318,6 +321,104 @@ def _whole_person(path, t, box, info):
         return box, 0.0
     sure, (x, y, w, h) = max(here)
     return ((x + x0 + 0.04 * w) / W, (y + y0 + 0.04 * h) / H, 0.92 * w / W, 0.92 * h / H), float(sure)
+
+
+def top_speed_at(trace, seen_at: float, aspect=16 / 9, gap: float = 0.30) -> float:
+    """When somebody who has been followed ran the fastest.
+
+    Only the unbroken stretch round seen_at counts, where they are known for certain. Being found
+    again somewhere else after a gap is not running there.
+    """
+    p = np.array([q[:3] for q in trace], float)
+    cut = [0] + [k + 1 for k in range(len(p) - 1) if p[k + 1, 0] - p[k, 0] > gap] + [len(p)]
+    p = min((p[a:b] for a, b in zip(cut, cut[1:])),
+            key=lambda q: max(0.0, q[0, 0] - seen_at, seen_at - q[-1, 0])).copy()
+    p[:, 1] *= WORK_W
+    p[:, 2] *= WORK_W / aspect
+    return _top_speed(p)[1]
+
+
+def _present(crowd, t, slack=0.12):
+    """The movers there at t: (their track, their place in it)."""
+    out = []
+    for p in crowd.get("tracks", []):
+        if len(p) >= 8 and p[-1, 0] - p[0, 0] >= 0.7:
+            k = int(np.argmin(np.abs(p[:, 0] - t)))
+            if abs(p[k, 0] - t) <= slack:
+                out.append((p, k))
+    return out
+
+
+def best_moment(crowd, near: float) -> float:
+    """When the most movers are in the picture at once, during the run that has its sprint at `near`.
+
+    Not later: when the run is over everybody walks out into the bay, and the shooter is hidden
+    among them.
+    """
+    times = np.unique(np.round(np.concatenate([p[:, 0] for p in crowd["tracks"]] or [np.array([near])]), 1))
+    run = times[(times >= near - 1.0) & (times <= near + 8.0)]
+    times = run if len(run) else times
+    return float(max(times, key=lambda t: (min(6, len(_present(crowd, t))), -abs(t - near))))
+
+
+def people_at(path: str, t: float, crowd: dict) -> List[dict]:
+    """Everybody to choose between at t: {"box": normalised x, y, w, h, "person": how sure}.
+
+    The person detector goes over the ground where anything moved during the clip. Only if it sees
+    nobody at all are the bare movers offered: next to people they are nearly always shadows.
+    """
+    info = probe(path)
+    f = next((f for _, f in iter_frames(path, max(0.0, min(t, info.duration - 0.1)), info.duration, width=1920,
+                                        src_fps=info.fps)), None)
+    eye = people.close_detector()
+    if f is None:
+        return []
+    H, W = f.shape[:2]
+    h0, w0 = crowd.get("shape", (540, 960))
+    mats = crowd.get("mats", {})
+    movers, m = [], None
+    if mats:
+        m = mats[min(mats, key=lambda q: abs(q - t))]
+    kx, ky = W / w0, H / h0
+
+    def place(x, y):
+        c = m[:, :2] @ np.array([x, y], float) + m[:, 2]
+        return c[0] * kx, c[1] * ky
+    for p, k in _present(crowd, t):
+        cx, cy = place(p[k, 1], p[k, 2])
+        w, h = max(30.0, p[k, 3] * 1.15) * kx, max(36.0, p[k, 4] * 1.15) * ky
+        movers.append(((cx - w / 2, cy - h / 2, w, h), _top_speed(p)[0]))
+    seen = []
+    tracks = [p for p in crowd.get("tracks", []) if len(p) >= 8]
+    if eye is not None:
+        if tracks and m is not None:
+            a = np.concatenate([p[:, 1:3] for p in tracks])
+            c = np.array([place(*q) for q in (a.min(0), a.max(0), (a[:, 0].min(), a[:, 1].max()),
+                                              (a[:, 0].max(), a[:, 1].min()))])
+            (x0, y0), (x1, y1) = c.min(0) - 120, c.max(0) + 120
+        else:
+            x0, y0, x1, y1 = 0, 0, W, H
+        size, step = 400, 290
+        for ty in np.unique(np.clip(np.arange(y0, max(y0 + 1, y1), step), 0, max(0, H - size)).astype(int)):
+            for tx in np.unique(np.clip(np.arange(x0, max(x0 + 1, x1), step), 0, max(0, W - size)).astype(int)):
+                for (x, y, w, h), s in eye.detect(f[ty:ty + size, tx:tx + size]):
+                    if s >= 0.3 and max(w, h) < 0.8 * size:
+                        seen.append(((x + tx, y + ty, w, h), s))
+
+    def same(a, b):
+        ax, ay, bx, by = a[0] + a[2] / 2, a[1] + a[3] / 2, b[0] + b[2] / 2, b[1] + b[3] / 2
+        return abs(ax - bx) < 0.5 * max(a[2], b[2]) and abs(ay - by) < 0.5 * max(a[3], b[3])
+    out = []
+    for b, s in sorted(seen, key=lambda q: -q[1]):
+        if not any(same(b, q["box"]) for q in out):
+            out.append({"box": b, "person": float(s)})
+    for b, speed in sorted(movers, key=lambda q: -q[1]):
+        if not seen and speed >= MIN_SPEED and not any(same(b, q["box"]) for q in out):
+            out.append({"box": b, "person": 0.0})
+    for q in out:
+        x, y, w, h = q["box"]
+        q["box"] = (float(x / W), float(y / H), float(w / W), float(h / H))
+    return sorted(out, key=lambda q: q["box"][0])
 
 
 def left_start(trace, size, at, aspect=16 / 9, fine=None) -> Optional[float]:
