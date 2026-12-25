@@ -18,7 +18,7 @@ from PySide6.QtWidgets import (QAbstractItemView, QApplication, QCheckBox, QComb
 
 from .. import __stage__, __version__
 from .. import (applog, autofind, autosave, box_track, detect, faultlines, follow, history as hist, learn, media,
-                people, register, scoring, topdown_track, track_memory)
+                people, refind, register, scoring, topdown_track, track_memory)
 from .. import settings as app_settings
 from .. import export as export_mod
 from ..export import export_video
@@ -1534,9 +1534,11 @@ class MainWindow(QMainWindow):
             if auto:
                 if who is None:
                     who = autofind.fastest(path, 0.0, info.duration, progress=progress, area=area, walk=walk, crowd=crowd)
-                    crowd["near"] = who["at"] if who else info.duration / 2
                     if who is None:
+                        crowd["near"] = info.duration / 2
                         return [], 0.0, None, 0, ""
+                    who = refind.who_ran(path, who, crowd, aspect, info.duration, progress) or who
+                    crowd["near"] = who["at"]
                 found_at.update(who)
                 t_seed, seed_box = who["t"], who["box"]
                 lo, hi = span(who.get("at", t_seed))
@@ -1556,6 +1558,11 @@ class MainWindow(QMainWindow):
             if follow.available():
                 found, _gaps = follow.follow(path, lo, hi, seed_box, t_seed, progress=progress,
                                              sizes=sizes, area=area, walk=walk)
+                if picked and found:
+                    better = refind.from_elsewhere(path, t_seed, seed_box, found, lo, hi,
+                                                   self._crowd.get(path) or {}, aspect, info.duration, progress)
+                    if better:
+                        found, sizes = better
                 if len(found) >= 6:
                     size = float(np.median(sizes)) if sizes else 0.1
                     start = topdown_track.movement_start(path, found, size) if need_start else None

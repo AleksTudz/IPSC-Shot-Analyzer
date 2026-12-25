@@ -13,6 +13,20 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ---
 
+## [1.40.1] - 2026-12-25 - Public beta
+
+### Fixed
+- **A shooter in dark clothes is found and followed.** They look like their own shadow, so the RO won
+  instead. When a shadow is clearly faster than anyone recognised, everybody there a few seconds
+  later is now followed back through that sprint, and the one who ran it is the shooter.
+- **Identify shooter no longer drifts to somebody else after a sprint.** If the line breaks, the app
+  looks for the shooter at later and earlier moments too, and keeps the person who leads back to
+  where you clicked. This takes a few minutes, and only happens when the line has a break.
+
+Clips where the shooter was already found by itself are followed exactly as before.
+
+---
+
 ## [1.40.0] - 2026-12-25 - Public beta
 
 ### Added
