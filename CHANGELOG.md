@@ -13,6 +13,21 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ---
 
+## [1.40.4] - 2026-12-25 - Public beta
+
+### Fixed
+- **Ghost mode: shooter 2 can be seen.** The whole shooter is cut out now, dark clothes included, instead of
+  the odd arm and piece of shirt, and is laid over at 75 % as standard instead of 30 %. The outline is
+  clearer, and a range officer in red close behind is left out. Projects and settings still on the old
+  standard move to the new one; a visibility you chose yourself is kept. *Settings ▸ Export ▸ Ghost
+  visibility* goes up to 100 %.
+- **Shooter 2's name tag is above them** in ghost mode, like shooter 1's. When the two come close, one goes on
+  top of the other.
+- **The gap box no longer covers the left shooter's clock or the right shooter's name** in side by side.
+  Both bars stop short of it, and long names shrink to fit.
+
+---
+
 ## [1.40.3] - 2026-12-25 - Public beta
 
 ### Security

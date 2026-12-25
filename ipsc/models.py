@@ -204,7 +204,8 @@ class ExportSettings:
     end_screen: float = 6.0       # seconds the result card is shown
     pulse_ms: int = 250           # how long the "last shot" pulse lasts
     max_height: int = 1080        # output height; 0 = keep the source resolution
-    ghost_opacity: float = 0.30   # 70 % translucency for shooter 2
+    ghost_opacity: float = 0.75   # how strongly shooter 2 is laid over
+    ghost_v: int = 2              # 1 (absent): from when the whole second bay was, at 0.30 as standard
     crf: int = 18                 # constant-quality setting (lower = better, bigger)
     size_mode: str = "quality"    # "quality" (crf) or "size" (aim at target_mb)
     target_mb: float = 24.0       # wanted file size when size_mode == "size"
@@ -234,6 +235,14 @@ class ExportSettings:
     def end_total(self) -> float:
         """Whole result screen: arriving + visible + leaving."""
         return self.end_in_ms / 1000.0 + max(0.0, self.end_hold) + self.end_out_ms / 1000.0
+
+
+def export_settings(d: dict) -> "ExportSettings":
+    """From a saved file. The old standard ghost was meant for a whole bay, and hides one person."""
+    d = dict(d)
+    if "ghost_v" not in d and abs(float(d.get("ghost_opacity", 0.30)) - 0.30) < 0.005:
+        d.pop("ghost_opacity", None)
+    return ExportSettings(**d)
 
 
 CAMERA_HUD, CAMERA_TOPDOWN = "hud", "topdown"
@@ -303,5 +312,5 @@ class Project:
             dmr_time_factor=float(d.get("dmr_time_factor", 0.05) or 0.05),
             cross_trace=d.get("cross_trace", True),
             tracks=tracks or [Track()],
-            export=ExportSettings(**d.get("export", {})),
+            export=export_settings(d.get("export", {})),
         )

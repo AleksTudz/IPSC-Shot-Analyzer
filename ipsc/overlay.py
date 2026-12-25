@@ -10,6 +10,7 @@ from __future__ import annotations
 import math
 import random
 import re
+from dataclasses import replace
 from pathlib import Path
 from statistics import median
 from typing import Dict, List, Optional, Sequence, Tuple
@@ -339,6 +340,7 @@ class RC:
         self.tracks = list(tracks)
         self.match_name, self.stage_no = match_name or "", stage_no or ""
         self.intro = ("none", 1.0)        # (effect, 0..1 progress) for the elements along the top
+        self.gap: Optional[QRectF] = None  # side by side: where the gap box stands, to keep clear of it
         self.split_anim = ("none", 1.0)   # ditto for a split that has just joined the list
 
     def value(self, key: str) -> str:
@@ -1071,6 +1073,55 @@ def _anchor_row(rc: RC, live: List[Element], rects: dict, scales: dict, base: fl
 STILL_KINDS = ("splits_list",)
 
 
+def _make_room(rc: RC, live: List[Element], rects: dict, scales: dict, base: float) -> List[Element]:
+    """Side by side: keep clear of the gap box, which stands across the line between the shooters.
+
+    Whatever would be under it moves away towards its own shooter's side, bars end where it
+    begins, and the name plate gives way if that leaves it too little room beside the clock.
+    A gap box put somewhere else by the user moves nothing that it does not cover.
+    """
+    box = rc.gap
+    if box is None:
+        return live
+    left = rc.region.center().x() < box.center().x()
+    room = 12.0 * base
+    edge = box.left() - room if left else box.right() + room
+    out, moved = [], False
+    for el in live:
+        r = rects[el.id]
+        if r.isEmpty() or not r.intersects(box.adjusted(-room, 0, room, 0)):
+            out.append(el)
+            continue
+        moved = True
+        if el.kind == "shape":
+            # ends just short of the box: a bar has no text to keep away from it
+            end = box.left() - room / 2 if left else box.right() + room / 2
+            r = QRectF(r.left(), r.top(), end - r.left(), r.height()) if left else \
+                QRectF(end, r.top(), r.right() - end, r.height())
+            if r.width() > 0:
+                share = r.width() / max(1e-6, rc.region.width() * el.scale)
+                el = replace(el, params={**el.params, "w": share})
+                rects[el.id] = r
+        elif left:
+            r.moveRight(edge)
+        else:
+            r.moveLeft(edge)
+        out.append(el)
+    if moved:
+        plates = [el for el in out if el.kind == "name_plate"]
+        for el in plates:
+            r = rects[el.id]
+            stop = min([rects[o.id].left() for o in out if o.kind in ("clock", "metric")
+                        and rects[o.id].left() > r.left() and rects[o.id].intersects(
+                            QRectF(r.left(), r.top(), rc.region.width(), r.height()))], default=None)
+            have = None if stop is None else stop - r.left() - room / 2
+            if have is not None and 0 < have < r.width():
+                k = max(0.45, have / r.width())
+                scales[el.id] *= k
+                rects[el.id] = QRectF(r.left(), r.center().y() - r.height() * k / 2, r.width() * k, r.height() * k)
+    return out
+
+
 def draw_elements(p: QPainter, rc: RC, elements: List[Element], hits=None, selected=None, frame_level=False):
     base = scale_for(rc.region) * rc.sty.t.scale
     live = [el for el in elements
@@ -1080,6 +1131,7 @@ def draw_elements(p: QPainter, rc: RC, elements: List[Element], hits=None, selec
         scales[el.id] = base * (el.scale if el.kind not in ("shape",) else 1.0)
         rects[el.id] = element_rect(rc, el, scales[el.id])
     _anchor_row(rc, live, rects, scales, base)
+    live = _make_room(rc, live, rects, scales, base)
     # The intro plays over the elements along the top of the picture, left to right. The
     # splits panel is not one of them, even though it begins inside that band: it is a list
     # that fills during the run, and a list that slides in and out is a list you cannot read.
@@ -1179,7 +1231,10 @@ SETTLE_S = 0.6             # and how long a new shot's dot takes to shrink to it
 
 
 def draw_trace(p: QPainter, sty: Style, frame_rect: QRectF, track: Track, src_t: float, color: QColor,
-               opacity: float = 1.0, offset_t: float = 0.0, label_on=True, label_below=False):
+               opacity: float = 1.0, offset_t: float = 0.0, label_on=True,
+               above: Optional[QRectF] = None, tag_only=False):
+    """`above` is another shooter's name tag to stay clear of. Returns where this one's tag went."""
+    placed = None
     opt = sty.t.trace
     # tracking stops at the last shot: the path stops growing there and what was drawn stays on
     # screen, faded back so it doesn't fight the result screen for attention
@@ -1240,85 +1295,86 @@ def draw_trace(p: QPainter, sty: Style, frame_rect: QRectF, track: Track, src_t:
             path.lineTo(mp(b[1], b[2]))
     p.save()
     p.setOpacity(opacity)
-    p.setBrush(Qt.NoBrush)
-    if waiting:
-        path = QPainterPath()
-    if not guess.isEmpty():
-        for col, wd in ((QColor(0, 0, 0, 170), 7.5), (color, 4.0)):
-            pen = QPen(col, wd * s * lw, Qt.CustomDashLine, Qt.FlatCap)
-            pen.setDashPattern([11 / wd, 8 / wd])       # in pen widths, so both layers line up
-            p.setPen(pen)
-            p.drawPath(guess)
-    for col, wd in ((QColor(0, 0, 0, 160), 16), (with_alpha(color, 110), 20), (color, 9),
-                    (QColor(255, 255, 255, 170), 2)):
-        p.setPen(QPen(col, wd * s * lw, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
-        p.drawPath(path)
-    dots = opt.get("marker_style", "dots") == "dots"
-    # Dots on the line mean shots. Time marks look the same, so they give way once there are any.
-    if opt.get("beads", True) and not waiting and not (dots and shots and opt.get("markers", True)):
-        nxt = pts[0][0] + 0.5
-        p.setPen(QPen(color.darker(170), 2 * s))
-        p.setBrush(QColor(255, 255, 255))
-        for t, x, y in pts:
-            if t >= nxt:
-                if not any(q[0] <= t - offset_t <= q[1] for q in track.trace_stops):
-                    p.drawEllipse(mp(x, y), 4.5 * s, 4.5 * s)
-                nxt += 0.5
-    if opt.get("stops", True):
-        for a, b, x, y in track.trace_stops:
-            if waiting or (begin is not None and b + offset_t < begin):
-                continue                        # stood there before the run, not during it
-            if a + min(autofind.EASE_S, 0.4 * (b - a)) + offset_t <= upto:      # once they are there
-                p.setPen(QPen(QColor(255, 255, 255), 2 * s * lw))
-                p.setBrush(color.darker(170))
-                p.drawEllipse(mp(x, y), 7 * s * lw, 7 * s * lw)
-    if opt.get("markers", True) and dots:
-        fired = []
-        for st in shots:
-            age = src_t - (st + offset_t)
-            if age < 0:
-                break
-            q = trace_point_at(pts, st + offset_t, gap)
-            at = next((z for z in track.trace_stops if z[0] <= st <= z[1]), None)
-            if q and at:
-                # Tidied into stops, a whole string would land on one spot and look like one
-                # shot. The shooter's own small movements spread them out as they really were.
-                w_, h_ = max(1.0, frame_rect.width()), max(1.0, frame_rect.height())
-                real = trace_point_at(track.trace_full, st, gap) or q
-                dx, dy = (real[0] - at[2]) * w_, (real[1] - at[3]) * h_
-                room = 0.3 * max(0.03, min(track.trace_size or 0.1, 0.4)) * h_
-                k = min(1.0, room / max(1e-6, math.hypot(dx, dy)))      # but never out of the stop
-                q = at[2] + dx * k / w_, at[3] + dy * k / h_
-            if q:
-                fired.append((age, mp(*q)))
+    if not tag_only:
         p.setBrush(Qt.NoBrush)
-        for age, c in fired:
-            if age < PULSE_S:
-                k = age / PULSE_S
-                r = (16 + 44 * (1 - (1 - k) ** 2)) * s
-                for col, wd in ((QColor(0, 0, 0, int(120 * (1 - k))), 7.0), (with_alpha(color, int(255 * (1 - k))), 5.0)):
-                    p.setPen(QPen(col, wd * s))
-                    p.drawEllipse(c, r, r)
-        for age, c in fired:
-            new = max(0.0, 1.0 - age / SETTLE_S)
-            r = (7.5 + 5.5 * new) * s
-            p.setPen(Qt.NoPen)
-            for col, extra in ((QColor(0, 0, 0, 200), 4.5), (QColor(255, 255, 255), 2.8), (color, 0.0)):
-                p.setBrush(col)
-                p.drawEllipse(c, r + extra * s, r + extra * s)
-    elif opt.get("markers", True):
-        fsh = sty.font(15 * s, "xb", italic=False)
-        for n, st in enumerate(track.sorted_shots()):
-            if st + offset_t > src_t:
-                break
-            q = trace_point_at(pts, st + offset_t, gap)
-            if not q:
-                continue
-            c = mp(*q)
-            p.setPen(QPen(QColor(255, 255, 255), 1.5 * s))
-            p.setBrush(sty.col("shot"))
-            p.drawRoundedRect(QRectF(c.x() - 10 * s, c.y() - 10 * s, 20 * s, 20 * s), 3 * s, 3 * s)
-            draw_text(p, c.x(), c.y() - text_box_h(fsh) / 2, str(n + 1), fsh, QColor(255, 255, 255), Qt.AlignHCenter)
+        if waiting:
+            path = QPainterPath()
+        if not guess.isEmpty():
+            for col, wd in ((QColor(0, 0, 0, 170), 7.5), (color, 4.0)):
+                pen = QPen(col, wd * s * lw, Qt.CustomDashLine, Qt.FlatCap)
+                pen.setDashPattern([11 / wd, 8 / wd])       # in pen widths, so both layers line up
+                p.setPen(pen)
+                p.drawPath(guess)
+        for col, wd in ((QColor(0, 0, 0, 160), 16), (with_alpha(color, 110), 20), (color, 9),
+                        (QColor(255, 255, 255, 170), 2)):
+            p.setPen(QPen(col, wd * s * lw, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
+            p.drawPath(path)
+        dots = opt.get("marker_style", "dots") == "dots"
+        # Dots on the line mean shots. Time marks look the same, so they give way once there are any.
+        if opt.get("beads", True) and not waiting and not (dots and shots and opt.get("markers", True)):
+            nxt = pts[0][0] + 0.5
+            p.setPen(QPen(color.darker(170), 2 * s))
+            p.setBrush(QColor(255, 255, 255))
+            for t, x, y in pts:
+                if t >= nxt:
+                    if not any(q[0] <= t - offset_t <= q[1] for q in track.trace_stops):
+                        p.drawEllipse(mp(x, y), 4.5 * s, 4.5 * s)
+                    nxt += 0.5
+        if opt.get("stops", True):
+            for a, b, x, y in track.trace_stops:
+                if waiting or (begin is not None and b + offset_t < begin):
+                    continue                        # stood there before the run, not during it
+                if a + min(autofind.EASE_S, 0.4 * (b - a)) + offset_t <= upto:      # once they are there
+                    p.setPen(QPen(QColor(255, 255, 255), 2 * s * lw))
+                    p.setBrush(color.darker(170))
+                    p.drawEllipse(mp(x, y), 7 * s * lw, 7 * s * lw)
+        if opt.get("markers", True) and dots:
+            fired = []
+            for st in shots:
+                age = src_t - (st + offset_t)
+                if age < 0:
+                    break
+                q = trace_point_at(pts, st + offset_t, gap)
+                at = next((z for z in track.trace_stops if z[0] <= st <= z[1]), None)
+                if q and at:
+                    # Tidied into stops, a whole string would land on one spot and look like one
+                    # shot. The shooter's own small movements spread them out as they really were.
+                    w_, h_ = max(1.0, frame_rect.width()), max(1.0, frame_rect.height())
+                    real = trace_point_at(track.trace_full, st, gap) or q
+                    dx, dy = (real[0] - at[2]) * w_, (real[1] - at[3]) * h_
+                    room = 0.3 * max(0.03, min(track.trace_size or 0.1, 0.4)) * h_
+                    k = min(1.0, room / max(1e-6, math.hypot(dx, dy)))      # but never out of the stop
+                    q = at[2] + dx * k / w_, at[3] + dy * k / h_
+                if q:
+                    fired.append((age, mp(*q)))
+            p.setBrush(Qt.NoBrush)
+            for age, c in fired:
+                if age < PULSE_S:
+                    k = age / PULSE_S
+                    r = (16 + 44 * (1 - (1 - k) ** 2)) * s
+                    for col, wd in ((QColor(0, 0, 0, int(120 * (1 - k))), 7.0), (with_alpha(color, int(255 * (1 - k))), 5.0)):
+                        p.setPen(QPen(col, wd * s))
+                        p.drawEllipse(c, r, r)
+            for age, c in fired:
+                new = max(0.0, 1.0 - age / SETTLE_S)
+                r = (7.5 + 5.5 * new) * s
+                p.setPen(Qt.NoPen)
+                for col, extra in ((QColor(0, 0, 0, 200), 4.5), (QColor(255, 255, 255), 2.8), (color, 0.0)):
+                    p.setBrush(col)
+                    p.drawEllipse(c, r + extra * s, r + extra * s)
+        elif opt.get("markers", True):
+            fsh = sty.font(15 * s, "xb", italic=False)
+            for n, st in enumerate(track.sorted_shots()):
+                if st + offset_t > src_t:
+                    break
+                q = trace_point_at(pts, st + offset_t, gap)
+                if not q:
+                    continue
+                c = mp(*q)
+                p.setPen(QPen(QColor(255, 255, 255), 1.5 * s))
+                p.setBrush(sty.col("shot"))
+                p.drawRoundedRect(QRectF(c.x() - 10 * s, c.y() - 10 * s, 20 * s, 20 * s), 3 * s, 3 * s)
+                draw_text(p, c.x(), c.y() - text_box_h(fsh) / 2, str(n + 1), fsh, QColor(255, 255, 255), Qt.AlignHCenter)
     # no crosshair on the shooter: only the name, kept clear of the shooter and the gun. The tracked
     # point is the middle of the shooter's box (which includes extended arms and the gun), so the tag
     # goes beyond the edge of that box.
@@ -1338,7 +1394,7 @@ def draw_trace(p: QPainter, sty: Style, frame_rect: QRectF, track: Track, src_t:
         tw = text_w(sty.font(24 * s, "xb"), name) + th * 0.9
         side = opt.get("label_side", "auto")
         if side == "auto":
-            side = "below" if label_below else "above"
+            side = "above"
         if side == "above":
             x, y = cur.x() - tw / 2, cur.y() - gap - th
         elif side == "below":
@@ -1349,6 +1405,18 @@ def draw_trace(p: QPainter, sty: Style, frame_rect: QRectF, track: Track, src_t:
             x, y = cur.x() + gap, cur.y() - th / 2
         # keep it on screen
         x = min(max(x, frame_rect.left() + 4 * s), frame_rect.right() - tw - 4 * s)
+        if above is not None and opt.get("label_side", "auto") == "auto":
+            # Two tags on the same spot: this one goes on top of the other. It slides there as they
+            # come together, instead of jumping.
+            pad = 6 * s
+            side_by = min(x + tw, above.right()) - max(x, above.left()) + 1.8 * th   # in time, before they touch
+            up = y - (above.top() - th - pad)
+            if side_by > 0 and 0 < up < 2 * (th + pad):
+                k = min(1.0, side_by / (1.6 * th))
+                k *= min(1.0, (2 * (th + pad) - up) / (0.25 * th))   # past it quickly
+                y -= up * k * k * (3 - 2 * k)
+                if y < frame_rect.top() + 4 * s:         # no room up there: under it instead
+                    y = above.bottom() + pad
         y = min(max(y, frame_rect.top() + 4 * s), frame_rect.bottom() - th - 4 * s)
         # a thin leader back towards the shooter, so a tag held well away still clearly belongs to
         # them without touching them
@@ -1365,7 +1433,9 @@ def draw_trace(p: QPainter, sty: Style, frame_rect: QRectF, track: Track, src_t:
             p.setPen(QPen(with_alpha(color, 200), 1.6 * s))
             p.drawLine(start, end)
         sty.tag(p, x, y, th, name, color, sty.col("ink"), 24 * s)
+        placed = QRectF(x, y, tw, th)
     p.restore()
+    return placed
 
 
 # ---------------------------------------------------------------------------
@@ -1374,39 +1444,72 @@ def draw_trace(p: QPainter, sty: Style, frame_rect: QRectF, track: Track, src_t:
 def _ghost_cut_out(base, ghost, color, opacity, where, bay2) -> Optional[np.ndarray]:
     """Shooter 2, cut out of their own bay, or None if they are outside the picture.
 
-    Dark clothes in the shade do not always stand out, and someone who stood in one place for half
-    the clip is part of the empty bay there. So the middle of them always comes along, with a soft
-    edge, and the outline is drawn round what does stand out.
+    Everything close to them that is not the empty bay comes along, the shadow at their feet too.
+    Telling dark clothes from shadow is a guess, and when it is wrong half the shooter is missing;
+    a bit of shadow too much is hardly seen. Ground stays out, or it would cover shooter 1.
     """
     h, w = base.shape[:2]
     cx, cy, tall = where
-    r = int(0.95 * max(12.0, tall))
-    x0, x1, y0, y1 = max(0, int(cx) - r), min(w, int(cx) + r), max(0, int(cy) - r), min(h, int(cy) + r)
-    if x1 - x0 < 8 or y1 - y0 < 8:
+    tall = max(12.0, tall)
+    if not (-tall < cx < w + tall and -tall < cy < h + tall):
         return None
-    f, bg = ghost[y0:y1, x0:x1], bay2[y0:y1, x0:x1]
-    k = max(1.0, tall / 60.0)                           # how coarse the picture of them is
-    d = cv2.GaussianBlur(cv2.absdiff(f, bg), (0, 0), 0.8 * k).max(2)
-    m = ((d > 24) & ~autofind.shadow_of(f, cv2.GaussianBlur(bg, (0, 0), 1.5 * k))).astype(np.uint8)
-    n3, n9 = (max(3, int(round(q * k)) | 1) for q in (2, 6))
-    m = cv2.morphologyEx(m, cv2.MORPH_OPEN, np.ones((n3, n3), np.uint8))
-    m = cv2.morphologyEx(m, cv2.MORPH_CLOSE, np.ones((n9, n9), np.uint8))
-    yy, xx = np.ogrid[y0:y1, x0:x1]
-    far = np.hypot(xx - cx, yy - cy)
-    m[far > 0.8 * tall] = 0
-    _, lab, st, _ = cv2.connectedComponentsWithStats(m, 8)
-    keep = [i for i in np.unique(lab[(far < 0.35 * tall) & (m > 0)]) if st[i, cv2.CC_STAT_AREA] > 0.01 * tall * tall]
-    m = np.isin(lab, keep).astype(np.uint8) * 255
-    ring = cv2.subtract(cv2.dilate(m, np.ones((n3, n3), np.uint8)), m)
-    soft = np.clip((0.50 - far / tall) / 0.18, 0.0, 1.0).astype(np.float32)
-    body = cv2.max(cv2.GaussianBlur(m, (0, 0), 0.7).astype(np.float32) / 255.0, soft)
-    ring = cv2.GaussianBlur(ring, (0, 0), 0.7).astype(np.float32) / 255.0
-    solid = np.empty_like(f)
+    n = 128                                             # worked out small, on a square round them
+    r = 0.95 * tall
+    k = n / (2 * r)
+    to = np.float32([[k, 0, (r - cx) * k], [0, k, (r - cy) * k]])
+
+    def small(q):
+        q = cv2.warpAffine(q, to, (n, n), flags=cv2.INTER_AREA, borderMode=cv2.BORDER_REPLICATE)
+        return cv2.GaussianBlur(q, (0, 0), 1.6).astype(np.float32)
+    f, b = small(ghost), small(bay2)
+    yy, xx = np.mgrid[0:n, 0:n]
+    far = np.hypot(xx - n / 2, yy - n / 2) / k / tall    # in body heights
+    ring = far > 0.72
+    b *= np.clip(np.median((f[ring] + 4) / (b[ring] + 4), 0), 0.6, 1.6)     # the camera's exposure drifts
+    light = np.abs((f - b).mean(2)) / (0.18 * b.mean(2) + 4)
+    hue = np.abs((f - f.mean(2, keepdims=True)) - (b - b.mean(2, keepdims=True))).max(2) / 6.0
+    m = np.clip((np.maximum(light, hue) - 0.55) / 0.6, 0, 1)
+    m = cv2.morphologyEx(m, cv2.MORPH_CLOSE, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (9, 9)))
+    m = cv2.morphologyEx(m, cv2.MORPH_OPEN, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (5, 5)))
+    m *= np.clip((0.70 - far) / 0.12, 0, 1)
+    # the range officer is in red, and often close behind
+    red = (f[..., 2] - np.maximum(f[..., 0], f[..., 1]) > 45) & (far > 0.3)
+    red = cv2.morphologyEx(red.astype(np.uint8), cv2.MORPH_OPEN, np.ones((5, 5), np.uint8))
+    m[cv2.dilate(red, np.ones((7, 7), np.uint8)) > 0] = 0
+    m[(cv2.dilate(red, np.ones((31, 31), np.uint8)) > 0) & (far > 0.42)] = 0        # and their head
+    _, lab, st, _ = cv2.connectedComponentsWithStats((m > 0.35).astype(np.uint8), 8)
+    keep = [i for i in np.unique(lab[(far < 0.28) & (m > 0.35)]) if st[i, cv2.CC_STAT_AREA] > 0.004 * n * n]
+    if keep:
+        m *= cv2.dilate(np.isin(lab, keep).astype(np.uint8), np.ones((5, 5), np.uint8))
+        whole = np.zeros((n, n), np.uint8)               # no holes in a person
+        edges, _ = cv2.findContours((m > 0.5).astype(np.uint8), cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+        cv2.drawContours(whole, edges, -1, 1, -1)
+        m = np.maximum(m, cv2.GaussianBlur(whole.astype(np.float32), (0, 0), 0.8) * whole)
+    else:                                                # nothing stands out: softly, the middle of them
+        m = np.clip((0.42 - far) / 0.2, 0, 1)
+
+    x0, x1 = max(0, int(cx - r)), min(w, int(cx + r) + 1)
+    y0, y1 = max(0, int(cy - r)), min(h, int(cy + r) + 1)
+    if x1 - x0 < 2 or y1 - y0 < 2:
+        return None
+    here = to.copy()
+    here[:, 2] += here[:, :2] @ np.float32([x0, y0])
+    m = np.clip(cv2.warpAffine(m.astype(np.float32), here, (x1 - x0, y1 - y0),
+                               flags=cv2.INTER_CUBIC | cv2.WARP_INVERSE_MAP), 0, 1)
+    under = base[y0:y1, x0:x1]
+    solid = np.empty_like(under)
     solid[:] = (color.blue(), color.green(), color.red())
-    part = cv2.blendLinear(base[y0:y1, x0:x1], cv2.addWeighted(f, 0.75, solid, 0.25, 0), 1.0 - body * opacity, body * opacity)
-    ring *= min(1.0, opacity + 0.35)
+    part = cv2.blendLinear(under, ghost[y0:y1, x0:x1].copy(), 1.0 - m * opacity, m * opacity)
+    if keep:                                             # their own colour: a line round them, and a hint in them
+        t = max(1.0, h / 720.0)
+        body = (cv2.GaussianBlur(m, (0, 0), 1.5 * t) > 0.5).astype(np.uint8)
+        wide = 2 * int(round(1.4 * t)) + 1
+        line = cv2.dilate(body, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (wide, wide))) - body
+        line = cv2.GaussianBlur(line.astype(np.float32), (0, 0), 0.6 * t)
+        line = np.maximum(line * min(1.0, opacity + 0.2), 0.14 * m)
+        part = cv2.blendLinear(part, solid, 1.0 - line, line)
     out = base.copy()
-    out[y0:y1, x0:x1] = cv2.blendLinear(part, solid, 1.0 - ring, ring)
+    out[y0:y1, x0:x1] = part
     return out
 
 
@@ -2214,12 +2317,13 @@ class Composer:
             if topdown[0]:
                 draw_trace(p, sty, full, tracks[0], self.src_time(0, tau), sty.shooter(0))
         elif pr.mode == MODE_SBS and pr.layout == LAYOUT_GHOST:
-            for i in (1, 0):
-                if not topdown[i]:
-                    continue
-                t = tracks[i] if i == 0 else self._ghost_track(tracks[1])
-                draw_trace(p, sty, full, t, self.src_time(i, tau), sty.shooter(i),
-                           1.0 if i == 0 else max(ex.ghost_opacity, 0.3), label_below=(i == 1))
+            ghost = self._ghost_track(tracks[1]) if topdown[1] else None
+            see = max(ex.ghost_opacity, 0.5)
+            if ghost is not None:                        # both lines first, then the tags on top
+                draw_trace(p, sty, full, ghost, self.src_time(1, tau), sty.shooter(1), see, label_on=False)
+            tag = draw_trace(p, sty, full, tracks[0], self.src_time(0, tau), sty.shooter(0)) if topdown[0] else None
+            if ghost is not None:
+                draw_trace(p, sty, full, ghost, self.src_time(1, tau), sty.shooter(1), above=tag, tag_only=True)
         elif pr.mode == MODE_SBS:
             for i, t in enumerate(tracks):
                 r = self.panels[i]
@@ -2229,7 +2333,7 @@ class Composer:
                         and tracks[other].beep_time is not None):
                     off = (t.beep_time or 0) - (tracks[other].beep_time or 0)
                     draw_trace(p, sty, r, tracks[other], self.src_time(i, tau), sty.shooter(other),
-                               ex.ghost_opacity, off, label_on=False)
+                               0.30, off, label_on=False)
                 if topdown[i]:
                     draw_trace(p, sty, r, t, self.src_time(i, tau), sty.shooter(i))
         els = pr.theme.elements
@@ -2253,6 +2357,12 @@ class Composer:
                 intro_fx.draw_marker_intro(p, sty, reg, pt.x(), pt.y(), body, sty.shooter(i),
                                            t.shooter.name().upper(), sub, ex.intro_marker, intro_prog)
 
+        gap_box = None
+        gap_el = next((e for e in els if e.kind == "gap" and e.enabled), None)
+        if pr.mode == MODE_SBS and len(tracks) == 2 and gap_el is not None:
+            whole = QRectF(0, 0, W, H)
+            gap_box = element_rect(RC(sty, tracks[0], 0, tau, pr.sport, pr.stage_name, ex.pulse_ms, whole, tracks),
+                                   gap_el, scale_for(whole) * sty.t.scale * gap_el.scale)
         for i, (t, reg) in enumerate(zip(tracks, self.regions(W, H, scale))):
             rc = RC(sty, t, i, tau, pr.sport, pr.stage_name, ex.pulse_ms, reg, tracks,
                     min_shots=getattr(pr, "min_shots", 0),
@@ -2264,6 +2374,7 @@ class Composer:
                 age = (tau - rc.st.last) * 1000
                 if 0 <= age < max(1, ex.pulse_ms):
                     rc.split_anim = (ex.intro_hud, age / max(1, ex.pulse_ms))
+            rc.gap = gap_box
             draw_elements(p, rc, els, hits, selected)
         if pr.mode == MODE_SBS and len(tracks) == 2:
             rc = RC(sty, tracks[0], 0, tau, pr.sport, pr.stage_name, ex.pulse_ms, QRectF(0, 0, W, H), tracks,

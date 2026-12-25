@@ -323,7 +323,7 @@ class SettingsDialog(QDialog):
         self.target_mb.setSuffix(" MB")
         self.target_mb.setValue(self.s.target_mb)
         f.addRow("Target size", self.target_mb)
-        self.ghost = _slider(10, 90, int(round(self.s.ghost_opacity * 100)), "Side-by-side ghost: shooter 2's visibility")
+        self.ghost = _slider(10, 100, int(round(self.s.ghost_opacity * 100)), "Side-by-side ghost: shooter 2's visibility")
         f.addRow("Ghost visibility", self.ghost)
         lay.addLayout(f)
         lay.addWidget(_note("These are the defaults; you can change them for each export in the Export dialog. "

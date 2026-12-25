@@ -24,7 +24,7 @@ optional online feature is fetching your results from Shoot'n Score It).
 * **Top-down** – drone or fixed-camera footage, with a movement trace showing where the shooter went and the
   name tag following them.
 * **Side-by-side** – two shooters on the same stage, either as two panels or as a **ghost overlay** where the
-  second shooter is drawn at 70 % translucency over the first. The two bays are registered to each other so the
+  second shooter is cut out and laid over the first. The two bays are registered to each other so the
   range stays perfectly still and only the people move.
   **Each shooter has their own video file**, which is the normal case since two people never shoot a stage at
   the same time. The files can be different lengths, different frame rates and different cameras: each is
@@ -203,7 +203,7 @@ line under *Find beep + shots* shows which options are on; click *Settings…* t
    * **Top-down**: one shooter filmed from above. Same HUD plus a movement trace with a dot where each shot was fired.
    * **Side-by-side**: two shooters filmed from above, synced on their start beeps. Layout:
      *two panels* (each panel also shows the other shooter's path at 70 % translucency), or *ghost overlay*
-     (shooter 2's video and path blended over shooter 1's at 70 % translucency; needs the same camera position).
+     (shooter 2's video and path laid over shooter 1's, at 75 % by default; needs the same camera position).
    Then enter, for each shooter, the video, first/last name (the on-screen name becomes `J. Andersson` and
    can be edited), club, discipline, points, and A / C / D / M / NS / DQ.
 2. The app asks whether to analyse now (or press **Find beep + shots** later). It finds the **start beep** (a sustained tone) and the **shots** (sharp, loud sound onsets after the beep),
@@ -544,7 +544,7 @@ needed make-up shots. Enter the stage minimum and the result screen says so.
 The tag follows the shooter in top-down and side-by-side clips. Everything about it is in the overlay editor,
 under *Movement trace*.
 
-* **Name position** - above, below, left, right, or automatic (above; the second shooter below).
+* **Name position** - above, below, left, right, or automatic (above; if two tags meet, the second shooter's goes on top).
 * **Name distance** - how far out it sits, as a share of the shooter's size on screen. The default is 150 %,
   which clears the shooter and the gun; raise it for more room. A thin leader line is drawn back towards the
   shooter whenever the tag is far enough away for that to help, so holding it well clear never leaves it
@@ -694,7 +694,7 @@ License) in muted field colours: shooter 1 is sand gold, shooter 2 is slate blue
 * **Bottom bar**: SHOTS (fired / total; the box flashes red on each shot) · SHOT TIME (grows 30 % and flashes red on
   every shot) · LAST SPLIT with ▼ quicker / ▲ slower.
 * **Trace** (top-down): a glowing path with 0.5 s dots, numbered red shot markers, a crosshair reticle and a name tag on
-  the shooter. In ghost mode shooter 2 is picked out of their video, tinted slate blue and outlined, at 70 % translucency.
+  the shooter. In ghost mode shooter 2 is picked out of their video, outlined in slate blue and laid over shooter 1's, at 75 % by default (*Settings ▸ Export ▸ Ghost visibility*).
 * **End screen**: a result card per shooter with official time, points, hit factor and hits, the IPSC target
   (traced from the official outline) with the A / C / D counts in their zones, M / NS, and a "run breakdown". Side-by-side adds ★ STAGE WIN and the HF difference, and a DQ banner appears when DQ is ticked.
 

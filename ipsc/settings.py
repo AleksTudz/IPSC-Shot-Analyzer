@@ -49,7 +49,8 @@ class AppSettings:
     end_screen: float = 6.0
     max_height: int = 1080               # 0 = keep the source resolution
     crf: int = 18
-    ghost_opacity: float = 0.30
+    ghost_opacity: float = 0.75
+    ghost_v: int = 2                     # 2: only the shooter is laid over, so it can be strong
     size_mode: str = "quality"           # "quality" or "size"
     target_mb: float = 24.0
     max_fps: int = 0                     # 0 = keep the source frame rate
@@ -78,6 +79,8 @@ class AppSettings:
             return cls()
         known = {f.name: f.type for f in fields(cls)}
         s = cls()
+        if "ghost_v" not in d and abs(float(d.get("ghost_opacity") or 0) - 0.30) < 0.005:
+            d = {k: v for k, v in d.items() if k != "ghost_opacity"}      # the old standard, not a choice
         for k, v in d.items():
             if k in known:
                 try:

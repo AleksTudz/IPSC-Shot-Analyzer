@@ -25,7 +25,7 @@ from dataclasses import asdict, dataclass, field
 from typing import Dict, List, Optional
 
 from .autosave import atomic_write
-from .models import ExportSettings
+from .models import ExportSettings, export_settings
 
 TEXT_POS = ("top", "center", "bottom")
 TEXT_ALIGN = ("left", "center", "right")
@@ -265,7 +265,7 @@ class Match:
         a = d.get("audio") or {}
         m.audio = Audio(**{k: v for k, v in a.items() if k in Audio.__annotations__})
         ex = d.get("export") or {}
-        m.export = ExportSettings(**{k: v for k, v in ex.items() if k in ExportSettings.__annotations__})
+        m.export = export_settings({k: v for k, v in ex.items() if k in ExportSettings.__annotations__})
         return m
 
     def save(self, path: str) -> None:
