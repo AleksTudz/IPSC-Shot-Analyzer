@@ -161,7 +161,10 @@ def follow(path: str, lo: float, hi: float, box, seed_t: float, progress=None,
     fill_p = max(0.02, float(pm0.mean()))
     # A shooter who stood in one place for most of the clip is part of the "empty" scene there,
     # and then the scene cannot be used to say that nobody is in the box.
-    can_judge = float(m0.mean()) > 1.5 * EMPTY and want is not None
+    can_judge = float(m0.mean()) > 0.05 and want is not None
+    # Filmed from higher up, or in flat light, even a shooter in plain sight stands out from
+    # little of the box, so "nobody there" is measured against how much they stood out.
+    empty = min(EMPTY, 0.4 * float(m0.mean()))
     limit = faultlines.limit_mask(area, walk)
     applog.step("follow", box=f"{r0[2]}x{r0[3]}", stands_out=round(float(m0.mean()), 2),
                 can_judge=can_judge, limits=limit is not None)
@@ -244,7 +247,7 @@ def follow(path: str, lo: float, hi: float, box, seed_t: float, progress=None,
                 fill, like = float(k.mean()), _alike(want, _colours(p, k))
             if debug is not None:
                 debug.append((t, cx / W, cy / H, fill, like))
-            if ok and fill >= EMPTY and like >= UNLIKE and allowed(cx, cy):
+            if ok and fill >= empty and like >= UNLIKE and allowed(cx, cy):
                 good.extend(doubt)
                 doubt = []
                 last = (t, cx, cy)
