@@ -11,7 +11,7 @@ from typing import Callable, Optional
 
 import numpy as np
 
-from . import outputs, vertical
+from . import outputs, retro, vertical
 from . import applog
 from .media import FrameReader, _popen_kwargs, ffmpeg_exe, probe
 from .models import Project
@@ -165,7 +165,23 @@ def export_video(project: Project, out_path: str, progress: Optional[Callable[[f
             cmd += ["-ss", f"{a0:.4f}", "-t", f"{end_action - start:.4f}", "-i", t.video_path]
             audio_inputs.append(len(audio_inputs) + 1)
     fade_st = max(0.0, end_action - start - 0.6)
-    if audio_inputs:
+    extra = None
+    if retro.on(project):
+        try:
+            extra = _retro_sound(project, start, end_action, end_all)
+        except Exception as e:  # noqa: BLE001 - it is only the music
+            applog.warn("no music: %s", e)
+    if extra:
+        cmd += ["-i", extra]
+        film = "".join(f"[{k}:a]" for k in audio_inputs)
+        n_a = len(audio_inputs)
+        flt = (f"{film}amix=inputs={n_a}:duration=longest:normalize=0,afade=t=out:st={fade_st:.3f}:d=0.6,"
+               f"aformat=sample_rates=48000:channel_layouts=stereo[f];[f][{n_a + 1}:a]amix=inputs=2:duration=longest:"
+               f"normalize=0,alimiter=limit=0.95,apad[a]") if n_a else f"[{n_a + 1}:a]apad[a]"
+        audio_inputs.append(n_a + 1)
+        cmd += ["-filter_complex", flt, "-map", "0:v", "-map", "[a]", "-c:a", "aac",
+                "-b:a", f"{outputs.audio_kbps_for(project.export.size_mode)}k", "-shortest"]
+    elif audio_inputs:
         ins = "".join(f"[{k}:a]" for k in audio_inputs)
         mix = f"amix=inputs={len(audio_inputs)}:duration=longest:normalize=0," if len(audio_inputs) > 1 else ""
         flt = f"{ins}{mix}afade=t=out:st={fade_st:.3f}:d=0.6,apad[a]"
@@ -194,9 +210,27 @@ def export_video(project: Project, out_path: str, progress: Optional[Callable[[f
             if n_way == len(ways) - 1:
                 raise
             applog.warn("the graphics card failed part way, starting over on the processor: %s", str(e)[-300:])
+    if extra:
+        os.unlink(extra)
     if progress:
         progress(1.0, "Done")
     return out_path
+
+
+def _retro_sound(project, start, end_action, end_all) -> str:
+    """The tune and the effects as a sound file, to go with the film's own sound."""
+    import tempfile
+    import wave
+    from . import retro_sound
+    a = retro_sound.mix(end_all - start, *retro.plan(project, start, end_action, end_all))
+    fd, path = tempfile.mkstemp(suffix=".wav", prefix="ipsc-sound-")
+    os.close(fd)
+    with wave.open(path, "wb") as w:
+        w.setnchannels(2)
+        w.setsampwidth(2)
+        w.setframerate(retro_sound.SR)
+        w.writeframes((a * 32767).astype("<i2").tobytes())
+    return path
 
 
 def _render(cmd, comp, tracks, start, end_action, fps, total, vert, out_path, progress, cancel):

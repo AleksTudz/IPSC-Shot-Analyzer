@@ -13,6 +13,14 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ---
 
+## [1.40.2] - 2026-12-25 - Public beta
+
+### Fixed
+- **Ghost overlay**: shooter 2 turned into a blue fog when the two clips were filmed from different
+  heights. They are now cut out of their own bay, with an outline round them.
+
+---
+
 ## [1.40.1] - 2026-12-25 - Public beta
 
 ### Fixed

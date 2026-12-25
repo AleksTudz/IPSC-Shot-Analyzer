@@ -58,6 +58,15 @@ class Alignment:
             cv2.resize(frame2, (w, h), interpolation=cv2.INTER_AREA)
         return cv2.warpPerspective(src, hp, (w, h), flags=cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE)
 
+    def empty_bay2(self, t1: float, size: Tuple[int, int]) -> np.ndarray:
+        """Video 2's bay with nobody in it, laid where warp() lays video 2's frame."""
+        w, h = size
+        s = np.diag([w, h, 1.0])
+        a1 = self.s1.mats[int(np.argmin(np.abs(self.s1.times - t1)))]
+        hp = s @ np.linalg.inv(a1) @ self.cross @ np.linalg.inv(s)
+        bay = cv2.resize(self.s2.background, (w, h), interpolation=cv2.INTER_LINEAR)
+        return cv2.warpPerspective(bay, hp, (w, h), flags=cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE)
+
     def map_point(self, x: float, y: float, t1: float, t2: float) -> Tuple[float, float]:
         p = self.at(t1, t2) @ np.array([x, y, 1.0])
         return float(p[0] / p[2]), float(p[1] / p[2])

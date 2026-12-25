@@ -24,6 +24,7 @@ from . import autofind, brand, follow, scoring
 from .models import (CAMERA_TOPDOWN, LAYOUT_GHOST, MODE_HUD, MODE_SBS, MODE_TOPDOWN, Project, Track,
                      camera_of)
 from . import intro as intro_fx
+from . import retro
 from .targets import draw_target, target_ratio, zone_legend
 from .theme import Element, Theme
 
@@ -1370,15 +1371,63 @@ def draw_trace(p: QPainter, sty: Style, frame_rect: QRectF, track: Track, src_t:
 # ---------------------------------------------------------------------------
 # ghost: shooter 2 blended onto shooter 1, only where shooter 2 differs from the background
 # ---------------------------------------------------------------------------
+def _ghost_cut_out(base, ghost, color, opacity, where, bay2) -> Optional[np.ndarray]:
+    """Shooter 2, cut out of their own bay, or None if they are outside the picture.
+
+    Dark clothes in the shade do not always stand out, and someone who stood in one place for half
+    the clip is part of the empty bay there. So the middle of them always comes along, with a soft
+    edge, and the outline is drawn round what does stand out.
+    """
+    h, w = base.shape[:2]
+    cx, cy, tall = where
+    r = int(0.95 * max(12.0, tall))
+    x0, x1, y0, y1 = max(0, int(cx) - r), min(w, int(cx) + r), max(0, int(cy) - r), min(h, int(cy) + r)
+    if x1 - x0 < 8 or y1 - y0 < 8:
+        return None
+    f, bg = ghost[y0:y1, x0:x1], bay2[y0:y1, x0:x1]
+    k = max(1.0, tall / 60.0)                           # how coarse the picture of them is
+    d = cv2.GaussianBlur(cv2.absdiff(f, bg), (0, 0), 0.8 * k).max(2)
+    m = ((d > 24) & ~autofind.shadow_of(f, cv2.GaussianBlur(bg, (0, 0), 1.5 * k))).astype(np.uint8)
+    n3, n9 = (max(3, int(round(q * k)) | 1) for q in (2, 6))
+    m = cv2.morphologyEx(m, cv2.MORPH_OPEN, np.ones((n3, n3), np.uint8))
+    m = cv2.morphologyEx(m, cv2.MORPH_CLOSE, np.ones((n9, n9), np.uint8))
+    yy, xx = np.ogrid[y0:y1, x0:x1]
+    far = np.hypot(xx - cx, yy - cy)
+    m[far > 0.8 * tall] = 0
+    _, lab, st, _ = cv2.connectedComponentsWithStats(m, 8)
+    keep = [i for i in np.unique(lab[(far < 0.35 * tall) & (m > 0)]) if st[i, cv2.CC_STAT_AREA] > 0.01 * tall * tall]
+    m = np.isin(lab, keep).astype(np.uint8) * 255
+    ring = cv2.subtract(cv2.dilate(m, np.ones((n3, n3), np.uint8)), m)
+    soft = np.clip((0.50 - far / tall) / 0.18, 0.0, 1.0).astype(np.float32)
+    body = cv2.max(cv2.GaussianBlur(m, (0, 0), 0.7).astype(np.float32) / 255.0, soft)
+    ring = cv2.GaussianBlur(ring, (0, 0), 0.7).astype(np.float32) / 255.0
+    solid = np.empty_like(f)
+    solid[:] = (color.blue(), color.green(), color.red())
+    part = cv2.blendLinear(base[y0:y1, x0:x1], cv2.addWeighted(f, 0.75, solid, 0.25, 0), 1.0 - body * opacity, body * opacity)
+    ring *= min(1.0, opacity + 0.35)
+    out = base.copy()
+    out[y0:y1, x0:x1] = cv2.blendLinear(part, solid, 1.0 - ring, ring)
+    return out
+
+
 def ghost_blend(base: np.ndarray, ghost: np.ndarray, color: QColor, opacity: float,
-                where: Optional[Tuple[float, float, float]] = None) -> np.ndarray:
+                where: Optional[Tuple[float, float, float]] = None,
+                bay2: Optional[np.ndarray] = None) -> np.ndarray:
     """Shooter 2, tinted, over shooter 1's picture.
 
     `where` is where shooter 2 stands and how tall they are, in pixels. Nothing further from there
     is taken from the second video: the two are never the same but for the shooters - shadows have
     moved, another RO stands there, the bay is a pixel off - and all of that laid over the first
     picture only makes it look out of focus.
+
+    `bay2` is the second bay with nobody in it. Filmed from another height, walls and ground never
+    quite line up with the first bay, and what differs between the two videos is then everything.
+    What differs from their own empty bay is the shooter.
     """
+    if where is not None and bay2 is not None:
+        out = _ghost_cut_out(base, ghost, color, opacity, where, bay2)
+        if out is not None:
+            return out
     h, w = base.shape[:2]
     sw, sh = max(8, w // 4), max(8, h // 4)
     a = cv2.GaussianBlur(cv2.resize(base, (sw, sh), interpolation=cv2.INTER_AREA), (5, 5), 0)
@@ -2043,6 +2092,16 @@ class Composer:
             self._ghost_key, self._ghost_mapped = key, m
         return self._ghost_mapped
 
+    def _ghost_tall(self, t2: Track, tau: float) -> float:
+        """How tall shooter 2 is once their video is laid over the first one, as a share of its height."""
+        size, al = t2.trace_size or 0.12, self.alignment()
+        q = trace_point_at(t2.trace_full or t2.trace, self.src_time(1, tau), follow.BRIDGE)
+        if al is None or q is None:
+            return size
+        at = self.src_time(0, tau), self.src_time(1, tau)
+        (_, a), (_, b) = al.map_point(q[0], q[1] - size / 2, *at), al.map_point(q[0], q[1] + size / 2, *at)
+        return float(np.clip(abs(b - a), 0.5 * size, 3.0 * size))
+
     def regions(self, W, H, scale) -> List[QRectF]:
         pr = self.pr
         if pr.mode != MODE_SBS:
@@ -2077,7 +2136,8 @@ class Composer:
                 q = trace_point_at(m.trace_full or m.trace, self.src_time(1, tau_draw), follow.BRIDGE)
                 if q is not None:
                     canvas = ghost_blend(canvas, f2, sty.shooter(1), ex.ghost_opacity,
-                                         (q[0] * W, q[1] * H, (t2.trace_size or 0.12) * H))
+                                         (q[0] * W, q[1] * H, self._ghost_tall(t2, tau_draw) * H),
+                                         None if al is None else al.empty_bay2(self.src_time(0, tau_draw), (W, H)))
         elif pr.mode == MODE_SBS and len(frames) >= 2:
             canvas = np.zeros((H, W, 3), np.uint8)
             canvas[:] = (12, 10, 8)
@@ -2089,6 +2149,8 @@ class Composer:
             canvas = self._fit(frames[0], W, H)
 
         end_t = max(0.0, tau - end_action)
+        if retro.on(pr):
+            return retro.compose(self, tau, canvas, tracks, in_end, end_t, tau_draw)
         in_s, out_s = ex.end_in_ms / 1000.0, ex.end_out_ms / 1000.0
         hold_s = max(0.0, ex.end_hold)
         if end_t < in_s and in_s > 0:
@@ -2218,6 +2280,8 @@ def compose_edit_view(track: Track, idx: int, frame: np.ndarray, src_t: float, p
     """Preview of one source video at its own time, with its overlay (used while editing)."""
     h, w = frame.shape[:2]
     k = min(1.0, max_w / w)
+    if retro.on(project):
+        return retro.edit_view(project, track, frame, src_t)
     if k < 1:
         frame = cv2.resize(frame, (even(w * k), even(h * k)), interpolation=cv2.INTER_AREA)
     img = bgr_to_qimage(frame)

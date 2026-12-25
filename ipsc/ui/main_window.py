@@ -18,8 +18,9 @@ from PySide6.QtWidgets import (QAbstractItemView, QApplication, QCheckBox, QComb
 
 from .. import __stage__, __version__
 from .. import (applog, autofind, autosave, box_track, detect, faultlines, follow, history as hist, learn, media,
-                people, refind, register, scoring, topdown_track, track_memory)
+                people, refind, register, retro, scoring, topdown_track, track_memory)
 from .. import settings as app_settings
+from ..media import AUDIO_SR
 from .. import export as export_mod
 from ..export import export_video
 from ..media import FrameReader, FrameStream, envelope_ms, is_file, load_audio, load_playback_audio, probe
@@ -769,8 +770,13 @@ class MainWindow(QMainWindow):
         rate = self.sound.rate()
         hq = getattr(self, "play_audio", {}).get((path, rate))
         if app_settings.get().hq_playback and hq is not None and hq.size and self.sound.rate() == rate:
-            return (hq, start, 1.0, rate)
-        return (self.audio.get(path), start, 1.0)
+            return (self._with_tune(path, hq, rate), start, 1.0, rate)
+        return (self._with_tune(path, self.audio.get(path), AUDIO_SR), start, 1.0)
+
+    def _with_tune(self, path, sound, rate):
+        first = self.project.tracks[0]
+        with_it = retro.film_sound(self.project, first, sound, rate) if first.video_path == path else None
+        return sound if with_it is None else with_it
 
     def _offer_analysis(self):
         """Ask instead of analysing automatically – and ask for the shot timer result, which is what
