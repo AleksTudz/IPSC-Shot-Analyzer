@@ -234,23 +234,6 @@ def status_bar(img, run: Run, x0: int, w: int, y: int):
         number(bar, str(hits or run.least), 314, 5 + 6 * i, "STYSNUM")
 
 
-def _weapon(img, run: Run, x0, w, floor):
-    """The pistol, and what it does in the first moments after a shot."""
-    age = run.tau - run.st.last if run.st.last is not None else 9.0
-    step = age / TIC
-    pic, flash = ("PISGA0", None) if step >= 13 else ("PISGB0", "PISFA0") if step < 6 else ("PISGC0", None)
-    if not W.has(pic):
-        return
-    sway = 0.0 if step < 13 or run.tau < 0 else np.clip((age - 0.5) * 2, 0, 1)
-    dx, dy = 8 * sway * np.cos(run.tau * 5.0), 6 * sway * abs(np.sin(run.tau * 5.0))
-    up = 0 if run.tau >= 0 else int(np.clip(-run.tau * 90, 0, 70))      # raised on the beep
-    x, y = x0 + (w - 320) // 2 + 1 + dx, floor - 168 + 32 + dy + up
-    view = img[:floor]
-    if flash and W.has(flash) and step < 5:
-        _put(view, flash, x, y)
-    _put(view, pic, x, y)
-
-
 def _words(img, run: Run, x0, w, floor, second=False):
     """The line along the top, the clock, and where this is, just above the bar."""
     pr, sh = run.pr, run.sh
@@ -323,8 +306,6 @@ def screen(project, tracks, tau, canvas_bgr, panels=None, ghost=None, src=None) 
                 _trace(img, t, (src(i) if src else r.t.beep_time + tau), box, (119, 255, 111) if i == 0 else (255, 75, 75))
     each = w // len(runs)
     for i, r in enumerate(runs):
-        if project.mode == MODE_HUD:
-            _weapon(img, r, i * each, each, floor)
         _words(img, r, i * each, each, floor)
         status_bar(img, r, i * each, each, floor)
     return img
