@@ -76,8 +76,11 @@ class SSIImportDialog(QDialog):
         self.b_logout.clicked.connect(self._logout)
         row.addWidget(self.b_logout)
         f.addRow("", row)
-        note = QLabel("Your password is only used to log in and is never saved. The login is kept "
-                      "on this computer so you don't have to log in again.")
+        note = QLabel("Your password is only used to log in and is never saved. " + (
+            "The API key and the login are kept in this computer's keyring, so you don't have to log in again."
+            if ssi.Credentials.remembers() else
+            "This computer has no keyring to keep them safe in, so the API key and the login are forgotten "
+            "when the app closes."))
         note.setWordWrap(True)
         note.setStyleSheet("color:#9ab")
         f.addRow(note)

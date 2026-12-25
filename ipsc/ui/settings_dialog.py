@@ -396,8 +396,10 @@ class SettingsDialog(QDialog):
         self.b_logout.clicked.connect(self._ssi_logout)
         r.addWidget(self.b_logout)
         lay.addLayout(r)
-        lay.addWidget(_note("Public results need no account. Your password is never saved; the API key and the "
-                            "login are kept in the system keyring."))
+        lay.addWidget(_note("Public results need no account. Your password is never saved. " + (
+            "The API key and the login are kept in the system keyring." if self.creds.remembers() else
+            "This computer has no keyring to keep them safe in, so the API key and the login are forgotten "
+            "when the app closes.")))
         self._ssi_refresh()
 
     # ---------------------------------------------------------------------------- actions

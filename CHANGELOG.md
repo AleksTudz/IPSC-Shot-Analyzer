@@ -13,6 +13,21 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ---
 
+## [1.40.3] - 2026-12-25 - Public beta
+
+### Security
+- **Shoot'n Score It logins are no longer saved as readable text.** On a computer without a keyring,
+  mostly some Linux set-ups, the API key and the login token were kept unencrypted in the app's data
+  folder. Earlier notes here said that file was encrypted, which was wrong. Now they are never written
+  to disk: without a keyring you enter them again each time you start the app. Anything saved the old
+  way is removed the first time the app reads it. The password has never been saved.
+  If this applied to you, consider making a new API key on shootnscoreit.com.
+
+### Fixed
+- Clearing the API key in Settings now removes it from the keyring too.
+
+---
+
 ## [1.40.2] - 2026-12-25 - Public beta
 
 ### Fixed

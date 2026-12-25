@@ -860,7 +860,8 @@ stage name. The hit breakdown (A/C/D/M, no-shoots, procedurals) isn't on the pub
 
 **My SSI account – also the hits.** With your own API key (Account settings on shootnscoreit.com) and
 SSI login, everything is filled in, including A/C/D/M, no-shoots, procedurals and DQ. The password is used
-once to log in and never saved; the API key and login are kept in the system keyring.
+once to log in and never saved; the API key and login are kept in the system keyring. On a computer without
+a keyring (some Linux set-ups) they are never written to disk, and are forgotten when the app closes.
 
 Either way the app reads only what you ask for, one page at a time, and remembers what it fetched.
 Rounds fired isn't in SSI's results (hits ≠ rounds), so enter that yourself. IPSC-style matches only.

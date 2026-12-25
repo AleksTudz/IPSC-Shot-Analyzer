@@ -2,8 +2,9 @@
 
 Every request carries your personal API key (`x-api-key`, from your SSI account settings) and a
 short-lived login token (`Authorization: JWT …`). The login uses your SSI email and password
-once; after that only the refresh token is kept, in the system keyring when available (else in
-the app's data folder). The password itself is never stored.
+once; after that only the refresh token is kept, in the system keyring. Without a keyring neither
+it nor the API key is written anywhere: they last until the app closes. The password itself is
+never stored.
 
 Request shapes follow SSI's public GraphQL schema as used by working open-source clients:
   match:   event(content_type, id)  – stages + competitors        (IPSC matches: content_type 22)
@@ -122,7 +123,7 @@ def _int(v) -> int:
 
 
 # ---------------------------------------------------------------------------------------------
-# credentials: API key + email in settings, refresh token in the keyring (or settings file)
+# credentials: API key and refresh token in the keyring, or nowhere; the email in a settings file
 # ---------------------------------------------------------------------------------------------
 class Credentials:
     SERVICE = "IPSC Shot Analyzer – Shoot'n Score It"
@@ -138,11 +139,16 @@ class Credentials:
         self.last_competitor: Dict[str, str] = {}     # match url -> competitor id
         self._load()
 
+    # Without a keyring, what was entered lasts until the app closes: {file: (API key, email, login)}
+    _session: Dict[str, Tuple[str, str, str]] = {}
+
     @staticmethod
     def _keyring():
         try:
-            import keyring  # optional dependency: Windows Credential Manager / macOS Keychain
-            keyring.get_keyring()
+            import keyring  # Windows Credential Manager / macOS Keychain / Secret Service
+            ring = keyring.get_keyring()
+            if "plaintext" in type(ring).__name__.lower():
+                return None                     # a "keyring" that is only a readable file
             return keyring
         except Exception:  # noqa: BLE001
             return None
@@ -152,55 +158,65 @@ class Credentials:
             d = json.loads(self.path.read_text(encoding="utf-8"))
         except (OSError, ValueError):
             d = {}
-        self.api_key = d.get("api_key", "")
         self.email = d.get("email", "")
-        self.in_keyring = False
         self.refresh_expires = d.get("refresh_expires", "")
         self.last_match_url = d.get("last_match_url", "")
         self.last_competitor = dict(d.get("last_competitor", {}))
+        key = tok = ""
         kr = self._keyring()
-        tok = ""
         if kr is not None:
             try:
-                if self.email:
-                    tok = kr.get_password(self.SERVICE, self.email) or ""
                 key = kr.get_password(self.SERVICE, "api-key") or ""
-                if key:
-                    self.api_key, self.in_keyring = key, True
+                tok = (kr.get_password(self.SERVICE, self.email) or "") if self.email else ""
             except Exception:  # noqa: BLE001
-                tok = ""
-        self.refresh_token = tok or d.get("refresh_token", "")
+                pass
+        s_key, s_mail, s_tok = self._session.get(str(self.path), ("", "", ""))
+        # Up to 1.40.2 both ended up readable in this file when there was no keyring.
+        self.api_key = key or s_key or d.get("api_key", "")
+        self.refresh_token = tok or (s_tok if s_mail == self.email else "") or d.get("refresh_token", "")
+        if "api_key" in d or "refresh_token" in d:
+            try:
+                self.save()                     # into the keyring if there is one now, and out of the file
+            except OSError:
+                pass
+
+    def _keep(self, kr, user: str, secret: str) -> bool:
+        """Put a secret in the keyring, or take it out if it is empty. True if that worked."""
+        try:
+            if secret:
+                kr.set_password(self.SERVICE, user, secret)
+                return kr.get_password(self.SERVICE, user) == secret
+            if kr.get_password(self.SERVICE, user):
+                kr.delete_password(self.SERVICE, user)
+            return True
+        except Exception:  # noqa: BLE001
+            return False
 
     def save(self):
+        kr = self._keyring()
+        kept = kr is not None and self._keep(kr, "api-key", self.api_key)
+        if kr is not None and self.email:
+            kept = self._keep(kr, self.email, self.refresh_token) and kept
+        self._session.pop(str(self.path), None)
+        if not kept:
+            self._session[str(self.path)] = (self.api_key, self.email, self.refresh_token)
         d = {"email": self.email, "refresh_expires": self.refresh_expires,
              "last_match_url": self.last_match_url, "last_competitor": self.last_competitor}
-        kr = self._keyring()
-        stored = False
-        if kr is not None:
-            try:
-                kr.set_password(self.SERVICE, "api-key", self.api_key) if self.api_key else None
-                self.in_keyring = bool(self.api_key)
-            except Exception:  # noqa: BLE001
-                self.in_keyring = False
-        if not self.in_keyring and self.api_key:
-            d["api_key"] = self.api_key           # no keyring on this system: settings file
-        if kr is not None and self.email:
-            try:
-                if self.refresh_token:
-                    kr.set_password(self.SERVICE, self.email, self.refresh_token)
-                else:
-                    try:
-                        kr.delete_password(self.SERVICE, self.email)
-                    except Exception:  # noqa: BLE001
-                        pass
-                stored = True
-            except Exception:  # noqa: BLE001
-                stored = False
-        if not stored and self.refresh_token:
-            d["refresh_token"] = self.refresh_token
         tmp = self.path.with_suffix(".tmp")
         tmp.write_text(json.dumps(d, indent=1), encoding="utf-8")
         tmp.replace(self.path)
+
+    @classmethod
+    def remembers(cls) -> bool:
+        """Whether this computer has somewhere safe to keep the API key and the login."""
+        kr = cls._keyring()
+        if kr is None:
+            return False
+        try:
+            kr.get_password(cls.SERVICE, "api-key")
+            return True
+        except Exception:  # noqa: BLE001
+            return False
 
     def forget_login(self):
         self.refresh_token, self.refresh_expires = "", ""
