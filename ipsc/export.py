@@ -218,7 +218,7 @@ def export_video(project: Project, out_path: str, progress: Optional[Callable[[f
 
 
 def _retro_sound(project, start, end_action, end_all) -> str:
-    """The tune and the effects as a sound file, to go with the film's own sound."""
+    """The tune as a sound file, to go with the film's own sound."""
     import tempfile
     import wave
     from . import retro_sound

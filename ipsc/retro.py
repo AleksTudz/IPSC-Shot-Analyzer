@@ -420,7 +420,7 @@ def edit_view(project, track, frame, src_t):
 
 
 def film_sound(project, track, film, rate):
-    """For listening while editing: the film's own sound with the tune and the effects on top."""
+    """For listening while editing: the film's own sound with the tune on top."""
     from . import retro_sound
     if not on(project) or track.beep_time is None or film is None or not len(film):
         return None
@@ -441,18 +441,4 @@ def plan(project, start, end_action, end_all):
     """What to play when, in seconds from `start`: (tunes, effects) for retro_sound.mix."""
     tunes = [(0.0, end_action - start, "D_E1M1" if W.has("D_E1M1") else "D_RUNNIN", 0.42),
              (end_action - start, end_all - start, "D_INTER" if W.has("D_INTER") else "D_DM2INT", 0.55)]
-    fx = []
-    n = 2 if project.mode == MODE_SBS else 1
-    for i, t in enumerate(project.tracks[:n]):
-        r, loud = Run(project, t, i, 1e6), 0.5 / n ** 0.5
-        if i == 0:
-            fx.append((-start, "DSGETPOW", 0.5))
-        fx += [(s - start, "DSPISTOL", loud) for s in r.st.rel if start <= s < end_action]
-        fx += [(s - start, "DSITEMUP", 0.5) for s, _ in r.records if start <= s < end_action]
-        if i == 0:
-            for _, v, (a, b) in _rows(project, r):
-                at = end_action - start + a
-                fx += [(at + k * 4 * TIC, "DSPISTOL", 0.35) for k in range(max(1, int((b - a) / (4 * TIC))))]
-                fx.append((end_action - start + b, "DSBAREXP", 0.5))
-    have = lambda name: W.has(name)
-    return [p for p in tunes if have(p[2])], [q for q in fx if have(q[1])]
+    return [p for p in tunes if W.has(p[2])], []       # no effects: the film has real shots in it
