@@ -95,6 +95,8 @@ assert length[1] < 500 < length[0]
 off = max(np.hypot((a[1] - b[1]) * W, (a[2] - b[2]) * H) for a, b in zip(full, tidy))
 assert off < 25, f"tidying moved the shooter {off:.0f}px from where they were"
 
+lag = max(abs(b[1] - a[1]) * W for a, b in zip(full, tidy) if 3.6 < a[0] < 4.2)
+assert lag < 12, f"the marker trails {lag:.0f}px behind a running shooter"
 leap = [max(np.hypot((b[1] - a[1]) * W, (b[2] - a[2]) * H) for a, b in zip(q, q[1:])) for q in (full, tidy)]
 print(f"biggest move in one frame: {330 / 1.8 / 24:.0f}px in fact, {leap[1]:.0f}px as shown")
 assert leap[1] < 1.6 * 330 / 1.8 / 24, "the marker snaps into or out of a stop"

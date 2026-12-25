@@ -28,6 +28,7 @@ class RC:
         self.sty, self.st = sty, st
         self.color = sty.col("text")
         self.pulse_ms = 220
+        self.split_anim = ("none", 1.0)
 
 
 # --- the box is the same size with no splits, one split, or ten -----------

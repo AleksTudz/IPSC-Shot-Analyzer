@@ -187,7 +187,7 @@ print("wrong API key: clear message")
 sh = Shooter()
 ssi.apply_scorecard(sh, m.competitors[0], j)
 assert (sh.first_name, sh.club, sh.discipline, sh.power_factor, sh.alpha, sh.charlie, sh.score, sh.official_time) == \
-    ("Johan", "Stockholms PK", "Production Optics", "Minor", 7, 5, 50.0, 10.52)
+    ("Johan", "", "Production Optics", "Minor", 7, 5, 50.0, 10.52)
 
 # 8. the Stage setup form, end to end (dialog driven like a user)
 from PySide6.QtWidgets import QApplication            # noqa: E402
@@ -227,7 +227,7 @@ d.f1.last.setText("Andersson")
 d.f1._fetch_ssi()
 f = d.f1
 assert (f.spins["alpha"].value(), f.spins["charlie"].value(), f.score.value(), f.otime.value()) == (7, 5, 50.0, 10.52)
-assert not f.auto.isChecked() and f.disc.currentText() == "Production Optics" and f.club.text() == "Stockholms PK"
+assert not f.auto.isChecked() and f.disc.currentText() == "Production Optics" and f.club.text() == ""      # the club is theirs to type
 assert d.stage.text() == "Stage 1 – Barricades" and f.ssi_note.isVisibleTo(d)
 d.resize(760, 900)
 d.show()

@@ -13,7 +13,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ---
 
-## [1.37.1] - 2026-12-25
+## [1.37.2] - 2026-12-25
 
 ### Changed
 - Finding and following the shooter is faster, with the same result. The search uses several
@@ -23,7 +23,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 - With *Major movements only*, the trace snapped to the middle of a stop in one frame, by up to 114
-  pixels. It now glides in and out at the shooter's own pace. Existing projects get this when opened.
+  pixels. It now glides in and out, and stays on the shooter in between. Existing projects get this when opened.
 
 ---
 

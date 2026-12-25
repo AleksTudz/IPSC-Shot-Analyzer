@@ -56,6 +56,6 @@ st = app_settings.get()
 assert hasattr(st, "verbose_log"), "the setting must exist so the choice survives a restart"
 from ipsc.ui.main_window import MainWindow
 src = __import__("inspect").getsource(MainWindow.set_verbose_log)
-assert "app_settings.save" in src and "applog.setup" in src, \
+assert "st.save()" in src and "applog.setup" in src, \
     "toggling it must both save the choice and take effect now"
 print("OK")

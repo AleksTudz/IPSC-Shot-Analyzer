@@ -332,6 +332,11 @@ def left_start(trace, size, at, aspect=16 / 9, fine=None) -> Optional[float]:
     return fine if fine is not None and -1.0 <= fine - ends[-1] <= 0.5 else ends[-1]
 
 
+def _ramp(x):
+    x = np.clip(x, 0.0, 1.0)
+    return x * x * (3 - 2 * x)
+
+
 def _smooth(xy, k=9):
     k = min(k, len(xy) - (1 - len(xy) % 2))
     if k < 3:
@@ -396,18 +401,30 @@ def major(trace, size: float, aspect: float = 16 / 9, gap: float = 0.30, dwell: 
         line = cv2.approxPolyDP(way.reshape(-1, 1, 2), 0.35 * r, False).reshape(-1, 2).astype(float)
         if len(line) < 2:
             continue
-        # keep the timing: each moment goes as far along the clean line as it had come in fact
-        dt = np.maximum(1e-3, np.diff(t[i:j]))
-        pace = np.hypot(*np.diff(s[i:j], axis=0).T) / dt
-        if len(pace) >= 15:
-            # A correction by the tracker is not a leap. It is the speed that is evened out, not
-            # the steps: across a gap one step is long because it took long.
-            pace = np.convolve(np.pad(pace, 4, "edge"), np.ones(9) / 9, "valid")
-        real = np.r_[0.0, np.cumsum(pace * dt)]
-        real = real / max(1e-9, real[-1])
+        # Keep the timing: each moment is put on the clean line beside where they really were. Only
+        # near a stop is it shifted, little by little, so the leg starts and ends in its middle.
         far = np.r_[0.0, np.cumsum(np.hypot(*np.diff(line, axis=0).T))]
-        far = far / max(1e-9, far[-1])
-        out[i:j] = np.stack([np.interp(real, far, line[:, d]) for d in (0, 1)], 1)
+        at = np.linspace(0.0, far[-1], max(2, int(far[-1] * 1500)))
+        spots = np.stack([np.interp(at, far, line[:, d]) for d in (0, 1)], 1)
+        real, k = np.zeros(j - i), 0
+        for n in range(j - i):
+            ahead = spots[k:k + max(30, int(3000 * r))]          # forwards only, and not past a bend back
+            k += int(np.argmin(np.hypot(*(ahead - s[i + n]).T)))
+            real[n] = at[min(k, len(at) - 1)]
+        when = t[i:j]
+        if p:
+            real -= real[0] * (1 - _ramp((when - when[0]) / (2 * into(p) + 1e-9)))
+        if q:
+            real += (far[-1] - real[-1]) * _ramp((when - when[-1]) / (2 * into(q) + 1e-9) + 1)
+        # A correction by the tracker is not a leap. It is the speed that is evened out: across a
+        # gap one step is long because it took long.
+        dt = np.maximum(1e-3, np.diff(when))
+        pace = np.diff(np.maximum.accumulate(real)) / dt
+        if len(pace) >= 15:
+            pace = np.convolve(np.pad(pace, 3, "edge"), np.ones(7) / 7, "valid")
+        gone = np.r_[0.0, np.cumsum(pace * dt)]
+        gone = real[0] + gone * (real[-1] - real[0]) / max(1e-9, gone[-1])
+        out[i:j] = np.stack([np.interp(gone, far, line[:, d]) for d in (0, 1)], 1)
     out[:, 0] /= aspect
     return ([(float(tt), float(x), float(y)) for tt, (x, y) in zip(t, out)],
             [(float(t[i]), float(t[j]), float(c[0] / aspect), float(c[1])) for i, j, c in stays])

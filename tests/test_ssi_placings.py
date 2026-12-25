@@ -31,9 +31,9 @@ pts = [PublicRow("A", "A", division="Open", points=120.0),
        PublicRow("B", "B", division="Open", points=140.0)]
 assert placings(pts, pts[0])[:2] == (2, 2)
 
-# --- a row with no division is ranked against everyone --------------------
+# --- a row with no division has no division placing, only a combined one ----
 nodiv = [PublicRow("A", "A", hit_factor=5.0), PublicRow("B", "B", hit_factor=6.0)]
-assert placings(nodiv, nodiv[0]) == (2, 2, 2, 2)
+assert placings(nodiv, nodiv[0]) == (0, 0, 2, 2)
 
 # --- one shooter on the stage -------------------------------------------
 solo = [PublicRow("A", "A", division="Open", hit_factor=5.0)]

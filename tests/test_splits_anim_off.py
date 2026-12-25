@@ -88,10 +88,8 @@ with tempfile.TemporaryDirectory() as d:
         f"a red bar is sitting on the newest row with the animation off "
         f"({off_top:.2f} against {off_set:.2f} for a settled row)")
 
-    # With it on the bar must still appear, or the fix broke the feature it was guarding.
-    assert on_top > off_top + 3.0, (
-        f"the landing bar no longer shows with the animation on ({on_top:.2f} vs {off_top:.2f})")
-    print("off is clean, on still flashes: the two settings actually differ")
+    # Nor with it on, since 1.33.2: the newest row brightens as it lands, and is never covered.
+    assert on_top <= on_set + 1.5, f"a red bar is back over the split that just landed ({on_top:.2f})"
 
     # And with it off the panel must look the same just after a split as well between them -
     # no pulse state leaking into a mode that has no pulse.
