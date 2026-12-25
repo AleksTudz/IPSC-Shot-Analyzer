@@ -51,6 +51,9 @@ with tempfile.TemporaryDirectory() as d:
         wr.close()
         return p
 
+    # Drawn figures are not people to the detector, and rightly so: with it, nobody is found here.
+    assert autofind.fastest(film("drawn.mp4"), 0.0, SECS) is None, "a shape is not a shooter"
+    people.close_detector = lambda: None
     who = autofind.fastest(film("run.mp4"), 0.0, SECS)
     nobody = autofind.fastest(film("empty.mp4", False), 0.0, SECS)
 cx, cy = (who["box"][0] + who["box"][2] / 2) * W, (who["box"][1] + who["box"][3] / 2) * H
@@ -60,6 +63,22 @@ assert abs(who["speed"] - 330 / 1.8) < 40 and 3.0 < who["at"] < 4.9
 assert np.hypot(cx - x, cy - y - 8) < 20, "the box is not on the runner"
 assert who["next"] < 0.6 * who["speed"]
 assert nobody is None, "an empty stage has no shooter"
+
+# --- a bystander who jumps about is not running ------------------------------
+def tr(xs):
+    return np.array([(k / 15, x, 300.0, 40, 60, 900) for k, x in enumerate(xs)])
+
+
+k = np.arange(75)
+runner = tr(np.clip((k - 20) * 6.0, 0, 200))                         # 90 px/s for a bit over two seconds
+split = tr(np.where(k < 40, 100.0, 175.0) + np.sin(k))               # two people overlap, then part
+flicker = tr(100.0 + 60.0 * (k // 4 % 2))                            # the middle of a group, back and forth
+stroll = tr(k * 2.0)                                                 # 30 px/s
+v = {n: autofind._top_speed(p)[0] for n, p in
+     dict(runner=runner, split=split, flicker=flicker, stroll=stroll).items()}
+print("speeds:", {n: round(q) for n, q in v.items()})
+assert 80 < v["runner"] < 95 and 25 < v["stroll"] < 33
+assert v["split"] < 20 and v["flicker"] < 40, "a jump of the outline was taken for a sprint"
 
 # --- stops and legs --------------------------------------------------------
 ts = np.arange(0, SECS, 1 / 24)
@@ -75,6 +94,10 @@ print(f"line length {length[0]:.0f}px as followed, {length[1]:.0f}px tidied; the
 assert length[1] < 500 < length[0]
 off = max(np.hypot((a[1] - b[1]) * W, (a[2] - b[2]) * H) for a, b in zip(full, tidy))
 assert off < 25, f"tidying moved the shooter {off:.0f}px from where they were"
+
+# they left at 3.0 s, whatever fidgeting before that may have looked like
+assert abs(autofind.left_start(full, 60 / H, 3.5, W / H, 0.6) - 3.0) < 0.35
+assert autofind.left_start(full, 60 / H, 3.5, W / H, 2.8) == 2.8
 
 # a gap survives being tidied, and the followed trace is never lost
 holed = [q for q in full if not 3.5 < q[0] < 4.2]

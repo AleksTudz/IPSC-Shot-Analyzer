@@ -19,41 +19,74 @@ from .media import iter_frames, probe
 
 WORK_W = 960
 FPS = 15.0
-WINDOW = 0.8            # speed is how far they got in this long, so a flicker is not a sprint
-MIN_SPEED = 45.0        # px/s at WORK_W. Slower than this and nobody in the clip is running
+WINDOW = 1.0            # a sprint is kept up for this long; a flicker is not
+MIN_SPEED = 30.0        # px/s at WORK_W. Slower than this and nobody in the clip is running
 
 
 class _Steady:
-    """Takes out the drone's drift, by the ground, so that only real movement is left."""
+    """Takes out the drone's movement, by the ground, so that only real movement is left."""
+
+    EYE = np.float64([[1, 0, 0], [0, 1, 0]])
 
     def __init__(self, ref):
         self.ref = cv2.cvtColor(ref, cv2.COLOR_BGR2GRAY)
         self.p = cv2.goodFeaturesToTrack(self.ref, 400, 0.01, 12)
+        self.orb = cv2.ORB_create(1500, fastThreshold=8)
+        self.k, self.d = self.orb.detectAndCompute(self.ref, None)
+        self.last = self.EYE
 
-    def matrix(self, f) -> np.ndarray:
-        eye = np.float64([[1, 0, 0], [0, 1, 0]])
+    def _flow(self, g, guess):
+        """Follow the ground's corners from the reference, starting where the last frame had them."""
         if self.p is None or len(self.p) < 12:
-            return eye
-        q, ok, _ = cv2.calcOpticalFlowPyrLK(self.ref, cv2.cvtColor(f, cv2.COLOR_BGR2GRAY), self.p, None,
-                                            winSize=(31, 31), maxLevel=4)
+            return None, 0.0
+        start = (self.p[:, 0] @ guess[:, :2].T + guess[:, 2]).astype(np.float32)[:, None]
+        q, ok, _ = cv2.calcOpticalFlowPyrLK(self.ref, g, self.p, start.copy(), winSize=(25, 25), maxLevel=3,
+                                            flags=cv2.OPTFLOW_USE_INITIAL_FLOW)
         k = ok.ravel() == 1
         if k.sum() < 12:
-            return eye
-        m, _ = cv2.estimateAffinePartial2D(self.p[k], q[k], ransacReprojThreshold=2)
-        if m is None or abs(np.hypot(m[0, 0], m[1, 0]) - 1) > 0.05:
-            return eye                                       # that is a bad fit, not a drone
+            return None, 0.0
+        m, good = cv2.estimateAffinePartial2D(self.p[k], q[k], ransacReprojThreshold=2)
+        return m, 0.0 if m is None else float(good.sum()) / len(self.p)
+
+    def matrix(self, f) -> Optional[np.ndarray]:
+        """Where the reference picture's ground is in this one, or None if it cannot be placed."""
+        g = cv2.cvtColor(f, cv2.COLOR_BGR2GRAY)
+        m, sure = self._flow(g, self.last)
+        if sure < 0.35:                              # the drone has jumped or turned: match the ground afresh
+            k, d = self.orb.detectAndCompute(g, None)
+            if d is not None and self.d is not None and len(d) > 30:
+                pairs = [a for a, *b in cv2.BFMatcher(cv2.NORM_HAMMING).knnMatch(self.d, d, k=2)
+                         if b and a.distance < 0.75 * b[0].distance]
+                if len(pairs) >= 15:
+                    w, good = cv2.estimateAffinePartial2D(
+                        np.float32([self.k[a.queryIdx].pt for a in pairs]),
+                        np.float32([k[a.trainIdx].pt for a in pairs]), ransacReprojThreshold=3)
+                    if w is not None and good.sum() >= 12:
+                        m2, sure2 = self._flow(g, w)
+                        m, sure = (m2, sure2) if sure2 > 0.15 else (w, 0.2)
+        if m is None or sure < 0.12 or not 0.4 < np.hypot(m[0, 0], m[1, 0]) < 2.5:
+            return None
+        self.last = m
         return m
 
     def still(self, f, m):
-        return cv2.warpAffine(f, m, (f.shape[1], f.shape[0]), borderMode=cv2.BORDER_REPLICATE,
-                              flags=cv2.INTER_LINEAR | cv2.WARP_INVERSE_MAP)
+        """The frame laid over the reference, and which of it the frame really shows."""
+        h, w = f.shape[:2]
+        back = cv2.INTER_LINEAR | cv2.WARP_INVERSE_MAP
+        shown = None
+        if np.abs(m - self.EYE)[:, 2].max() > 2 or np.abs(m - self.EYE)[:, :2].max() > 0.004:
+            shown = cv2.warpAffine(np.full((h, w), 255, np.uint8), m, (w, h), flags=back) == 255
+            shown = cv2.erode(shown.astype(np.uint8), np.ones((13, 13), np.uint8), borderValue=1) > 0
+        return cv2.warpAffine(f, m, (w, h), borderMode=cv2.BORDER_REPLICATE, flags=back), shown
 
 
 def shadow_of(f, bg) -> np.ndarray:
     """The same ground, evenly darker. Darker than any shadow gets is dark clothing instead."""
-    q = (f.astype(np.float32) + 4) / (bg.astype(np.float32) + 4)
-    hi = q.max(2)
-    return (hi < 0.85) & (hi > 0.42) & (hi - q.min(2) < 0.13)
+    q = cv2.divide(cv2.add(f.astype(np.float32), (4.0, 4.0, 4.0, 0.0)),
+                   cv2.add(bg.astype(np.float32), (4.0, 4.0, 4.0, 0.0)))
+    b, g, r = cv2.split(q)
+    hi, lo = cv2.max(cv2.max(b, g), r), cv2.min(cv2.min(b, g), r)
+    return (hi < 0.85) & (hi > 0.42) & (hi - lo < 0.13)
 
 
 def _movers(f, bg, soft_bg, limit):
@@ -104,14 +137,33 @@ class _Links:
         return [np.array(p) for p in self.done + [p for p, _ in self.live] if len(p) >= 5]
 
 
+STEP = 0.2
+
+
 def _top_speed(p) -> Tuple[float, float]:
+    """How fast they ran, and when: the speed they *kept up*, the same way, for WINDOW seconds.
+
+    How far somebody got in a second is not enough. When two bystanders overlap, or a person and
+    a shadow part, what is being followed jumps from the middle of both to the middle of one, and
+    that is a huge speed for an instant. So each window is cut into short steps and the *middle*
+    one counts, measured along the way they went: one jump among six steps is ignored, and
+    swaying back and forth adds up to nothing.
+    """
     best = (0.0, float(p[0, 0]))
-    for i in range(len(p)):
-        j = int(np.searchsorted(p[:, 0], p[i, 0] + WINDOW - 0.03))
-        if j < len(p):
-            s = float(np.hypot(*(p[j, 1:3] - p[i, 1:3])) / (p[j, 0] - p[i, 0]))
-            if s > best[0]:
-                best = (s, float((p[i, 0] + p[j, 0]) / 2))
+    if p[-1, 0] - p[0, 0] < WINDOW:
+        return best
+    grid = np.arange(p[0, 0], p[-1, 0] + 1e-6, STEP / 2)
+    x = np.stack([np.interp(grid, p[:, 0], p[:, d]) for d in (1, 2)], 1)
+    n = int(round(WINDOW / (STEP / 2)))
+    for i in range(0, len(grid) - n):
+        way = x[i + n] - x[i]
+        far = float(np.hypot(*way))
+        if far < 1.0:
+            continue
+        steps = (x[i + 2:i + n + 1] - x[i:i + n - 1]) @ (way / far) / STEP
+        v = float(min(np.percentile(steps, 40), far / WINDOW))
+        if v > best[0]:
+            best = (v, float(grid[i + n // 2]))
     return best
 
 
@@ -119,8 +171,9 @@ def fastest(path: str, lo: float, hi: float, progress=None, area=None, walk=None
             ) -> Optional[dict]:
     """The fastest-moving person between lo and hi, or None if nobody ran.
 
-    Returns {"t", "box" (normalised x, y, w, h), "speed", "at", "next"}: a moment they are in
-    plain view, the box round them then, their top speed and when, and the runner-up's speed.
+    Returns {"t", "box" (normalised x, y, w, h), "speed", "at", "next", "others"}: a moment they
+    are in plain view, the box round them then, their top speed and when, the runner-up's score,
+    and the runners-up themselves, fastest first, in the same form.
     `ignore` is a list of normalised boxes that are not part of the scene.
     """
     info = probe(path)
@@ -131,8 +184,24 @@ def fastest(path: str, lo: float, hi: float, progress=None, area=None, walk=None
         return None
     H, W = some[0].shape[:2]
     steady = _Steady(some[len(some) // 2])
-    bg = np.median(np.stack([steady.still(f, steady.matrix(f)) for f in some]), axis=0).astype(np.uint8)
-    del some
+    layers = []
+    for f in some:
+        m = steady.matrix(f)
+        if m is None:
+            continue
+        g, shown = steady.still(f, m)
+        if shown is not None:
+            # Ground this frame does not show must not vote. Voting black and white by turns
+            # cancels out, and leaves the middle value of the frames that do show it.
+            g[~shown] = 255 * (len(layers) % 2)
+        layers.append(g)
+    if len(layers) < 5:
+        applog.warn("fastest: only %d of %d frames could be laid over each other", len(layers), len(some))
+        return None
+    bg = np.median(np.stack(layers), axis=0).astype(np.uint8)
+    unplaced = 0
+    steady.last = steady.EYE
+    del some, layers
     soft = cv2.GaussianBlur(bg, (0, 0), 2)
     limit = faultlines.limit_mask(area, walk)
     if limit is not None:
@@ -145,35 +214,72 @@ def fastest(path: str, lo: float, hi: float, progress=None, area=None, walk=None
     links, mats = _Links(), {}
     for t, f in iter_frames(path, lo, hi, width=WORK_W, fps=FPS, src_fps=info.fps):
         m = steady.matrix(f)
-        mats[round(t, 3)] = m
-        links.add(t, _movers(steady.still(f, m), bg, soft, limit))
+        if m is None:
+            unplaced += 1
+        else:
+            mats[round(t, 3)] = m
+            g, shown = steady.still(f, m)
+            links.add(t, _movers(g, bg, soft, limit if shown is None else shown if limit is None else shown & limit))
         if progress:
             progress(min(0.99, (t - lo) / max(0.1, hi - lo)), "Looking for the fastest-moving person")
-    ranked = sorted(((*_top_speed(p), i) for i, p in enumerate(links.all())), reverse=True)
     tracks = links.all()
-    applog.step("fastest", moving=len(tracks),
-                top=" ".join(f"{s:.0f}px/s@{at:.1f}s" for s, at, _ in ranked[:4]))
-    if not ranked or ranked[0][0] < MIN_SPEED:
-        return None
-    speed, at, i = ranked[0]
-    p = tracks[i]
-    # The box is taken where that same person is slow and seen whole, near the sprint: a picture
-    # of a blur is a poor thing to follow.
+    ranked = sorted(((*_top_speed(p), i) for i, p in enumerate(tracks)), reverse=True)[:12]
+    ranked = [q for q in ranked if q[0] >= MIN_SPEED]
+    found = []
+    for speed, at, i in ranked:
+        t, box, sure = _plain_view(path, tracks[i], at, mats, hidden, info, (H, W))
+        # Whatever cannot be recognised as a person from any side is most likely a shadow or a
+        # banner. It is kept, since the detector does miss people from above, but it has to be
+        # twice as fast to win.
+        found.append({"t": t, "box": box, "speed": speed, "at": at, "person": sure,
+                      "score": speed * (1.0 if sure >= 0.25 else 0.5),
+                      "from": float(tracks[i][0, 0]), "to": float(tracks[i][-1, 0])})
+    found.sort(key=lambda q: -q["score"])
+    applog.step("fastest", moving=len(tracks), unplaced=unplaced,
+                top=" | ".join(f"{q['speed']:.0f}px/s@{q['at']:.1f}s person={q['person']:.2f} "
+                               f"box={q['box'][0]:.2f},{q['box'][1]:.2f}" for q in found[:5]))
+    if not found or (people.close_detector() is not None and max(q["person"] for q in found) < 0.25):
+        return None                     # nobody ran, or nothing that ran can be told to be a person
+    best = dict(found[0])
+    best["next"] = found[1]["score"] if len(found) > 1 else 0.0
+    best["others"] = found[1:6]
+    return best
+
+
+def _plain_view(path, p, at, mats, hidden, info, shape):
+    """A moment this one is slow and seen whole, the box round them then, and whether the
+    detector agrees that it is a person."""
+    H, W = shape
     v = np.r_[0.0, np.hypot(np.diff(p[:, 1]), np.diff(p[:, 2])) / np.maximum(1e-3, np.diff(p[:, 0]))]
-    v = np.convolve(np.pad(v, 3, "edge"), np.ones(7) / 7, "valid")
+    v = np.convolve(np.pad(v, 3, "edge"), np.ones(7) / 7, "valid")[:len(p)]
     size = np.percentile(p[:, 5], 75)
     cost = v / 60 + np.abs(np.log(p[:, 5] / size)) + 0.1 * np.abs(p[:, 0] - at)
     for k, r in enumerate(p):
         y, x = int(r[2]), int(r[1])
         if hidden[max(0, y - 40):y + 40, max(0, x - 30):x + 30].any() or not (45 < y < H - 45):
             cost[k] += 5
-    r = p[int(np.argmin(cost))]
-    m = mats[round(float(r[0]), 3)]
-    c = m[:, :2] @ r[1:3] + m[:, 2]                      # back into the picture as it was filmed
-    w, h = float(np.clip(r[3] * 1.15, 30, 0.3 * W)), float(np.clip(r[4] * 1.15, 36, 0.5 * H))
-    box = _whole_person(path, float(r[0]), ((c[0] - w / 2) / W, (c[1] - h / 2) / H, w / W, h / H), info)
-    return {"t": float(r[0]), "box": box,
-            "speed": speed, "at": at, "next": ranked[1][0] if len(ranked) > 1 else 0.0}
+    looks = []
+    left = cost.copy()
+    for _ in range(4):
+        k = int(np.argmin(left))
+        if not np.isfinite(left[k]):
+            break
+        looks.append(k)
+        left[np.abs(p[:, 0] - p[k, 0]) < 0.5] = np.inf        # the next look is at another moment
+    best = None
+    for k in looks:
+        r = p[k]
+        m = mats[round(float(r[0]), 3)]
+        c = m[:, :2] @ r[1:3] + m[:, 2]                       # back into the picture as it was filmed
+        z = float(np.hypot(m[0, 0], m[1, 0]))
+        w, h = float(np.clip(r[3] * z * 1.15, 30, 0.3 * W)), float(np.clip(r[4] * z * 1.15, 36, 0.5 * H))
+        box, sure = _whole_person(path, float(r[0]),
+                                  ((c[0] - w / 2) / W, (c[1] - h / 2) / H, w / W, h / H), info)
+        if best is None or sure > best[2] + 0.1:
+            best = (float(r[0]), box, sure)
+        if sure >= 0.5:
+            break
+    return best
 
 
 def _whole_person(path, t, box, info):
@@ -182,7 +288,7 @@ def _whole_person(path, t, box, info):
     f = next((f for _, f in iter_frames(path, t, min(info.duration, t + 0.3), width=1440,
                                         src_fps=info.fps)), None) if eye else None
     if f is None:
-        return box
+        return box, 0.0
     H, W = f.shape[:2]
     cx, cy = (box[0] + box[2] / 2) * W, (box[1] + box[3] / 2) * H
     half = int(min(max(120, 1.7 * max(box[2] * W, box[3] * H)), H // 2, W // 2))
@@ -190,9 +296,21 @@ def _whole_person(path, t, box, info):
     here = [(s, b) for b, s in eye.detect(f[y0:y0 + 2 * half, x0:x0 + 2 * half])
             if b[0] <= cx - x0 <= b[0] + b[2] and b[1] <= cy - y0 <= b[1] + b[3] and max(b[2], b[3]) < 1.4 * half]
     if not here:
-        return box
-    x, y, w, h = max(here)[1]
-    return (x + x0 + 0.04 * w) / W, (y + y0 + 0.04 * h) / H, 0.92 * w / W, 0.92 * h / H
+        return box, 0.0
+    sure, (x, y, w, h) = max(here)
+    return ((x + x0 + 0.04 * w) / W, (y + y0 + 0.04 * h) / H, 0.92 * w / W, 0.92 * h / H), float(sure)
+
+
+def left_start(trace, size, at, aspect=16 / 9, fine=None) -> Optional[float]:
+    """When the shooter left the start position: the end of the last stop before their sprint.
+
+    `fine` is a closer estimate made from the picture. It is used if it agrees; seconds away
+    from that, it has seen them shift their feet while waiting.
+    """
+    ends = [b for _, b, _, _ in major(trace, size, aspect)[1] if b <= at + 0.3]
+    if not ends:
+        return fine
+    return fine if fine is not None and -1.0 <= fine - ends[-1] <= 0.5 else ends[-1]
 
 
 def _smooth(xy, k=9):

@@ -13,6 +13,23 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ---
 
+## [1.37.0] - 2026-12-25
+
+### Fixed
+- **Bystanders are no longer mistaken for the fastest person.** When people standing together overlap
+  and part, the outline being followed jumps, and that jump counted as speed. Only speed kept up in
+  one direction for a second counts now, and the pick has to be recognised as a person.
+- A drone that drifts, turns or shakes no longer makes everything look as if it moves. If the camera
+  moves too much to tell, the app says so instead of guessing.
+- On silent clips the start signal is set from when the shooter leaves the start position, not from
+  when they shuffle their feet while waiting.
+
+### Added
+- **Wrong person – try next**: follows the next fastest person, without searching the clip again.
+- The log lists the five fastest, how fast they were and whether they look like a person.
+
+---
+
 ## [1.36.2] - 2026-12-25
 
 ### Changed
