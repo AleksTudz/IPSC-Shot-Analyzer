@@ -703,6 +703,8 @@ class MainWindow(QMainWindow):
         self._shown = {}
         self.readers = [FrameReader(t.video_path) for t in pr.tracks[:n]]
         self.infos = [r.info for r in self.readers]
+        for t, info in zip(pr.tracks, self.infos):
+            t.show_trace(aspect=info.width / max(1, info.height))      # tidied as this version does it
         self.composer = Composer(pr, self.infos)
         self.view_box.blockSignals(True)
         self.view_box.clear()

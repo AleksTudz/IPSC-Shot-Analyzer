@@ -9,6 +9,9 @@ This only decides *who*, and gives one clear look at them. follow.py takes it fr
 """
 from __future__ import annotations
 
+import os
+from collections import deque
+from concurrent.futures import ThreadPoolExecutor
 from typing import List, Optional, Tuple
 
 import cv2
@@ -212,21 +215,37 @@ def fastest(path: str, lo: float, hi: float, progress=None, area=None, walk=None
     if hidden.any():
         limit = ~hidden if limit is None else limit & ~hidden
     links, mats = _Links(), {}
-    for t, f in iter_frames(path, lo, hi, width=WORK_W, fps=FPS, src_fps=info.fps):
-        m = steady.matrix(f)
-        if m is None:
-            unplaced += 1
-        else:
-            mats[round(t, 3)] = m
-            g, shown = steady.still(f, m)
-            links.add(t, _movers(g, bg, soft, limit if shown is None else shown if limit is None else shown & limit))
-        if progress:
-            progress(min(0.99, (t - lo) / max(0.1, hi - lo)), "Looking for the fastest-moving person")
+
+    def look(f, m):
+        g, shown = steady.still(f, m)
+        return _movers(g, bg, soft, limit if shown is None else shown if limit is None else shown & limit)
+
+    # Placing a frame needs the one before it. Finding what moves in it does not, and is most of
+    # the work, so that is spread over the processor and collected again in order.
+    workers = max(2, min(8, os.cpu_count() or 2))
+    with ThreadPoolExecutor(workers) as pool:
+        busy = deque()
+        for t, f in iter_frames(path, lo, hi, width=WORK_W, fps=FPS, src_fps=info.fps):
+            m = steady.matrix(f)
+            if m is None:
+                unplaced += 1
+            else:
+                mats[round(t, 3)] = m
+                busy.append((t, pool.submit(look, f.copy(), m)))
+            while len(busy) > 2 * workers:
+                at, job = busy.popleft()
+                links.add(at, job.result())
+            if progress:
+                progress(min(0.99, (t - lo) / max(0.1, hi - lo)), "Looking for the fastest-moving person")
+        for at, job in busy:
+            links.add(at, job.result())
     tracks = links.all()
     ranked = sorted(((*_top_speed(p), i) for i, p in enumerate(tracks)), reverse=True)[:12]
     ranked = [q for q in ranked if q[0] >= MIN_SPEED]
     found = []
     for speed, at, i in ranked:
+        if sum(q["person"] >= 0.25 for q in found) >= 4 and speed < 0.5 * found[0]["speed"]:
+            break                                   # enough people, and nobody left could win
         t, box, sure = _plain_view(path, tracks[i], at, mats, hidden, info, (H, W))
         # Whatever cannot be recognised as a person from any side is most likely a shadow or a
         # banner. It is kept, since the detector does miss people from above, but it has to be
@@ -320,6 +339,9 @@ def _smooth(xy, k=9):
     return np.stack([np.convolve(np.pad(xy[:, i], k // 2, "edge"), np.ones(k) / k, "valid") for i in (0, 1)], 1)
 
 
+EASE_S = 0.6             # how far into a stop the arrival is spread, and out of it the leaving
+
+
 def major(trace, size: float, aspect: float = 16 / 9, gap: float = 0.30, dwell: float = 0.7
           ) -> Tuple[List[tuple], List[tuple]]:
     """The run as stops with clean legs between them, on the original timing.
@@ -357,20 +379,35 @@ def major(trace, size: float, aspect: float = 16 / 9, gap: float = 0.30, dwell: 
         out[i:j + 1] = c
     legs = [(-1, None)] + [(k, st) for k, st in enumerate(stays)] + [(len(stays), None)]
     for (_, p), (_, q) in zip(legs, legs[1:]):
-        i, j = (p[1] + 1 if p else 0), (q[0] if q else len(s))
-        if i >= j:
+        # A stop is one spot, but the shooter reaches it from its edge and leaves from its edge.
+        # So the leg begins a little before they have quite left and ends a little after they have
+        # arrived; jumping between the edge and the middle would look like a snap.
+        def into(st):
+            return min(EASE_S, 0.4 * (t[st[1]] - t[st[0]]))
+        i = int(np.searchsorted(t, t[p[1]] - into(p))) if p else 0
+        j = int(np.searchsorted(t, t[q[0]] + into(q))) if q else len(s)
+        if j - i < 2:
             continue
         way = np.vstack(([p[2]] if p else []) + [s[i:j]] + ([q[2]] if q else [])).astype(np.float32)
+        if p:
+            way = way[[0] + [k for k in range(1, len(way)) if np.hypot(*(way[k] - p[2])) > r or k == len(way) - 1]]
+        if q:
+            way = way[[k for k in range(len(way) - 1) if np.hypot(*(way[k] - q[2])) > r or k == 0] + [len(way) - 1]]
         line = cv2.approxPolyDP(way.reshape(-1, 1, 2), 0.35 * r, False).reshape(-1, 2).astype(float)
         if len(line) < 2:
             continue
         # keep the timing: each moment goes as far along the clean line as it had come in fact
-        real = np.r_[0.0, np.cumsum(np.hypot(*np.diff(way, axis=0).T))]
+        dt = np.maximum(1e-3, np.diff(t[i:j]))
+        pace = np.hypot(*np.diff(s[i:j], axis=0).T) / dt
+        if len(pace) >= 15:
+            # A correction by the tracker is not a leap. It is the speed that is evened out, not
+            # the steps: across a gap one step is long because it took long.
+            pace = np.convolve(np.pad(pace, 4, "edge"), np.ones(9) / 9, "valid")
+        real = np.r_[0.0, np.cumsum(pace * dt)]
         real = real / max(1e-9, real[-1])
         far = np.r_[0.0, np.cumsum(np.hypot(*np.diff(line, axis=0).T))]
         far = far / max(1e-9, far[-1])
-        k = np.arange(i, j) - i + (1 if p else 0)
-        out[i:j] = np.stack([np.interp(real[k], far, line[:, d]) for d in (0, 1)], 1)
+        out[i:j] = np.stack([np.interp(real, far, line[:, d]) for d in (0, 1)], 1)
     out[:, 0] /= aspect
     return ([(float(tt), float(x), float(y)) for tt, (x, y) in zip(t, out)],
             [(float(t[i]), float(t[j]), float(c[0] / aspect), float(c[1])) for i, j, c in stays])

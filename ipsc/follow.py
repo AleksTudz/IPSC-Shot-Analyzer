@@ -17,6 +17,8 @@ is none it stops. The caller gets a gap, not a guess.
 """
 from __future__ import annotations
 
+import threading
+from concurrent.futures import ThreadPoolExecutor
 from typing import List, Optional, Tuple
 
 import cv2
@@ -70,13 +72,8 @@ def _frames(path, a, b, src_fps):
 
 
 def _forward(path, t0, hi, src_fps):
-    a = t0
-    while a < hi - 1e-6:
-        b = min(hi, a + CHUNK)
-        for t, f in _frames(path, a, b, src_fps):
-            if t < b - 1e-6 or b >= hi:
-                yield t, f
-        a = b
+    for t, f in iter_frames(path, t0, hi, width=WORK_W, fps=FPS, src_fps=src_fps):
+        yield t, f
 
 
 def _backward(path, t0, lo, src_fps):
@@ -223,14 +220,14 @@ def follow(path: str, lo: float, hi: float, box, seed_t: float, progress=None,
         half = int(min(half, H // 2, W // 2))
         x0, y0 = int(np.clip(cx - half, 0, W - 2 * half)), int(np.clip(cy - half, 0, H - 2 * half))
         out = []
-        for (x, y, w, h), s in eye.detect(f[y0:y0 + 2 * half, x0:x0 + 2 * half]):
+        for (x, y, w, h), s in own.eye.detect(f[y0:y0 + 2 * half, x0:x0 + 2 * half]):
             if not (0.3 * r0[2] < w < 3 * r0[2] and 0.3 * r0[3] < h < 3 * r0[3]):
                 continue
             b = (x + x0, y + y0, w, h)
             p, k = sc.stands_out(f, (b[0] + 0.15 * w, b[1] + 0.15 * h, 0.7 * w, 0.7 * h))
             c = _colours(p, k)
-            like = max((_alike(m, c) for m in looks), default=1.0)
-            rival = max((_alike(m, c) for m in others), default=0.0)
+            like = max((_alike(m, c) for m in own.looks), default=1.0)
+            rival = max((_alike(m, c) for m in own.others), default=0.0)
             # likeness to the shooter, or nothing if they are more like somebody else on the stage
             out.append((s, like if like >= rival else min(like, SAME - 0.01), b, c, rival > like))
         return out
@@ -240,18 +237,20 @@ def follow(path: str, lo: float, hi: float, box, seed_t: float, progress=None,
         them = [d for d in seen_now if d[2][0] < cx < d[2][0] + d[2][2] and d[2][1] < cy < d[2][1] + d[2][3]]
         away = [d for d in seen_now if np.hypot(middle(d[2])[0] - cx, middle(d[2])[1] - cy) > 0.8 * d[2][3]]
         for d in away:
-            if d[0] >= 0.4 and d[1] < 0.75 and d[3] is not None and len(others) < 12:
-                others.append(d[3])
+            if d[0] >= 0.4 and d[1] < 0.75 and d[3] is not None and len(own.others) < 12:
+                own.others.append(d[3])
         if len(them) == 1 and not away and them[0][0] >= 0.5 and them[0][1] >= 0.7 \
-                and them[0][3] is not None and len(looks) < 8:
-            looks.append(them[0][3])
+                and them[0][3] is not None and len(own.looks) < 8:
+            own.looks.append(them[0][3])
 
     def middle(b):
         return b[0] + b[2] / 2, b[1] + b[3] / 2
 
     close = 1.7 * max(r0[2], r0[3])
-    looks: list = []            # the shooter
-    others: list = []           # everybody else
+    # What each pass has learned is its own: forwards and backwards run at the same time, on their
+    # own threads, and a detector can only look at one picture at once.
+    own = threading.local()
+    own.eye, own.looks, own.others = eye, [], []        # the shooter, and everybody else
     if eye is not None:
         # what the detector's own box of the shooter looks like, to tell them from the RO by
         c0 = (r0[0] + r0[2] / 2, r0[1] + r0[3] / 2)
@@ -260,13 +259,17 @@ def follow(path: str, lo: float, hi: float, box, seed_t: float, progress=None,
         if near:
             x, y, w, h = max(near, key=lambda d: d[0])[2]
             p, k = sc.stands_out(f0, (x + 0.15 * w, y + 0.15 * h, 0.7 * w, 0.7 * h))
-            looks.append(_colours(p, k))
-        looks[:] = [c for c in looks if c is not None] or [c for c in (want_p, want) if c is not None][:1]
+            own.looks.append(_colours(p, k))
+        own.looks[:] = [c for c in own.looks if c is not None] or [c for c in (want_p, want) if c is not None][:1]
 
     total = max(0.1, hi - lo)
     seen = [0.0]
 
-    def run(frames):
+    first_looks = list(own.looks)
+
+    def run(frames, sizes, second=False):
+        own.eye = people.another_detector() if second and eye is not None else eye
+        own.looks, own.others = list(first_looks), []
         tr = cv2.TrackerCSRT_create()
         tr.init(f0, r0)
         good, gaps, doubt = [], [], []
@@ -397,8 +400,13 @@ def follow(path: str, lo: float, hi: float, box, seed_t: float, progress=None,
             gaps.pop()
         return good, gaps
 
-    fwd, g1 = run(_forward(path, seed_t, hi, info.fps))
-    bwd, g2 = run(_backward(path, seed_t, lo, info.fps))
+    back: list = []
+    with ThreadPoolExecutor(1) as pool:
+        other = pool.submit(run, _backward(path, seed_t, lo, info.fps), back if sizes is not None else None, True)
+        fwd, g1 = run(_forward(path, seed_t, hi, info.fps), sizes)
+        bwd, g2 = other.result()
+    if sizes is not None:
+        sizes.extend(back)
     pts = sorted({round(t, 3): (t, x / W, y / H) for t, x, y in bwd + fwd}.values())
     gaps = sorted((min(a, b), max(a, b)) for a, b in g1 + g2)
     applog.step("follow done", points=len(pts), gaps=len(gaps),

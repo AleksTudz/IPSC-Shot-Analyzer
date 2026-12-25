@@ -13,6 +13,20 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ---
 
+## [1.37.1] - 2026-12-25
+
+### Changed
+- Finding and following the shooter is faster, with the same result. The search uses several
+  processor cores, the run is followed forwards and backwards at the same time, and each video is
+  checked for how it decodes once instead of at every read. About a quarter less time on two cores.
+- The marks where the shooter stopped are smaller.
+
+### Fixed
+- With *Major movements only*, the trace snapped to the middle of a stop in one frame, by up to 114
+  pixels. It now glides in and out at the shooter's own pace. Existing projects get this when opened.
+
+---
+
 ## [1.37.0] - 2026-12-25
 
 ### Fixed

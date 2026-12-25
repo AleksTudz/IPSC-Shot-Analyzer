@@ -20,7 +20,7 @@ from PySide6.QtCore import QByteArray, QPointF, QRectF, Qt
 from PySide6.QtGui import (QColor, QFont, QFontDatabase, QFontMetricsF, QImage, QLinearGradient, QPainter,
                            QPainterPath, QPen, QPolygonF, QRadialGradient)
 
-from . import brand, follow, scoring
+from . import autofind, brand, follow, scoring
 from .models import (CAMERA_TOPDOWN, LAYOUT_GHOST, MODE_HUD, MODE_SBS, MODE_TOPDOWN, Project, Track,
                      camera_of)
 from . import intro as intro_fx
@@ -1254,11 +1254,11 @@ def draw_trace(p: QPainter, sty: Style, frame_rect: QRectF, track: Track, src_t:
                     p.drawEllipse(mp(x, y), 4.5 * s, 4.5 * s)
                 nxt += 0.5
     if opt.get("stops", True):
-        for a, _, x, y in track.trace_stops:
-            if a + offset_t <= upto:
-                p.setPen(QPen(QColor(255, 255, 255), 3 * s * lw))
+        for a, b, x, y in track.trace_stops:
+            if a + min(autofind.EASE_S, 0.4 * (b - a)) + offset_t <= upto:      # once they are there
+                p.setPen(QPen(QColor(255, 255, 255), 2 * s * lw))
                 p.setBrush(color.darker(170))
-                p.drawEllipse(mp(x, y), 12 * s * lw, 12 * s * lw)
+                p.drawEllipse(mp(x, y), 7 * s * lw, 7 * s * lw)
     if opt.get("markers", True) and dots:
         fired = []
         for st in shots:

@@ -80,6 +80,11 @@ def close_detector() -> Optional[PersonDetector]:
     return _close
 
 
+def another_detector() -> Optional[PersonDetector]:
+    """A second one, for a second thread."""
+    return PersonDetector(0.2, CLOSE_MODEL, 640) if CLOSE_MODEL.exists() else None
+
+
 def _norm(b: Box, w: int, h: int) -> Box:
     return b[0] / w, b[1] / h, b[2] / w, b[3] / h
 

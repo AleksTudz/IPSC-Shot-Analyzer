@@ -187,6 +187,10 @@ class FrameReader:
         self.cap.release()
 
 
+# How each video was found to decode: (path, size, changed, width, ...) -> (with hardware, height).
+_decodes: dict = {}
+
+
 def iter_frames(path: str, t0: float, t1: float, width: int = 640, gray: bool = False,
                 fps: Optional[float] = None, src_fps: Optional[float] = None,
                 stop_event: Optional[threading.Event] = None):
@@ -219,8 +223,17 @@ def iter_frames(path: str, t0: float, t1: float, width: int = 640, gray: bool = 
     # decode this file. It is meant to fall back to software and often does not, and it leaves
     # the rest of the app looking broken while the preview - which decodes through OpenCV
     # instead - plays the same video perfectly.
+    # Finding out costs a second start of ffmpeg and a second seek, so it is done once per video.
+    try:
+        info_ = os.stat(path)
+        key = (path, info_.st_size, info_.st_mtime_ns, width, gray, bool(HWACCEL))
+    except OSError:
+        key = None
+    known = _decodes.get(key)
     first, err, hw = b"", "", bool(HWACCEL)
-    for attempt_hw in ([True, False] if HWACCEL else [False]):
+    if known:
+        hw = known[0]
+    for attempt_hw in ([] if known else [True, False] if HWACCEL else [False]):
         done = subprocess.run(build(attempt_hw)[:-1] + ["-frames:v", "1", "-"],
                               stdout=subprocess.PIPE, stderr=subprocess.PIPE, **_popen_kwargs())
         first, err, hw = done.stdout, (done.stderr or b"").decode("utf-8", "replace"), attempt_hw
@@ -229,12 +242,14 @@ def iter_frames(path: str, t0: float, t1: float, width: int = 640, gray: bool = 
                 applog.warn("decoding %s needed hardware acceleration turned off: %s",
                             os.path.basename(path), err.strip().splitlines()[-1][:160] if err.strip() else "")
             break
-    if not first:
+    if not first and not known:
         applog.error("no frames from %s between %.2f and %.2f s: %s", path, t0, t1,
                      err.strip().splitlines()[-1][:200] if err.strip() else "ffmpeg produced nothing")
         return
     cmd = build(hw)
-    h = len(first) // (width * ch)
+    h = known[1] if known else len(first) // (width * ch)
+    if key is not None:
+        _decodes[key] = (hw, h)
     fb = width * h * ch
     step = 1.0 / fps
     proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, bufsize=fb * 4,
@@ -264,6 +279,8 @@ def iter_frames(path: str, t0: float, t1: float, width: int = 640, gray: bool = 
                     break             # caller gave up: kill ffmpeg now instead of after the next frame
                 continue
             if buf is None:
+                if i == 0 and known:
+                    _decodes.pop(key, None)       # nothing came: find out afresh next time
                 break
             arr = np.frombuffer(buf, np.uint8)
             yield t0 + i * step, (arr.reshape(h, width) if gray else arr.reshape(h, width, 3))
