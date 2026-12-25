@@ -13,6 +13,23 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ---
 
+## [1.35.0] - 2026-12-25
+
+### Added
+- **The shooter is found automatically in top-down footage.** The app looks through the whole clip
+  and follows the fastest-moving person. It runs by itself on a new top-down clip, and from *Find
+  shooter automatically*. Right in all five runs of the reference stage; other stages and side-on
+  footage are untested.
+- **Major movements only**: the path is shown as the stops and the way between them, with a ring at
+  each stop. Untick it to see every small movement. Nothing is tracked again.
+- A larger person model (YOLOX-s, Apache 2.0, 36 MB) tells the shooter from their shadow and from
+  the RO, and recentres the trace on them. A shooter in dark clothes was lost without it.
+
+### Fixed
+- The check for having lost the shooter switched itself off when they were small in the picture.
+
+---
+
 ## [1.34.0] - 2026-12-24
 
 ### Changed

@@ -12,6 +12,9 @@ from .media import iter_frames, probe
 
 MODEL_PATH = Path(__file__).resolve().parent / "ai_models" / "yolox_nano.onnx"
 INPUT = 416
+# The nano model all but fails from straight above. The small one, given a close crop, knows a
+# person from their shadow there, which is what follow.py asks of it.
+CLOSE_MODEL = Path(__file__).resolve().parent / "ai_models" / "yolox_s.onnx"
 Box = Tuple[float, float, float, float]          # x, y, w, h (pixels or normalized, see function)
 ProgressCb = Optional[Callable[[float, str], None]]
 
@@ -21,12 +24,13 @@ def available() -> bool:
 
 
 class PersonDetector:
-    def __init__(self, score_thr: float = 0.3):
-        self.net = cv2.dnn.readNetFromONNX(str(MODEL_PATH))
+    def __init__(self, score_thr: float = 0.3, model: Path = MODEL_PATH, size: int = INPUT):
+        self.net = cv2.dnn.readNetFromONNX(str(model))
         self.thr = score_thr
+        self.size = size
         grids, strides = [], []
         for st in (8, 16, 32):
-            g = INPUT // st
+            g = size // st
             xv, yv = np.meshgrid(np.arange(g), np.arange(g))
             grids.append(np.stack((xv, yv), 2).reshape(-1, 2))
             strides.append(np.full((g * g, 1), st))
@@ -36,9 +40,11 @@ class PersonDetector:
     def detect(self, img: np.ndarray) -> List[Tuple[Box, float]]:
         """People in a BGR image: [((x, y, w, h) in pixels, score)]."""
         h, w = img.shape[:2]
-        r = min(INPUT / h, INPUT / w)
-        pad = np.full((INPUT, INPUT, 3), 114, np.uint8)
-        pad[:int(h * r), :int(w * r)] = cv2.resize(img, (int(w * r), int(h * r)), interpolation=cv2.INTER_AREA)
+        n = self.size
+        r = min(n / h, n / w)
+        pad = np.full((n, n, 3), 114, np.uint8)
+        pad[:int(h * r), :int(w * r)] = cv2.resize(img, (int(w * r), int(h * r)),
+                                                  interpolation=cv2.INTER_CUBIC if r > 1 else cv2.INTER_AREA)
         self.net.setInput(pad.transpose(2, 0, 1)[None].astype(np.float32))
         out = self.net.forward()[0]
         xy = (out[:, :2] + self.grids) * self.strides
@@ -61,6 +67,17 @@ def detector() -> PersonDetector:
     if _detector is None:
         _detector = PersonDetector()
     return _detector
+
+
+_close: Optional[PersonDetector] = None
+
+
+def close_detector() -> Optional[PersonDetector]:
+    """The detector for a close crop of one person, or None if it is not in this build."""
+    global _close
+    if _close is None and CLOSE_MODEL.exists():
+        _close = PersonDetector(0.2, CLOSE_MODEL, 640)
+    return _close
 
 
 def _norm(b: Box, w: int, h: int) -> Box:

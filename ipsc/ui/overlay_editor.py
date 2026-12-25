@@ -785,6 +785,7 @@ class OverlayEditor(QDialog):
         f.addRow("Line width", self.tr_w)
         self.tr_checks = {}
         for key, lab in (("markers", "Numbered shot markers"), ("beads", "Dots every 0.5 s"),
+                         ("stops", "Rings where the shooter stopped"),
                          ("label", "Name tag on the shooter")):
             c = QCheckBox(lab)
             c.toggled.connect(lambda val, key=key: (self.theme.trace.__setitem__(key, val), self.changed()))

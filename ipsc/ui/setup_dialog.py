@@ -500,7 +500,8 @@ class ShooterForm(QGroupBox):
         new_path = self.video.text().strip()
         if new_path != t.video_path:
             t.video_path = new_path
-            t.beep_time, t.shots, t.shot_conf, t.stop_time, t.trace, t.rejected = None, [], [], None, [], []
+            t.beep_time, t.shots, t.shot_conf, t.stop_time, t.rejected = None, [], [], None, []
+            t.clear_trace()
             t.rejected_why = []
         sh = t.shooter
         sh.first_name, sh.last_name = self.first.text().strip(), self.last.text().strip()

@@ -1231,8 +1231,15 @@ def draw_trace(p: QPainter, sty: Style, frame_rect: QRectF, track: Track, src_t:
         p.setBrush(QColor(255, 255, 255))
         for t, x, y in pts:
             if t >= nxt:
-                p.drawEllipse(mp(x, y), 4.5 * s, 4.5 * s)
+                if not any(q[0] <= t - offset_t <= q[1] for q in track.trace_stops):
+                    p.drawEllipse(mp(x, y), 4.5 * s, 4.5 * s)
                 nxt += 0.5
+    if opt.get("stops", True):
+        for a, _, x, y in track.trace_stops:
+            if a + offset_t <= upto:
+                p.setPen(QPen(QColor(255, 255, 255), 3 * s * lw))
+                p.setBrush(color.darker(170))
+                p.drawEllipse(mp(x, y), 12 * s * lw, 12 * s * lw)
     if opt.get("markers", True):
         fsh = sty.font(15 * s, "xb", italic=False)
         for n, st in enumerate(track.sorted_shots()):
@@ -1948,6 +1955,8 @@ class Composer:
             import copy as _copy
             m = _copy.copy(t2)
             m.trace = [(tt, *al.map_point(x, y, t1.beep_time + (tt - t2.beep_time), tt)) for tt, x, y in t2.trace]
+            m.trace_stops = [(a, b, *al.map_point(x, y, t1.beep_time + (a - t2.beep_time), a))
+                             for a, b, x, y in t2.trace_stops]
             self._ghost_key, self._ghost_mapped = key, m
         return self._ghost_mapped
 

@@ -17,7 +17,7 @@ from PySide6.QtWidgets import (QAbstractItemView, QApplication, QCheckBox, QComb
                                QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget)
 
 from .. import __version__
-from .. import (applog, autosave, box_track, detect, faultlines, follow, history as hist, learn, media,
+from .. import (applog, autofind, autosave, box_track, detect, faultlines, follow, history as hist, learn, media,
                 people, register, scoring, topdown_track, track_memory)
 from .. import settings as app_settings
 from ..export import export_video
@@ -293,15 +293,23 @@ class MainWindow(QMainWindow):
 
         self.move_group = QGroupBox("Movement trace (top-down)")
         v = QVBoxLayout(self.move_group)
-        lbl = QLabel("Go to the start beep, press 'Draw box && track' and drag a box around the shooter. "
-                     "The trace runs forwards and backwards from there. "
-                     "If tracking is lost, scrub to that point and draw again – the trace continues from there.")
+        lbl = QLabel("The app looks through the whole clip and follows the fastest-moving person, who is "
+                     "nearly always the shooter. If it picks someone else, pause where the shooter is in "
+                     "plain view, press 'Draw box && track' and drag a box around them. A box drawn "
+                     "where the line is broken fills in the gap.")
         lbl.setWordWrap(True)
         v.addWidget(lbl)
+        v.addWidget(btn("Find shooter automatically", self.find_shooter,
+                        "Looks through the whole clip for the fastest-moving person and follows them"))
         row = QHBoxLayout()
         row.addWidget(btn("Draw box && track", self.start_box))
-        row.addWidget(btn("Clear trace", lambda: self._edit(lambda t: setattr(t, "trace", []))))
+        row.addWidget(btn("Clear trace", lambda: self._edit(lambda t: t.clear_trace())))
         v.addLayout(row)
+        self.chk_major = QCheckBox("Major movements only")
+        self.chk_major.setToolTip("Shows where the shooter stopped and the way between the stops. "
+                                  "Untick to see every small movement.")
+        self.chk_major.clicked.connect(self._major_toggled)
+        v.addWidget(self.chk_major)
         row = QHBoxLayout()
         row.addWidget(btn("Draw shooting area", self.start_area,
                           "Click round the inside of the fault lines. A competitor is always "
@@ -421,6 +429,8 @@ class MainWindow(QMainWindow):
             w.setEnabled(has)
         cam = camera_of(self.project, self.active_track()) if (has and self.active_track()) else None
         self.move_group.setVisible(cam == "topdown")
+        if cam == "topdown":
+            self.chk_major.setChecked(bool(self.active_track().trace_major))
         # bring the stage's fault lines back on screen when a stage is opened or switched
         tr_ = self.active_track() if has else None
         self.video.set_area(faultlines.regions_of(getattr(tr_, "shoot_area", [])) if tr_ is not None else [])
@@ -723,7 +733,14 @@ class MainWindow(QMainWindow):
             self._load_timeline()
             self.goto_beep()
             self._load_playback_audio()
-            if analyze:
+            if analyze and self.n_tracks() == 1 and self._from_above() and not self.active_track().trace:
+                # A clip shot from above starts with finding the shooter. A silent one is done
+                # after that: there is no beep or shot in it to look for.
+                heard = any(np.asarray(self.audio.get(t.video_path)).size > 1 and
+                            np.abs(self.audio[t.video_path]).max() > 0 for t in pr.tracks[:1]
+                            if self.audio.get(t.video_path) is not None)
+                self.find_shooter(then=self._offer_analysis if heard else None)
+            elif analyze:
                 self._offer_analysis()
         self._run(job, done, "Loading…")
 
@@ -1405,7 +1422,7 @@ class MainWindow(QMainWindow):
 
             def apply(tr):
                 tr.trace = [q for q in tr.trace if q[0] < t0] + list(pts)
-                tr.trace_by = ""
+                tr.trace_by, tr.trace_full, tr.trace_stops = "", [], []
                 if size > 0:
                     tr.trace_size = size
             self._edit(apply)
@@ -1429,32 +1446,68 @@ class MainWindow(QMainWindow):
                 applog.step("tracking", held_inside=held, of=len(pts))
         self._run(job, done, "Tracking shooter…")
 
-    def _run_topdown_tracking(self, t, i, t_seed, seed_box):
+    def find_shooter(self, *_, then=None):
+        """Look through the whole clip for the fastest-moving person, and follow them."""
+        t = self.active_track()
+        if self.project is None or t is None or not t.video_path:
+            return
+        self.stop_play()
+        self._run_topdown_tracking(t, self.active_index(), None, None, then=then)
+
+    def _major_toggled(self, on):
+        i = self.active_index()
+        info = self.infos[i]
+        self._edit(lambda t: t.show_trace(bool(on), info.width / max(1, info.height)))
+
+    def _run_topdown_tracking(self, t, i, t_seed, seed_box, then=None):
         """Straight-down video: trace the whole stage forwards and backwards from the moment the
         shooter was marked; on silent video, suggest the start signal from the first movement."""
         info = self.infos[i]
         path = t.video_path
-        lo = max(0.0, (t.beep_time if t.beep_time is not None else t_seed) - 4.0)
-        lo = min(lo, max(0.0, t_seed - 1.0))
-        hi = min(info.duration, max(self._track_end(t, i, t_seed), t_seed + 1.0))
+        auto = seed_box is None
         need_start = t.beep_time is None
 
-        end = self._track_end(t, i, t_seed)
+        def span(at):
+            """What to follow, given a moment the shooter is known to be running or marked."""
+            if auto and (t.beep_time is None or t.beep_time > at):
+                return 0.0, info.duration               # no usable start: take the whole clip
+            a = max(0.0, (t.beep_time if t.beep_time is not None else at) - 4.0)
+            b = max(self._track_end(t, i, at), at + 1.0)
+            return min(a, max(0.0, at - 1.0)), min(info.duration, b)
+        lo, hi = (0.0, info.duration) if auto else span(t_seed)
+        aspect = info.width / max(1, info.height)
+        found_at = {}
 
         area = list(getattr(t, "shoot_area", []) or [])
         walk = list(getattr(t, "shoot_path", []) or [])
         applog.step("box tracking", camera=camera_of(self.project, t), mode=self.project.mode,
-                    seed=f"{seed_box[0]:.3f},{seed_box[1]:.3f} {seed_box[2]:.3f}x{seed_box[3]:.3f}",
-                    at=f"{t_seed:.2f}", lo=f"{lo:.2f}", hi=f"{hi:.2f}", video=os.path.basename(path),
+                    seed="find the fastest" if auto else
+                    f"{seed_box[0]:.3f},{seed_box[1]:.3f} {seed_box[2]:.3f}x{seed_box[3]:.3f}",
+                    at="-" if auto else f"{t_seed:.2f}", lo=f"{lo:.2f}", hi=f"{hi:.2f}", video=os.path.basename(path),
                     fault_lines=(f"{len(area)} drawn" if area else "not drawn"),
                     walked_path=(f"{len(walk)} drawn" if walk else "not drawn"))
 
-        def job(progress, cancel):
-            # The box the user drew is the answer to "which one is the shooter", and nothing
-            # else gets a vote. Searching the stage for a person was what put the trace on
-            # the RO, on a rock, on whatever else happened to score well that second: there
-            # are two people a metre apart and no amount of cleverness reliably picks the
-            # right one from above. Asking costs one drag and is right every time.
+        def job(report, cancel):
+            nonlocal t_seed, seed_box, lo, hi
+
+            def progress(v, m=""):
+                if cancel():
+                    raise RuntimeError("cancelled")
+                report((0.45 * v if part == "find" else 0.45 + 0.55 * v) if auto else v, m)
+            # A box the user drew is the answer to "which one is the shooter", and nothing else
+            # gets a vote. Without one it is whoever moved fastest in the whole clip: nobody
+            # else on a stage sprints.
+            part = "find"
+            if auto:
+                who = autofind.fastest(path, 0.0, info.duration, progress=progress, area=area, walk=walk)
+                if who is None:
+                    return [], 0.0, None, 0, ""
+                found_at.update(who)
+                t_seed, seed_box = who["t"], who["box"]
+                lo, hi = span(who["at"])
+                applog.step("found", at=f"{t_seed:.2f}", speed=f"{who['speed']:.0f}", next=f"{who['next']:.0f}",
+                            box=" ".join(f"{q:.3f}" for q in seed_box), lo=f"{lo:.2f}", hi=f"{hi:.2f}")
+            part = "follow"
             sizes = []
             mem = track_memory.TrackMemory()
             sh = self.active_track().shooter if self.active_track() else None
@@ -1500,6 +1553,17 @@ class MainWindow(QMainWindow):
             applog.step("box tracking done", points=len(pts or []), size=f"{size:.3f}", held=held)
             if pts and held:
                 applog.warn("%d of %d tracked points fell outside the drawn limits", held, len(pts))
+            if not pts and auto:
+                QMessageBox.information(
+                    self, "Find shooter",
+                    "Couldn't pick out the shooter in this clip: "
+                    + ("nobody moves fast enough to stand out." if not found_at else
+                       "the fastest-moving person was lost straight away.")
+                    + "\n\nPause where the shooter is in plain view, press 'Draw box & track' and drag a "
+                      "box around them.")
+                if then:
+                    then()
+                return
             if not pts:
                 # One message used to cover every cause, which made this impossible to report
                 # usefully. The numbers that decide it are in the log and in the message, so a
@@ -1518,19 +1582,27 @@ class MainWindow(QMainWindow):
                 return
 
             def apply(tr):
+                tr.trace_size = size
                 if by == follow.BY:
-                    tr.trace = follow.merge(tr.trace, tr.trace_by, pts)
+                    old = [] if auto else (tr.trace_full or tr.trace)
+                    tr.trace_full = follow.merge(old, tr.trace_by, pts)
+                    tr.show_trace(aspect=aspect)
                 elif pts[0][0] >= t_seed - 0.01:      # traced forwards only: keep what came before
                     tr.trace = [q for q in tr.trace if q[0] < t_seed] + list(pts)
                 else:
                     tr.trace = list(pts)
+                if by != follow.BY:
+                    tr.trace_full, tr.trace_stops = [], []
                 tr.trace_by = by
-                tr.trace_size = size
                 if start is not None and tr.beep_time is None:
                     tr.beep_time = max(0.0, start - 0.2)
             self._edit(apply)
             msg = f"Shooter traced from {pts[0][0]:.1f} s to {pts[-1][0]:.1f} s."
             now = self.active_track()
+            if auto:
+                msg = (f"Followed the fastest-moving person, from {pts[0][0]:.1f} s to {pts[-1][0]:.1f} s"
+                       + (f", with {len(now.trace_stops)} stops" if now is not None and now.trace_stops else "")
+                       + ". If that isn't the shooter, draw a box around them instead.")
             if by == follow.BY and now is not None and now.trace:
                 holes = follow.breaks(now.trace)
                 if now.trace[0][0] > lo + 1.0:
@@ -1548,8 +1620,10 @@ class MainWindow(QMainWindow):
                 box.setModal(False)
                 box.setAttribute(Qt.WA_DeleteOnClose)
                 box.show()
-            self.statusBar().showMessage(msg.replace("\n\n", " "), 10000)
-        self._run(job, done, "Tracking the shooter (top-down)…")
+            self.statusBar().showMessage(msg.replace("\n\n", " "), 20000 if auto else 10000)
+            if then:
+                then()
+        self._run(job, done, "Tracking the shooter (top-down)…", cancellable=True)
 
     # =========================================================== tracking
     def start_area(self):

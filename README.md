@@ -54,8 +54,8 @@ optional online feature is fetching your results from Shoot'n Score It).
   much, so it adapts to their splits, gun and camera.
 * Learns from the **sound** (sharpness, decay, spectrum, timing) and from the **gun's movement in the video**
   (muzzle flip and return, sideways swing, movement before vs after the bang, muzzle flash, reaction time).
-* **Automatic shooter tracking** for top-down video using person detection (YOLOX-nano, Apache 2.0), with a
-  classic tracker as fallback for cameras pointing straight down.
+* **Automatic shooter tracking** for top-down video: the app follows the fastest-moving person in the clip, and
+  checks with person detection (YOLOX, Apache 2.0) that it is still them.
 * Everything is trained and stored locally, in milliseconds, with no extra software.
 
 ### Correcting by hand, quickly
@@ -795,8 +795,9 @@ like compared with everything else on the range (neighbouring bays, steel ringin
 **Automatic shooter tracking (top-down / side-by-side).** A person-detection model (YOLOX-nano, Apache 2.0,
 `ipsc/ai_models/`) finds everyone in the picture. The tracker then follows the shooter by position, direction and
 clothing colour, and bridges short moments where they're hidden behind a wall, barrel or the RO.
-* **Find shooter (AI)**: picks the person who starts moving at the beep and tracks them to the end of the stage.
-* **Click shooter (AI)**: if it picked the wrong person (e.g. the RO), click the right one.
+* **Find shooter automatically** (top-down): looks through the whole clip and follows the fastest-moving person.
+  Runs by itself on a new top-down clip. If it picks someone else, draw a box around the shooter.
+* **Major movements only**: stops, and the way between them. Untick to see every small movement.
 * **Draw box & track** still works and uses the AI when there's a person in the box. Otherwise, e.g. a camera
   pointing straight down where people don't look like people, it falls back to the classic tracker.
 

@@ -109,6 +109,11 @@ class Track:
     stop_time: Optional[float] = None       # manual "last shot is here" cut-off (source seconds)
     trace: List[Tuple[float, float, float]] = field(default_factory=list)  # (t, x_norm, y_norm)
     trace_by: str = ""                    # "follow": gaps in the trace mean the shooter was lost there
+    # The trace as it was followed, before it was tidied into stops and legs, so that switching
+    # between the two never needs the video looked at again. Empty for traces from before.
+    trace_full: List[Tuple[float, float, float]] = field(default_factory=list)
+    trace_major: bool = True              # show stops and the legs between, not every sway
+    trace_stops: List[Tuple[float, float, float, float]] = field(default_factory=list)  # (from, to, x, y)
     trace_size: float = 0.0               # shooter's typical size in the video, in frame heights
     # Where the shooter may be: the ground inside the fault lines, traced on the picture as
     # one region or several, since a stage can have more than one place a competitor may
@@ -121,6 +126,21 @@ class Track:
     # than a region, and a much tighter constraint where it is drawn. Stored as polylines of
     # normalised points; the tracker gives them a width.
     shoot_path: List = field(default_factory=list)
+    def show_trace(self, major: Optional[bool] = None, aspect: float = 16 / 9) -> None:
+        """Make the drawn trace from the followed one: tidied, or exactly as it was followed."""
+        from . import autofind
+        if major is not None:
+            self.trace_major = major
+        if not self.trace_full:
+            return
+        if self.trace_major:
+            self.trace, self.trace_stops = autofind.major(self.trace_full, self.trace_size, aspect)
+        else:
+            self.trace, self.trace_stops = list(self.trace_full), []
+
+    def clear_trace(self) -> None:
+        self.trace, self.trace_full, self.trace_stops, self.trace_by = [], [], [], ""
+
     rejected: List[float] = field(default_factory=list)   # loud bangs ignored: no gun recoil (HUD)
     gun_roi: Optional[Tuple[float, float, float, float]] = None   # where the gun is in a HUD frame
     camera: str = ""                      # "hud" or "topdown"; "" = follow the stage's own type
@@ -259,7 +279,8 @@ class Project:
         tracks = []
         for td in d.get("tracks", []):
             sh = Shooter(**td.pop("shooter", {}))
-            td["trace"] = [tuple(x) for x in td.get("trace", [])]
+            for key in ("trace", "trace_full", "trace_stops"):
+                td[key] = [tuple(x) for x in td.get(key, [])]
             for key in ("shoot_area", "shoot_path"):
                 td[key] = [[tuple(p) for p in r] if isinstance(r[0], (list, tuple)) else tuple(r)
                            for r in td.get(key, []) if r]

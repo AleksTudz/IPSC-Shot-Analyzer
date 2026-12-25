@@ -22,7 +22,7 @@ from typing import List, Optional, Tuple
 import cv2
 import numpy as np
 
-from . import applog, faultlines
+from . import applog, faultlines, people
 from .media import iter_frames, probe
 
 WORK_W = 1440
@@ -30,9 +30,12 @@ FPS = 24.0
 CHUNK = 3.0             # seconds decoded at a time: a whole clip at this size is gigabytes
 EMPTY = 0.10            # less of the box than this differs from the empty scene: nobody there
 UNLIKE = 0.40           # colour similarity to the shooter below this is somebody else
+SAME = 0.55             # a person this like the shooter in colour can be the shooter
 LOST_S = 0.5            # this long without them is lost, not a glitch
 BY = "follow"            # Track.trace_by for traces made here, whose gaps are real
 GAP = 0.30              # samples further apart than this are a gap, not a step
+PROOF_S = 1.4           # someone found again must be recognised as a person within this long
+CHECK_S = 0.4           # how often the person detector is asked whether it is still them
 SPRINT = 0.42           # furthest anyone moves in a second, as a share of the frame width
 
 
@@ -114,7 +117,7 @@ class _Scene:
         a = cv2.GaussianBlur(p, (5, 5), 0).astype(np.float32) + 1.0
         b = cv2.GaussianBlur(self.bg[y:y + p.shape[0], x:x + p.shape[1]], (9, 9), 0).astype(np.float32) + 1.0
         q = a / b
-        shade = (q.max(2) < 0.85) & (q.max(2) - q.min(2) < 0.13)
+        shade = (q.max(2) < 0.85) & (q.max(2) > 0.42) & (q.max(2) - q.min(2) < 0.13)
         return p, k & ~shade
 
 
@@ -134,7 +137,7 @@ def _alike(a, b) -> float:
 
 
 def follow(path: str, lo: float, hi: float, box, seed_t: float, progress=None,
-           sizes: Optional[list] = None, area=None, walk=None, debug: Optional[list] = None
+           sizes: Optional[list] = None, area=None, walk=None, debug: Optional[list] = None, eye="auto"
            ) -> Tuple[List[Tuple[float, float, float]], List[Tuple[float, float]]]:
     """Follow what is in `box` (normalised x, y, w, h) both ways from seed_t.
 
@@ -211,6 +214,54 @@ def follow(path: str, lo: float, hi: float, box, seed_t: float, progress=None,
                 break
         return s, r
 
+    if eye == "auto":
+        eye = people.close_detector()
+
+    def spot(f, cx, cy, half):
+        """People near a point: (score, colour likeness, box)."""
+        half = int(min(half, H // 2, W // 2))
+        x0, y0 = int(np.clip(cx - half, 0, W - 2 * half)), int(np.clip(cy - half, 0, H - 2 * half))
+        out = []
+        for (x, y, w, h), s in eye.detect(f[y0:y0 + 2 * half, x0:x0 + 2 * half]):
+            if not (0.3 * r0[2] < w < 3 * r0[2] and 0.3 * r0[3] < h < 3 * r0[3]):
+                continue
+            b = (x + x0, y + y0, w, h)
+            p, k = sc.stands_out(f, (b[0] + 0.15 * w, b[1] + 0.15 * h, 0.7 * w, 0.7 * h))
+            c = _colours(p, k)
+            like = max((_alike(m, c) for m in looks), default=1.0)
+            rival = max((_alike(m, c) for m in others), default=0.0)
+            # likeness to the shooter, or nothing if they are more like somebody else on the stage
+            out.append((s, like if like >= rival else min(like, SAME - 0.01), b, c, rival > like))
+        return out
+
+    def learn(seen_now, cx, cy):
+        """Remember what the shooter looks like, and what the people beside them look like."""
+        them = [d for d in seen_now if d[2][0] < cx < d[2][0] + d[2][2] and d[2][1] < cy < d[2][1] + d[2][3]]
+        away = [d for d in seen_now if np.hypot(middle(d[2])[0] - cx, middle(d[2])[1] - cy) > 0.8 * d[2][3]]
+        for d in away:
+            if d[0] >= 0.4 and d[1] < 0.75 and d[3] is not None and len(others) < 12:
+                others.append(d[3])
+        if len(them) == 1 and not away and them[0][0] >= 0.5 and them[0][1] >= 0.7 \
+                and them[0][3] is not None and len(looks) < 8:
+            looks.append(them[0][3])
+
+    def middle(b):
+        return b[0] + b[2] / 2, b[1] + b[3] / 2
+
+    close = 1.7 * max(r0[2], r0[3])
+    looks: list = []            # the shooter
+    others: list = []           # everybody else
+    if eye is not None:
+        # what the detector's own box of the shooter looks like, to tell them from the RO by
+        c0 = (r0[0] + r0[2] / 2, r0[1] + r0[3] / 2)
+        near = [d for d in spot(f0, *c0, close)
+                if abs(middle(d[2])[0] - c0[0]) < 0.6 * r0[2] and abs(middle(d[2])[1] - c0[1]) < 0.6 * r0[3]]
+        if near:
+            x, y, w, h = max(near, key=lambda d: d[0])[2]
+            p, k = sc.stands_out(f0, (x + 0.15 * w, y + 0.15 * h, 0.7 * w, 0.7 * h))
+            looks.append(_colours(p, k))
+        looks[:] = [c for c in looks if c is not None] or [c for c in (want_p, want) if c is not None][:1]
+
     total = max(0.1, hi - lo)
     seen = [0.0]
 
@@ -220,6 +271,8 @@ def follow(path: str, lo: float, hi: float, box, seed_t: float, progress=None,
         good, gaps, doubt = [], [], []
         last = (seed_t, r0[0] + r0[2] / 2, r0[1] + r0[3] / 2)
         lost_at = None
+        checked, strikes = seed_t, 0
+        unproven = None                         # (since when, last sure sample) after a blind re-find
         for t, f in frames:
             seen[0] += 1.0 / FPS
             if progress and int(seen[0] * FPS) % 10 == 0:
@@ -227,11 +280,32 @@ def follow(path: str, lo: float, hi: float, box, seed_t: float, progress=None,
             if lost_at is not None:
                 # looking for them: anywhere they could have run to since they were last seen
                 gone = abs(t - last[0])
-                if gone > 2.0:
+                if gone > (4.0 if eye is not None else 2.0):
                     break
-                s, r = look_again(f, last[1], last[2], SPRINT * W * gone + r0[2])
+                reach = SPRINT * W * gone + r0[2]
+                s, r = 0.0, None
+                sure = False
+                if eye is not None and abs(t - checked) >= 0.12:
+                    checked = t
+                    here = [d for d in spot(f, last[1], last[2], max(close, min(reach, 2.2 * close)))
+                            if d[0] >= 0.3 and d[1] >= SAME and allowed(*middle(d[2]))
+                            and np.hypot(middle(d[2])[0] - last[1], middle(d[2])[1] - last[2]) < reach]
+                    if here:
+                        b = max(here, key=lambda d: d[0] * d[1])[2]
+                        cx, cy = middle(b)
+                        sure = True
+                        s, r = 1.0, (cx - r0[2] / 2, cy - r0[3] / 2, r0[2], r0[3])
+                if r is None:
+                    s, r = look_again(f, last[1], last[2], reach)
                 if s < 0.62:
                     continue
+                if eye is not None and not sure:
+                    qx, qy = r[0] + r[2] / 2, r[1] + r[3] / 2
+                    if any(d[4] and d[2][0] < qx < d[2][0] + d[2][2] and d[2][1] < qy < d[2][1] + d[2][3]
+                           for d in spot(f, qx, qy, close)):
+                        continue                # that is the RO, or somebody else already met
+                strikes = 0
+                unproven = None if sure or eye is None else (t, last, len(good))
                 tr = cv2.TrackerCSRT_create()
                 tr.init(f, tuple(int(v) for v in r))
                 gaps.append((last[0], t))
@@ -245,6 +319,64 @@ def follow(path: str, lo: float, hi: float, box, seed_t: float, progress=None,
             if ok and can_judge:
                 p, k = sc.stands_out(f, r)
                 fill, like = float(k.mean()), _alike(want, _colours(p, k))
+            if ok and eye is not None and abs(t - checked) >= CHECK_S:
+                # Dark clothes and a shadow are the same colours, and a shadow has no head. When
+                # there is a person of the right colours just beside the box and nobody in it,
+                # twice running, the box is on the shadow and they are over there.
+                checked = t
+                seen_now = spot(f, cx, cy, close)
+                learn(seen_now, cx, cy)
+                inside = [d for d in seen_now if d[2][0] < cx < d[2][0] + d[2][2]
+                          and d[2][1] < cy < d[2][1] + d[2][3]]
+                other = [d for d in seen_now if d not in inside and d[0] >= 0.35 and d[1] >= SAME
+                         and allowed(*middle(d[2]))]
+                them = [d for d in inside if d[1] >= SAME]
+                if them:
+                    strikes, unproven = 0, None
+                    s, _, b = max(them, key=lambda d: d[0])[:3]
+                    mx, my = middle(b)
+                    if s >= 0.5 and np.hypot(mx - cx, my - cy) > 0.28 * max(r0[2], r0[3]):
+                        # still them, but the box has slid to their edge: centre it again
+                        cx, cy = mx, my
+                        r = (cx - r0[2] / 2, cy - r0[3] / 2, r0[2], r0[3])
+                        tr = cv2.TrackerCSRT_create()
+                        tr.init(f, tuple(int(v) for v in r))
+                elif not other and any(d[4] and d[0] >= 0.35 for d in inside):
+                    # the only person here is known to be somebody else
+                    strikes += 1
+                    if strikes == 1:
+                        slipped = last[0]
+                    else:
+                        good[:] = [g for g in good if abs(g[0] - seed_t) < abs(slipped - seed_t)]
+                        if good:
+                            last = good[-1]
+                        lost_at, doubt, strikes = last[0], [], 0
+                        continue
+                elif not other:
+                    strikes = 0
+                    if unproven is not None and abs(t - unproven[0]) >= PROOF_S:
+                        # nobody has been seen where they were supposedly found again
+                        _, last, keep = unproven
+                        del good[keep:]
+                        gaps.pop()
+                        lost_at, doubt, unproven = last[0], [], None
+                        continue
+                else:
+                    strikes += 1
+                    if strikes == 1:
+                        slipped = last[0]
+                    elif strikes >= 2:
+                        b = max(other, key=lambda d: d[0] * d[1])[2]
+                        cx, cy = middle(b)
+                        r = (cx - r0[2] / 2, cy - r0[3] / 2, r0[2], r0[3])
+                        tr = cv2.TrackerCSRT_create()
+                        tr.init(f, tuple(int(v) for v in r))
+                        good[:] = [g for g in good if abs(g[0] - seed_t) < abs(slipped - seed_t)]
+                        doubt, strikes, unproven = [], 0, None
+                        gaps.append((good[-1][0] if good else seed_t, t))
+                        last = (t, cx, cy)
+                        good.append(last)
+                        continue
             if debug is not None:
                 debug.append((t, cx / W, cy / H, fill, like))
             if ok and fill >= empty and like >= UNLIKE and allowed(cx, cy):
@@ -259,6 +391,9 @@ def follow(path: str, lo: float, hi: float, box, seed_t: float, progress=None,
                 doubt.append((t, cx, cy))
             if not ok or abs(t - last[0]) >= LOST_S:
                 lost_at = last[0]               # lost from when the doubt began, not from now
+        if unproven is not None:                # found again at the very end, and never confirmed
+            del good[unproven[2]:]
+            gaps.pop()
         return good, gaps
 
     fwd, g1 = run(_forward(path, seed_t, hi, info.fps))

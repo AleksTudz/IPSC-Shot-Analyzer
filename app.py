@@ -109,6 +109,16 @@ def selftest() -> int:
     except Exception as e:  # noqa: BLE001
         check("shooter tracking", False, f"{type(e).__name__}: {e}"[:90])
     check("window", w.isVisible())
+    try:
+        import numpy as np
+        from ipsc import people
+        eye = people.close_detector()
+        assert eye is not None, "the model file is missing"
+        eye.detect(np.full((200, 200, 3), 120, np.uint8))
+        print("ok   close-up person model")
+    except Exception as e:               # noqa: BLE001
+        ok = False
+        print(f"FAIL close-up person model: {e}")
     print("self-test passed" if ok else "self-test FAILED")
     return 0 if ok else 1
 
