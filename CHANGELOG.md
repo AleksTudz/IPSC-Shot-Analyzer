@@ -13,12 +13,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ---
 
-## [1.36.0] - 2026-12-25
+## [1.36.1] - 2026-12-25
 
 ### Added
-- **Shot indicators on the shot timeline.** Every shot leaves a slanted white tick, and rays fan out
-  over it for a moment as it is fired. In the overlay editor the burst can be switched off, and the
-  bar can be drawn in the shooter's colour instead of by split speed.
+- **Shot indicators on the movement trace.** Every shot leaves a dot in the shooter's colour, with a
+  white edge, where they stood when they fired, and a ring spreads out as it is fired. Numbered
+  squares, as before, are a choice in the overlay editor under *Shot marks*.
 
 ---
 

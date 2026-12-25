@@ -103,6 +103,7 @@ class Theme:
     # label_gap: how far the name tag sits from the shooter, as a % of their size on screen
     # label_when: always / start / course / start_course / start_stop
     trace: dict = field(default_factory=lambda: {"width": 1.0, "markers": True, "label": True,
+                                                 "marker_style": "dots",          # or "numbers"
                                                  "beads": True, "after_last": 35,
                                                  "label_gap": 150, "label_when": "always"})
     elements: List[Element] = field(default_factory=list)

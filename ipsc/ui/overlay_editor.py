@@ -633,14 +633,6 @@ class OverlayEditor(QDialog):
             f.addRow("Width (part of screen)", self._geo["w"])
             f.addRow("Caption", line(P.get("caption", "SHOTS"), setp("caption")))
             f.addRow(check(P.get("caption_name", False), setp("caption_name"), "Use the shooter's name as caption"))
-            fill = QComboBox()
-            fill.addItem("By split speed", "splits")
-            fill.addItem("The shooter's colour", "shooter")
-            fill.setCurrentIndex(max(0, fill.findData(P.get("fill", "splits"))))
-            fill.currentIndexChanged.connect(
-                lambda _: (P.__setitem__("fill", fill.currentData()), self.changed()))
-            f.addRow("Bar colour", fill)
-            f.addRow(check(P.get("burst", True), setp("burst"), "Burst over each shot as it is fired"))
         elif k == "splits_list":
             f.addRow("Rows", ispin(P.get("rows", 10), 1, 30, setp("rows")))
         elif k == "stats_bar":
@@ -792,13 +784,19 @@ class OverlayEditor(QDialog):
         self.tr_w.valueChanged.connect(lambda v: (self.theme.trace.__setitem__("width", v), self.changed()))
         f.addRow("Line width", self.tr_w)
         self.tr_checks = {}
-        for key, lab in (("markers", "Numbered shot markers"), ("beads", "Dots every 0.5 s"),
+        for key, lab in (("markers", "Mark every shot on the line"), ("beads", "Dots every 0.5 s"),
                          ("stops", "Rings where the shooter stopped"),
                          ("label", "Name tag on the shooter")):
             c = QCheckBox(lab)
             c.toggled.connect(lambda val, key=key: (self.theme.trace.__setitem__(key, val), self.changed()))
             self.tr_checks[key] = c
             f.addRow(c)
+        self.tr_marks = QComboBox()
+        self.tr_marks.addItem("Dots, with a ring as each is fired", "dots")
+        self.tr_marks.addItem("Numbered squares", "numbers")
+        self.tr_marks.currentIndexChanged.connect(
+            lambda _: (self.theme.trace.__setitem__("marker_style", self.tr_marks.currentData()), self.changed()))
+        f.addRow("Shot marks", self.tr_marks)
         self.tr_side = QComboBox()
         for k, lab in (("auto", "Auto (above; shooter 2 below)"), ("above", "Above the shooter"),
                        ("below", "Below the shooter"), ("left", "Left of the shooter"), ("right", "Right of the shooter")):
@@ -872,6 +870,7 @@ class OverlayEditor(QDialog):
         for k, b in self.color_btns.items():
             b.set(t.color(k))
         self.tr_w.setValue(t.trace.get("width", 1.0))
+        self.tr_marks.setCurrentIndex(max(0, self.tr_marks.findData(t.trace.get("marker_style", "dots"))))
         self.tr_side.setCurrentIndex(max(0, self.tr_side.findData(t.trace.get("label_side", "auto"))))
         self.tr_after.setValue(int(t.trace.get("after_last", 35)))
         self.tr_gap.setValue(int(t.trace.get("label_gap", 150)))
