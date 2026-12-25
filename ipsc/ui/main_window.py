@@ -20,6 +20,7 @@ from .. import __version__
 from .. import (applog, autofind, autosave, box_track, detect, faultlines, follow, history as hist, learn, media,
                 people, register, scoring, topdown_track, track_memory)
 from .. import settings as app_settings
+from .. import export as export_mod
 from ..export import export_video
 from ..media import FrameReader, FrameStream, envelope_ms, is_file, load_audio, load_playback_audio, probe
 from ..models import CAMERA_HUD, CAMERA_TOPDOWN, MODE_HUD, MODE_SBS, Project, camera_of
@@ -1296,6 +1297,7 @@ class MainWindow(QMainWindow):
     def _apply_settings(self):
         st = app_settings.get()
         media.HWACCEL = st.hwaccel
+        export_mod.GPU = st.gpu_export
         self.sound.set_device(st.sound_device)
         self.sound.volume = st.volume / 100
         self._update_ai_status()

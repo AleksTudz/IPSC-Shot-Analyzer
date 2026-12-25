@@ -101,10 +101,12 @@ def render_stage(entry: Entry, match: Match, out_path: str,
     # copying streams, and the join produces a file that stops at the first boundary
     gain = float(entry.gain) * _level(match.audio, "clips")
     if abs(gain - 1.0) < 1e-6:
-        export_video(pr, out_path, progress=progress, cancel=cancel, force_audio=True, force_fps=fps)
+        export_video(pr, out_path, progress=progress, cancel=cancel, force_audio=True, force_fps=fps,
+                     allow_gpu=False)
         return out_path
     raw = out_path + ".raw.mp4"
-    export_video(pr, raw, progress=progress, cancel=cancel, force_audio=True, force_fps=fps)
+    export_video(pr, raw, progress=progress, cancel=cancel, force_audio=True, force_fps=fps,
+                     allow_gpu=False)
     try:
         apply_gain(raw, gain, out_path)
     finally:

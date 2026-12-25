@@ -35,7 +35,8 @@ def to_vertical(frame: np.ndarray, out_w: int = REEL_W, out_h: int = REEL_H,
                 dim: float = 0.45, blur: int = 0) -> np.ndarray:
     """One landscape frame on a vertical canvas, over a blurred blow-up of itself.
 
-    `dim` darkens the backdrop so the clip itself stays the brightest thing in the frame.
+    `dim` darkens the backdrop so the clip itself stays the brightest thing in the frame. The three
+    colours are all treated alike, so it takes RGB as happily as BGR.
     """
     if frame is None or frame.size == 0:
         return np.zeros((out_h, out_w, 3), np.uint8)
@@ -50,12 +51,14 @@ def to_vertical(frame: np.ndarray, out_w: int = REEL_W, out_h: int = REEL_H,
     bg = cv2.resize(frame, (small_w, small_h), interpolation=cv2.INTER_AREA)
     k = blur or max(3, (small_w // 12) | 1)
     bg = cv2.GaussianBlur(bg, (k, k), 0)
-    bg = cv2.resize(bg, (bw, bh), interpolation=cv2.INTER_LINEAR)
-    ox, oy = (bw - out_w) // 2, (bh - out_h) // 2
-    canvas = bg[oy:oy + out_h, ox:ox + out_w].copy()
-    if canvas.shape[0] != out_h or canvas.shape[1] != out_w:   # rounding at odd sizes
-        canvas = cv2.resize(bg, (out_w, out_h), interpolation=cv2.INTER_LINEAR)
-    canvas = cv2.convertScaleAbs(canvas, alpha=dim)
+    # Darkened while it is still small, and only the part that shows is scaled up: most of the
+    # blow-up lies outside the canvas, and filling that in was half the time of a vertical export.
+    bg = cv2.convertScaleAbs(bg, alpha=dim)
+    fx, fy = small_w / bw, small_h / bh
+    ox, oy = (bw - out_w) / 2, (bh - out_h) / 2
+    canvas = cv2.warpAffine(bg, np.float64([[fx, 0, (ox + 0.5) * fx - 0.5], [0, fy, (oy + 0.5) * fy - 0.5]]),
+                            (out_w, out_h), flags=cv2.INTER_LINEAR | cv2.WARP_INVERSE_MAP,
+                            borderMode=cv2.BORDER_REPLICATE)
 
     fitted = cv2.resize(frame, (w, h), interpolation=cv2.INTER_AREA if w < sw else cv2.INTER_LINEAR)
     canvas[y:y + h, x:x + w] = fitted

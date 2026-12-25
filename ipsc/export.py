@@ -2,9 +2,14 @@
 from __future__ import annotations
 
 import os
+import queue
 import re
 import subprocess
+import tempfile
+import threading
 from typing import Callable, Optional
+
+import numpy as np
 
 from . import outputs, vertical
 from . import applog
@@ -37,18 +42,65 @@ def encode_args(ex, width: int, height: int, fps: float, duration: float, with_a
             "-maxrate", f"{cap}k", "-bufsize", f"{int(cap * 2)}k", "-pix_fmt", "yuv420p"]
 
 
+# Let an Nvidia card write the video (Settings ▸ General). It is checked before it is relied on, and
+# the processor takes over if the card, its driver or this ffmpeg will not do it.
+GPU = False
+_gpu_ok: dict = {}
+
+
+def gpu_args(ex, width: int, height: int, fps: float, duration: float, with_audio: bool):
+    """The same wishes as encode_args, put to Nvidia's encoder."""
+    head = ["-c:v", "h264_nvenc", "-preset", "p5", "-tune", "hq", "-rc", "vbr", "-spatial-aq", "1"]
+    if ex.size_mode == outputs.MODE_SIZE:
+        kbps = outputs.size_to_video_kbps(ex.target_mb, duration,
+                                          outputs.audio_kbps_for(ex.size_mode) if with_audio else 0)
+        return head + ["-multipass", "fullres", "-b:v", f"{kbps}k", "-maxrate", f"{int(kbps * 2)}k",
+                       "-bufsize", f"{int(kbps * 4)}k", "-pix_fmt", "yuv420p"]
+    cap = outputs.quality_cap_kbps(height, fps)
+    return head + ["-cq", str(int(ex.crf)), "-b:v", "0", "-maxrate", f"{cap}k", "-bufsize", f"{int(cap * 2)}k",
+                   "-pix_fmt", "yuv420p"]
+
+
+def gpu_works(args, width: int, height: int) -> bool:
+    """Whether the card really encodes a few frames of this size with these settings."""
+    key = (width, height, tuple(args))
+    if key not in _gpu_ok:
+        cmd = [ffmpeg_exe(), "-v", "error", "-f", "lavfi", "-i", f"testsrc2=s={width}x{height}:r=30:d=0.4",
+               *args, "-f", "null", "-"]
+        try:
+            p = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=30, **_popen_kwargs())
+            said = p.stderr.decode("utf8", "ignore").strip()
+            _gpu_ok[key] = p.returncode == 0
+        except (OSError, subprocess.SubprocessError) as e:
+            said, _gpu_ok[key] = str(e), False
+        if _gpu_ok[key]:
+            applog.step("export on the graphics card", size=f"{width}x{height}")
+        else:
+            applog.warn("the graphics card cannot encode, using the processor: %s",
+                        " / ".join(said.splitlines()[:3])[:400])
+    return _gpu_ok[key]
+
+
+class UnplayableFile(RuntimeError):
+    """Written to the end, and yet nothing can open it."""
+
+
+class EncoderFailed(RuntimeError):
+    """ffmpeg stopped before the end."""
+
+
 def playable(path: str) -> None:
     """Make sure what we just wrote actually opens. Better to say so than to hand over a dead file."""
     import cv2
     if not os.path.exists(path) or os.path.getsize(path) < 1024:
-        raise RuntimeError("The export produced no usable file.")
+        raise UnplayableFile("The export produced no usable file.")
     cap = cv2.VideoCapture(path)
     try:
         ok = cap.isOpened() and cap.read()[0]
     finally:
         cap.release()
     if not ok:
-        raise RuntimeError(
+        raise UnplayableFile(
             "The exported file could not be opened after writing, so it would not play. "
             "This usually means the encoder was interrupted. Please try again, and if it keeps "
             "happening send the stage file so I can reproduce it.")
@@ -56,7 +108,7 @@ def playable(path: str) -> None:
 
 def export_video(project: Project, out_path: str, progress: Optional[Callable[[float, str], None]] = None,
                  cancel: Optional[Callable[[], bool]] = None, force_audio: bool = False,
-                 force_fps: float = 0.0):
+                 force_fps: float = 0.0, allow_gpu: bool = True):
     """Render one stage.
 
     force_audio adds a silent track when the video has none. Joining a match copies streams rather
@@ -67,6 +119,9 @@ def export_video(project: Project, out_path: str, progress: Optional[Callable[[f
     right for a stage on its own but wrong inside a match: a 24 fps stage next to a 30 fps title
     card cannot be joined by copying streams, and the result is a file with nonsense timestamps
     that plays until the first join and then stops.
+
+    allow_gpu=False keeps to the processor whatever the setting says. A match needs it: its parts
+    are joined by copying, so they must all come from the same encoder.
     """
     applog.step("export start", out=os.path.basename(out_path),
                 mode=getattr(project.export, "size_mode", "?"),
@@ -123,48 +178,129 @@ def export_video(project: Project, out_path: str, progress: Optional[Callable[[f
     else:
         cmd += ["-map", "0:v"]
     ex = project.export
-    cmd += encode_args(ex, W, H, out_fps, end_all - start, bool(audio_inputs))
-    if force_fps or out_fps < fps - 0.01:         # pinned exactly, or capped by dropping frames
-        cmd += ["-r", f"{out_fps:.6f}"]
-    cmd += ["-movflags", "+faststart", out_path]
-
-    proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stderr=subprocess.PIPE, **_popen_kwargs())
-    readers = [FrameReader(t.video_path) for t in tracks]
-    finished = False
-    try:
-        for k in range(total):
-            if cancel and cancel():
-                raise RuntimeError("Export cancelled")
-            tau = start + k / fps
-            ta = min(tau, end_action)
-            frames = [rd.frame_at(comp.src_time(i, ta)) for i, rd in enumerate(readers)]
-            img = comp.compose(tau, frames)
-            rgb = qimage_to_rgb(img)
-            if vert:
-                rgb = vertical.to_vertical(rgb[:, :, ::-1])[:, :, ::-1]
-            proc.stdin.write(rgb.tobytes())
-            if progress and k % 10 == 0:
-                progress(k / max(1, total), f"Rendering frame {k}/{total}")
-        proc.stdin.close()
-        err = proc.stderr.read().decode("utf8", "ignore")
-        if proc.wait() != 0:
-            raise RuntimeError("ffmpeg failed:\n" + err[-2000:])
-        finished = True
-    finally:
-        for rd in readers:
-            rd.close()
-        if proc.poll() is None:
-            proc.kill()
-        if not finished:
-            # A half-written mp4 has no moov atom, so nothing will play it. Leaving one behind
-            # looks exactly like "the export produced a broken file" - cancelling is the common
-            # way to get here, since Escape cancels the progress dialog.
-            try:
-                if os.path.exists(out_path):
-                    os.remove(out_path)
-            except OSError:
-                pass
-    playable(out_path)
+    ways = [encode_args(ex, W, H, out_fps, end_all - start, bool(audio_inputs))]
+    if GPU and allow_gpu:
+        card = gpu_args(ex, W, H, out_fps, end_all - start, bool(audio_inputs))
+        if gpu_works(card, W, H):
+            ways.insert(0, card)
+    tail = ["-r", f"{out_fps:.6f}"] if force_fps or out_fps < fps - 0.01 else []   # pinned, or capped
+    tail += ["-movflags", "+faststart", out_path]
+    for n_way, way in enumerate(ways):
+        try:
+            _render(cmd + way + tail, comp, tracks, start, end_action, fps, total, vert, out_path, progress, cancel)
+            playable(out_path)
+            break
+        except (EncoderFailed, UnplayableFile) as e:
+            if n_way == len(ways) - 1:
+                raise
+            applog.warn("the graphics card failed part way, starting over on the processor: %s", str(e)[-300:])
     if progress:
         progress(1.0, "Done")
     return out_path
+
+
+def _render(cmd, comp, tracks, start, end_action, fps, total, vert, out_path, progress, cancel):
+    """Draw every frame and hand it to ffmpeg.
+
+    Reading, drawing and writing each have a thread, so a frame is being read while the last one is
+    drawn and the one before that is written. In a line they waited for one another.
+    """
+    # stderr goes to a file: nobody reads it until the end, and a full pipe would stop ffmpeg dead
+    with tempfile.TemporaryFile() as said:
+        proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stderr=said, **_popen_kwargs())
+        readers = [FrameReader(t.video_path) for t in tracks]
+        stop = threading.Event()
+        todo: "queue.Queue" = queue.Queue(maxsize=4)
+        drawn: "queue.Queue" = queue.Queue(maxsize=4)
+        trouble = []
+
+        def put(q, item):
+            while not stop.is_set():
+                try:
+                    q.put(item, timeout=0.1)
+                    return
+                except queue.Full:
+                    pass
+
+        def read():
+            try:
+                for k in range(total):
+                    if stop.is_set():
+                        return
+                    tau = start + k / fps
+                    ta = min(tau, end_action)
+                    put(todo, (k, tau, [rd.frame_at(comp.src_time(i, ta)) for i, rd in enumerate(readers)]))
+                put(todo, None)
+            except Exception as e:  # noqa: BLE001 - told to the caller below
+                trouble.append(e)
+                stop.set()
+
+        def write():
+            try:
+                while not stop.is_set():
+                    try:
+                        img = drawn.get(timeout=0.1)
+                    except queue.Empty:
+                        continue
+                    if img is None:
+                        return
+                    rgb = qimage_to_rgb(img)
+                    if vert:
+                        rgb = vertical.to_vertical(rgb)
+                    proc.stdin.write(memoryview(np.ascontiguousarray(rgb)))
+            except OSError:
+                trouble.append(EncoderFailed("ffmpeg stopped"))
+                stop.set()
+            except Exception as e:  # noqa: BLE001
+                trouble.append(e)
+                stop.set()
+
+        threads = [threading.Thread(target=read, daemon=True), threading.Thread(target=write, daemon=True)]
+        finished = False
+        try:
+            for th in threads:
+                th.start()
+            while not stop.is_set():
+                if cancel and cancel():
+                    raise RuntimeError("Export cancelled")
+                try:
+                    item = todo.get(timeout=0.1)
+                except queue.Empty:
+                    continue
+                if item is None:
+                    put(drawn, None)
+                    threads[1].join()
+                    break
+                k, tau, frames = item
+                put(drawn, comp.compose(tau, frames))
+                if progress and k % 10 == 0:
+                    progress(k / max(1, total), f"Rendering frame {k}/{total}")
+            if trouble and not isinstance(trouble[0], EncoderFailed):
+                raise trouble[0]
+            try:
+                proc.stdin.close()
+            except OSError:
+                pass
+            if proc.wait() != 0 or trouble:
+                said.seek(0)
+                raise EncoderFailed("ffmpeg failed:\n" + said.read().decode("utf8", "ignore")[-2000:])
+            finished = True
+        finally:
+            stop.set()
+            if proc.poll() is None:
+                proc.kill()
+                proc.wait()
+            for th in threads:
+                if th.is_alive():
+                    th.join(timeout=10)
+            for rd in readers:
+                rd.close()
+            if not finished:
+                # A half-written mp4 has no moov atom, so nothing will play it. Leaving one behind
+                # looks exactly like "the export produced a broken file" - cancelling is the common
+                # way to get here, since Escape cancels the progress dialog.
+                try:
+                    if os.path.exists(out_path):
+                        os.remove(out_path)
+                except OSError:
+                    pass

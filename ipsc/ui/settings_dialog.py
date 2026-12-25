@@ -100,6 +100,11 @@ class SettingsDialog(QDialog):
         self.hw = QCheckBox("Use the graphics card to decode video (faster; turn off if playback shows glitches)")
         self.hw.setChecked(self.s.hwaccel)
         f.addRow(self.hw)
+        self.gpu = QCheckBox("Use an Nvidia graphics card to export stages")
+        self.gpu.setChecked(self.s.gpu_export)
+        self.gpu.setToolTip("Files usually come out a little larger at the same quality. If the card can't do it, "
+                            "the processor takes over by itself. Matches are always exported on the processor.")
+        f.addRow(self.gpu)
         self.autosave = QCheckBox("Keep the open stage saved automatically")
         self.autosave.setChecked(self.s.autosave)
         self.autosave.setToolTip("Writes the stage to its file as you work, and keeps a recovery copy of a "
@@ -530,6 +535,7 @@ class SettingsDialog(QDialog):
         s = self.s
         s.preview_max_w = self.preview.currentData()
         s.hwaccel = self.hw.isChecked()
+        s.gpu_export = self.gpu.isChecked()
         s.start_like_last = self.like_last.isChecked()
         s.autosave = self.autosave.isChecked()
         s.autosave_secs = int(self.autosave_secs.value())

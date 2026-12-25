@@ -13,6 +13,19 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ---
 
+## [1.38.0] - 2026-12-25
+
+### Added
+- **Export on an Nvidia graphics card** (Settings, General; off by default). The app checks that the
+  card really can before relying on it, and the processor takes over if it can't or gives up part
+  way. Matches always use the processor, since their parts are joined without re-encoding.
+
+### Changed
+- Vertical exports take a little over half the time, and landscape ones somewhat less than before.
+  Reading, drawing and writing now overlap. The picture is the same.
+
+---
+
 ## [1.37.2] - 2026-12-25
 
 ### Changed
