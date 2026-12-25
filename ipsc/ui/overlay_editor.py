@@ -633,6 +633,14 @@ class OverlayEditor(QDialog):
             f.addRow("Width (part of screen)", self._geo["w"])
             f.addRow("Caption", line(P.get("caption", "SHOTS"), setp("caption")))
             f.addRow(check(P.get("caption_name", False), setp("caption_name"), "Use the shooter's name as caption"))
+            fill = QComboBox()
+            fill.addItem("By split speed", "splits")
+            fill.addItem("The shooter's colour", "shooter")
+            fill.setCurrentIndex(max(0, fill.findData(P.get("fill", "splits"))))
+            fill.currentIndexChanged.connect(
+                lambda _: (P.__setitem__("fill", fill.currentData()), self.changed()))
+            f.addRow("Bar colour", fill)
+            f.addRow(check(P.get("burst", True), setp("burst"), "Burst over each shot as it is fired"))
         elif k == "splits_list":
             f.addRow("Rows", ispin(P.get("rows", 10), 1, 30, setp("rows")))
         elif k == "stats_bar":

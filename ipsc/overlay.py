@@ -604,6 +604,9 @@ def el_clock(p, rc: RC, el: Element, s: float, x=None, y=None):
     return w, H
 
 
+BURST_MS = 240.0         # how long the rays over a shot that has just been fired last
+
+
 def el_shot_timeline(p, rc: RC, el: Element, s: float, x=None, y=None):
     sty, st, pr = rc.sty, rc.st, el.params
     w = pr.get("w", 0.972) * rc.region.width() * el.scale / max(el.scale, 1e-6)
@@ -631,23 +634,41 @@ def el_shot_timeline(p, rc: RC, el: Element, s: float, x=None, y=None):
     start = st.fired[-1] if st.fired else 0.0
     if st.tau > 0 and not st.finished:
         p.fillRect(QRectF(tx(start), by, max(0.0, tx(st.clock) - tx(start)), bh), with_alpha(rc.color, 150))
+    own = pr.get("fill", "splits") == "shooter"
     prev = 0.0
     for i, (shot, sp) in enumerate(zip(st.fired, st.splits)):
-        p.fillRect(QRectF(tx(prev), by, max(1.0, tx(shot) - tx(prev) - 1.5 * s), bh),
-                   split_color(sty, i, sp, st.median))
+        p.fillRect(QRectF(tx(prev), by, max(1.0, tx(shot) - tx(prev)), bh),
+                   rc.color if own else split_color(sty, i, sp, st.median))
         prev = shot
     p.setPen(QPen(QColor(255, 255, 255, 70), max(1.0, 1.2 * s)))
     sec = 1
     while sec < span:
         p.drawLine(QPointF(tx(sec), y + h * 0.12), QPointF(tx(sec), y + h * 0.26))
         sec += 1
-    k = pulse_k(st, rc.pulse_ms)
-    for i, shot in enumerate(st.fired):
-        kk = k if i == len(st.fired) - 1 else 0.0
-        ext = h * (0.66 + 0.5 * kk)
-        p.setPen(QPen(lerp_color(sty.col("text"), sty.col("shot"), kk), max(1.5, (2.4 + 2 * kk) * s),
-                      Qt.SolidLine, Qt.FlatCap))
-        p.drawLine(QPointF(tx(shot), y + h / 2 - ext / 2), QPointF(tx(shot), y + h / 2 + ext / 2))
+    p.save()
+    p.setRenderHint(QPainter.Antialiasing, True)
+    lean = 0.26                                    # ticks lean the way the panels and type do
+    for shot in st.fired:
+        # Every shot keeps its own age, so in a fast string each one still gets its burst
+        # instead of the next shot cutting it short.
+        age = (st.tau - shot) * 1000.0
+        new = 1.0 - age / BURST_MS if 0 <= age < BURST_MS and pr.get("burst", True) else 0.0
+        cx, up, down = tx(shot), h * (0.36 + 0.34 * new), h * 0.36
+        a, b = QPointF(cx + up * lean, y + h / 2 - up), QPointF(cx - down * lean, y + h / 2 + down)
+        for col, wd in ((QColor(0, 0, 0, 215), 7.4 + 1.6 * new), (QColor(255, 255, 255), 3.0 + 1.6 * new)):
+            p.setPen(QPen(col, max(1.0, wd * s), Qt.SolidLine, Qt.FlatCap))
+            p.drawLine(a, b)
+        if new > 0:
+            out = 1.0 - new * new                  # quick away from the tick, then easing off
+            r0, r1 = (7 + 11 * out) * s, (15 + 15 * out) * s
+            at = QPointF(cx + h * 0.45 * lean, y)
+            for deg in (-64, -32, 0, 32, 64):
+                sn, cs = math.sin(math.radians(deg)), math.cos(math.radians(deg))
+                ends = QPointF(at.x() + sn * r0, at.y() - cs * r0), QPointF(at.x() + sn * r1, at.y() - cs * r1)
+                for col, wd in ((QColor(0, 0, 0, int(130 * new)), 5.0), (QColor(255, 255, 255, int(255 * min(1.0, 1.6 * new))), 2.6)):
+                    p.setPen(QPen(col, max(1.0, wd * s), Qt.SolidLine, Qt.RoundCap))
+                    p.drawLine(*ends)
+    p.restore()
     if st.tau >= 0:
         px_ = tx(st.clock)
         p.setPen(Qt.NoPen)
