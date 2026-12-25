@@ -1604,7 +1604,7 @@ class MainWindow(QMainWindow):
                        + (f", with {len(now.trace_stops)} stops" if now is not None and now.trace_stops else "")
                        + ". If that isn't the shooter, draw a box around them instead.")
             if by == follow.BY and now is not None and now.trace:
-                holes = follow.breaks(now.trace)
+                holes = [q for q in follow.breaks(now.trace) if q[1] - q[0] > follow.BRIDGE]
                 if now.trace[0][0] > lo + 1.0:
                     holes.insert(0, (lo, now.trace[0][0]))
                 if now.trace[-1][0] < hi - 1.0:

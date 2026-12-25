@@ -86,6 +86,33 @@ def across(by):
 assert across("") > 60, "the test does not see a line that is there"
 assert across(follow.BY) < 5, "a line was drawn across the gap"
 
+
+def bridged(until, hole, shots=()):
+    """Brightness along the line, for a run right with nothing seen for `hole` seconds from 2 s."""
+    t = Track(video_path="x.mp4", shooter=Shooter("A", "B"))
+    t.trace = [(k / 24, 0.1 + 0.1 * k / 24, 0.5) for k in range(24 * 6) if not 2.0 < k / 24 < 2.0 + hole]
+    t.trace_by = follow.BY
+    t.set_shots(list(shots))
+    img = QImage(1920, 1080, QImage.Format_RGB32)
+    img.fill(QColor(0, 0, 0))
+    p = QPainter(img)
+    pr = Project(tracks=[t])
+    draw_trace(p, Style(pr.theme, {}), QRectF(0, 0, 1920, 1080), t, until, QColor(255, 200, 0), label_on=False)
+    p.end()
+    a = np.frombuffer(img.constBits(), np.uint8).reshape(1080, 1920, 4)[:, :, :3].max(2).astype(int)
+    return a[540, int((0.1 + 0.2) * 1920) + 20:int((0.1 + 0.1 * (2.0 + hole)) * 1920) - 20], a
+
+
+short, _ = bridged(5.0, 0.8)
+on = short > 120
+print(f"0.8 s gap: {on.mean():.0%} of it drawn, in {int((np.diff(on.astype(int)) == 1).sum())} dashes")
+assert 0.35 < on.mean() < 0.8 and (np.diff(on.astype(int)) == 1).sum() >= 3
+assert bridged(5.0, 1.6)[0].max() < 5, "a long gap must stay a gap"
+half, _ = bridged(2.4, 0.8)
+assert half[:len(half) // 3].max() > 120 and half[-20:].max() < 5, "the dashes grow with the run"
+_, a = bridged(5.0, 0.8, shots=(2.4, 5.5))
+assert (a[540 - 13:540 - 7, 653 - 8:653 + 8] > 200).any(), "a shot fired in a bridged gap gets its dot"
+
 t = Track(video_path="x.mp4", shooter=Shooter("A", "B"))
 t.trace_by = follow.BY
 assert Project.from_json(Project(tracks=[t]).to_json()).tracks[0].trace_by == follow.BY

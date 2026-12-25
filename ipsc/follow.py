@@ -33,6 +33,7 @@ UNLIKE = 0.40           # colour similarity to the shooter below this is somebod
 SAME = 0.55             # a person this like the shooter in colour can be the shooter
 LOST_S = 0.5            # this long without them is lost, not a glitch
 BY = "follow"            # Track.trace_by for traces made here, whose gaps are real
+BRIDGE = 1.0            # a gap shorter than this is drawn as a dashed line: nobody gets far in it
 GAP = 0.30              # samples further apart than this are a gap, not a step
 PROOF_S = 1.4           # someone found again must be recognised as a person within this long
 CHECK_S = 0.4           # how often the person detector is asked whether it is still them

@@ -1192,10 +1192,13 @@ def draw_trace(p: QPainter, sty: Style, frame_rect: QRectF, track: Track, src_t:
     # twelve samples a second the line ended up to a whole sample behind the marker. On a
     # moving shooter that is tens of pixels: the marker sits on them and the line stops short,
     # which reads as the line not following the shooter.
-    gap = follow.GAP if track.trace_by == follow.BY else 0.0
+    gap = follow.BRIDGE if track.trace_by == follow.BY else 0.0
+    # Lost for a moment, then found again close by: the way between is as good as known, so it is
+    # drawn, but dashed, because nobody saw it. A longer gap stays a gap.
+    dashed = [(a + offset_t, b + offset_t) for a, b in follow.breaks(track.trace) if b - a <= gap] if gap else []
     head = trace_point_at(track.trace, upto - offset_t, gap)
     if gap and track.trace and track.stop_time is not None and \
-            track.trace[-1][0] + gap < min(upto - offset_t, track.stop_time):
+            track.trace[-1][0] + follow.GAP < min(upto - offset_t, track.stop_time):
         head = None                 # lost for good before the run was over
     lost = bool(gap) and head is None
     if head is not None and (not pts
@@ -1214,17 +1217,27 @@ def draw_trace(p: QPainter, sty: Style, frame_rect: QRectF, track: Track, src_t:
 
     def mp(x, y):
         return QPointF(frame_rect.left() + x * frame_rect.width(), frame_rect.top() + y * frame_rect.height())
-    path = QPainterPath(mp(pts[0][1], pts[0][2]))
+    path, guess = QPainterPath(mp(pts[0][1], pts[0][2])), QPainterPath()
     for a, b in zip(pts, pts[1:]):
         # Where the shooter was lost the line stops and starts again. A stroke across the gap
         # would claim they went that way, and nobody saw them do it.
         if gap and b[0] - a[0] > gap:
+            path.moveTo(mp(b[1], b[2]))
+        elif any(u <= (a[0] + b[0]) / 2 <= v for u, v in dashed):
+            guess.moveTo(mp(a[1], a[2]))
+            guess.lineTo(mp(b[1], b[2]))
             path.moveTo(mp(b[1], b[2]))
         else:
             path.lineTo(mp(b[1], b[2]))
     p.save()
     p.setOpacity(opacity)
     p.setBrush(Qt.NoBrush)
+    if not guess.isEmpty():
+        for col, wd in ((QColor(0, 0, 0, 170), 7.5), (color, 4.0)):
+            pen = QPen(col, wd * s * lw, Qt.CustomDashLine, Qt.FlatCap)
+            pen.setDashPattern([11 / wd, 8 / wd])       # in pen widths, so both layers line up
+            p.setPen(pen)
+            p.drawPath(guess)
     for col, wd in ((QColor(0, 0, 0, 160), 16), (with_alpha(color, 110), 20), (color, 9),
                     (QColor(255, 255, 255, 170), 2)):
         p.setPen(QPen(col, wd * s * lw, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))

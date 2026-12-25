@@ -13,6 +13,14 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ---
 
+## [1.36.2] - 2026-12-25
+
+### Changed
+- Where the shooter was lost for less than a second, the trace carries on as a thin dashed line. The
+  name tag follows it, and shots fired in the gap get their dot. Longer gaps still break the line.
+
+---
+
 ## [1.36.1] - 2026-12-25
 
 ### Added
