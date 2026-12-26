@@ -13,6 +13,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ---
 
+## [1.45.1] - 2026-12-26 - Public beta
+
+### Changed
+- Swedish: transitions are now called *målväxlingar*, and moving between positions *förflyttningar*, the words
+  shooters use.
+
 ## [1.45.0] - 2026-12-26 - Public beta
 
 ### Added

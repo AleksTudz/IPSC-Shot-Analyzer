@@ -1,2 +1,2 @@
-__version__ = "1.45.0"
+__version__ = "1.45.1"
 __stage__ = "public beta"

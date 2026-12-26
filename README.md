@@ -19,7 +19,7 @@ In English, Swedish, German, Italian, French and Spanish.
 ![python](https://img.shields.io/badge/python-3.15-blue)
 ![platform](https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-lightgrey)
 
-## What's new in 1.45.0
+## What's new in 1.45.1
 
 * **Six languages.** The whole app is now in English, Swedish, German, Italian, French and Spanish, and the text on
   the video has a language setting of its own. See [Languages](#languages).
