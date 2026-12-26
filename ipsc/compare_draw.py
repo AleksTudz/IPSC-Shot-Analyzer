@@ -4,6 +4,7 @@ from __future__ import annotations
 from PySide6.QtCore import QPointF, QRectF, Qt
 from PySide6.QtGui import QColor, QPainterPath, QPen
 
+from .i18n import N_, lower_first, named, sentence, video_language, vt as _vt
 from . import compare, review, scoring
 from .theme import CMP_FIELDS, PART_FIELDS
 
@@ -54,7 +55,8 @@ def lead(p, rc, el, s, x=None, y=None):
     c, pr = rc.cmp, el.params
     if c is None:
         return 0.0, 0.0
-    label, sub = pr.get("label", "LEADS NOW"), pr.get("sub", "at the same place on the stage")
+    label = _vt(pr.get("label", N_("LEADS NOW")))
+    sub = _vt(pr.get("sub", N_("at the same place on the stage")))
     w = 340 * s
     h = (16 + (24 if label else 0) + 46 + (22 if sub else 0)) * s
     if x is None:
@@ -67,7 +69,7 @@ def lead(p, rc, el, s, x=None, y=None):
         at += 21 * s
     n = int(pr.get("decimals", 2))
     if abs(v) < 0.05:
-        d.text(cx, at, "EVEN", 38, "text", C, "xb")
+        d.text(cx, at, _vt("EVEN"), 38, "text", C, "xb")
     else:
         i = 0 if v > 0 else 1
         who = f"{_name(rc, i)}  " if pr.get("name", True) else ""
@@ -97,7 +99,7 @@ def parts(p, rc, el, s, x=None, y=None):
     if c is None:
         return 0.0, 0.0
     rows, total = _part_rows(c, pr), pr.get("total", True)
-    title, gains = pr.get("title", "WHERE THE TIME GOES"), pr.get("gain", True)
+    title, gains = _vt(pr.get("title", N_("WHERE THE TIME GOES"))), pr.get("gain", True)
     big, small = 33 * s, 27 * s
     w = _width(rc, el, s, 0.40, 420)
     h = 40 * s + sum(small if f else big for _, f in rows) + (42 * s if total else 0) + 12 * s
@@ -113,7 +115,7 @@ def parts(p, rc, el, s, x=None, y=None):
     for i in (0, 1):
         d.text(at[i], y + 11 * s, _name(rc, i), 17, rc.sty.shooter(i), R, "sb", 0.18 * (w - 2 * pad))
     if gains:
-        d.text(at[2], y + 11 * s, pr.get("gain_label") or "GAIN", 17, "label", R, "sb", 0.18 * (w - 2 * pad))
+        d.text(at[2], y + 11 * s, _vt(pr.get("gain_label") or N_("GAIN")), 17, "label", R, "sb", 0.18 * (w - 2 * pad))
     yy, done = y + 40 * s, 0.0
     for k, part in enumerate(c.parts):
         if all(t >= q[1] - 1e-6 for q in (part.a, part.b)):
@@ -121,14 +123,14 @@ def parts(p, rc, el, s, x=None, y=None):
     for k, f in rows:
         part = c.parts[k]
         if f:
-            d.text(x + pad + 20 * s, yy + 1 * s, compare.FIELDS[f].lower(), 21, "label", L, "b", first - x - pad - 20 * s)
+            d.text(x + pad + 20 * s, yy + 1 * s, lower_first(_vt(compare.FIELDS[f]), video_language()), 21, "label", L, "b", first - x - pad - 20 * s)
             for i in (0, 1):
                 v = c.part_value(f, k, i, t) if t >= (part.b if i else part.a)[0] else None
                 n, unit = (0, "") if f in ("shots", "extra") else (2, " s")
                 d.text(at[i], yy + 1 * s, "–" if v is None else f"{v:.{n}f}{unit}", 21, "text", R)
             yy += small
             continue
-        d.text(x + pad, yy + 2 * s, part.name, 25, "text", L, "b", first - x - pad)
+        d.text(x + pad, yy + 2 * s, named(part.name, _vt), 25, "text", L, "b", first - x - pad)
         for i in (0, 1):
             t0, t1 = part.b if i else part.a
             d.text(at[i], yy + 2 * s, "–" if t < t0 or t < 0 else f"{min(t, t1) - t0:.2f} s", 25, "text", R)
@@ -138,7 +140,7 @@ def parts(p, rc, el, s, x=None, y=None):
     if total:
         d.line(x + pad, yy + 3 * s, w - 2 * pad, 90)
         over = t >= c.end - 1e-6
-        d.text(x + pad, yy + 9 * s, "Together" if over else "So far", 25, "text", L, "b", first - x - pad)
+        d.text(x + pad, yy + 9 * s, _vt("Together") if over else _vt("So far"), 25, "text", L, "b", first - x - pad)
         if over:
             for i in (0, 1):
                 d.text(at[i], yy + 9 * s, f"{(c.parts[-1].b if i else c.parts[-1].a)[1]:.2f} s", 25, "text", R)
@@ -149,7 +151,7 @@ def parts(p, rc, el, s, x=None, y=None):
 
 # ------------------------------------------------------------------ the figures you choose
 def field_name(key):
-    return compare.WHOLE.get(key) or scoring.label(key).capitalize()
+    return _vt(compare.WHOLE[key]) if key in compare.WHOLE else sentence(_vt(scoring.label(key)), video_language())
 
 
 def fields(p, rc, el, s, x=None, y=None):
@@ -157,7 +159,7 @@ def fields(p, rc, el, s, x=None, y=None):
     keys = [k for k in pr.get("slots", CMP_FIELDS) if k]
     if c is None or not keys:
         return 0.0, 0.0
-    title, row = pr.get("title", "SIDE BY SIDE"), 33 * s
+    title, row = _vt(pr.get("title", N_("SIDE BY SIDE"))), 33 * s
     w = _width(rc, el, s, 0.17, 280)
     h = 40 * s + row * len(keys) + 12 * s
     if x is None:
@@ -206,7 +208,7 @@ def curve(p, rc, el, s, x=None, y=None):
         return w, h
     d = _Pen(p, rc, s)
     d.panel(el, x, y, w, h)
-    title = pr.get("title", "LEAD THROUGH THE STAGE")
+    title = _vt(pr.get("title", N_("LEAD THROUGH THE STAGE")))
     if title:
         d.text(x + 34 * s, y + 11 * s, title, 17, "label", L, "sb", w * 0.8)
     a = QRectF(x + 62 * s, y + (42 if title else 16) * s, w - 82 * s, h - (72 if title else 46) * s)
@@ -226,7 +228,7 @@ def curve(p, rc, el, s, x=None, y=None):
             continue
         q = at(0, k * step)
         d.line(a.left(), q.y(), a.width(), 100 if k == 0 else 34)
-        d.o.draw_text(p, a.left() - 9 * s, q.y() - d.o.text_box_h(f) / 2, "even" if k == 0 else f"{abs(k * step):g} s", f,
+        d.o.draw_text(p, a.left() - 9 * s, q.y() - d.o.text_box_h(f) / 2, _vt("even") if k == 0 else f"{abs(k * step):g} s", f,
                       rc.sty.col("label"), R)
     if pr.get("parts", True):
         p.setPen(QPen(QColor(255, 255, 255, 45), max(1.0, 1.2 * s), Qt.DashLine))
@@ -296,9 +298,10 @@ def shots(p, rc, el, s, x=None, y=None):
             continue
         yy = y + 5 * s + (0 if one else k * row)
         n, on = sum(fired[q.first:q.last]), k <= here and rc.tau >= 0
-        d.text(x + 16 * s, yy + 3 * s, f"POSITION {k + 1}", 17, rc.color if on else "label", L, "sb", 120 * s)
+        d.text(x + 16 * s, yy + 3 * s, _vt("POSITION {0}", k + 1), 17, rc.color if on else "label", L, "sb", 120 * s)
         more = n - q.needed if q.needed and pr.get("needed", True) else 0
-        txt = "–" if not n else f"{n} of {q.needed}" if q.needed and pr.get("needed", True) else f"{n} shot{'s' if n > 1 else ''}"
+        txt = "–" if not n else _vt("{0} of {1}", n, q.needed) if q.needed and pr.get("needed", True) else \
+            _vt("{0} {0|shot|shots}", n)
         d.text(x + 16 * s, yy + 21 * s, txt + (f"  +{more}" if more > 0 else ""), 26, "slow" if more > 0 else "text", L, "xb",
                122 * s)
         if boxes == "none":
@@ -323,7 +326,7 @@ def shots(p, rc, el, s, x=None, y=None):
             p.fillRect(r, back)
             p.fillRect(QRectF(r.left(), r.bottom() - 5 * s, r.width(), 5 * s), col)
             if said.get(i) in ("R", "J"):
-                d.text(r.left() + 5 * s, yy + 4 * s, "RELOAD" if said[i] == "R" else "JAM", 12, "label", L, "sb", r.width() - 8 * s)
+                d.text(r.left() + 5 * s, yy + 4 * s, _vt("RELOAD") if said[i] == "R" else _vt("JAM"), 12, "label", L, "sb", r.width() - 8 * s)
             letter = {"X": "+"}.get(kinds[i], kinds[i])
             d.text(r.center().x() - (9 * s if letter else 0), yy + 9 * s, f"{g:.2f}", 26, "text", C, "xb",
                    r.width() * (0.62 if letter else 0.9))
@@ -350,11 +353,11 @@ def reload(p, rc, el, s, x=None, y=None):
     r = done[-1]
     d = _Pen(p, rc, s)
     d.panel(el, x, y, w, h)
-    name = pr.get("label", "RELOAD")
+    name = _vt(pr.get("label", N_("RELOAD")))
     if len(all_) > 1 and pr.get("count", True):
-        name += f" {len(done)} OF {len(all_)}"
+        name += _vt(" {0} OF {1}", len(done), len(all_))
     d.text(x + 34 * s, y + 9 * s, name, 17, "label", L, "sb", w - 46 * s)
     d.text(x + 20 * s, y + 28 * s, f"{r['time']:.2f} s", 46, "text", L, "xb", w - 40 * s)
     if r["moving"] and pr.get("moving", True):
-        d.text(x + w - 16 * s, y + 62 * s, "ON THE MOVE", 13, "label", R, "sb")
+        d.text(x + w - 16 * s, y + 62 * s, _vt("ON THE MOVE"), 13, "label", R, "sb")
     return w, h

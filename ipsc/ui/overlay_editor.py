@@ -13,19 +13,20 @@ from PySide6.QtWidgets import (QAbstractItemView, QCheckBox, QColorDialog, QComb
                                QListWidget, QListWidgetItem, QMenu, QMessageBox, QPushButton, QScrollArea,
                                QSlider, QSpinBox, QSplitter, QTabWidget, QVBoxLayout, QWidget)
 
+from ..i18n import app_language, sentence, tr as _tr, vt as _vt
 from .. import compare, scoring
 from ..learn import data_dir
 from ..overlay import Composer, compose_edit_view
 from ..theme import (CMP_FIELDS, COMPARE_KINDS, DEFAULT_COLORS, ELEMENT_KINDS, GAUGE_SHOWS, GAUGE_STYLES,
                      PART_FIELDS, SHAPES, TARGETS, Asset, Element, Theme, comparison_elements, default_elements, default_theme)
 
-IMAGE_FILTER = "Images (*.png *.jpg *.jpeg *.svg *.webp *.bmp)"
+IMAGE_FILTER = _tr("Images (*.png *.jpg *.jpeg *.svg *.webp *.bmp)")
 COLOR_LABELS = {
-    "shooter1": "Shooter 1", "shooter2": "Shooter 2", "panel": "Panels", "card": "End card", "text": "Text",
-    "label": "Labels", "ink": "Text on coloured tags", "shot": "Shot flash / misses", "fast": "Faster split",
-    "normal": "Normal split", "slow": "Slow split", "transition": "Transition / reload", "draw": "Draw",
-    "final": "Final time", "best": "Fastest split", "zone_a": "Target zone A / −0", "zone_c": "Target zone C / −1",
-    "zone_d": "Target zone D / −3",
+    "shooter1": _tr("Shooter 1"), "shooter2": _tr("Shooter 2"), "panel": _tr("Panels"), "card": _tr("End card"), "text": _tr("Text"),
+    "label": _tr("Labels"), "ink": _tr("Text on coloured tags"), "shot": _tr("Shot flash / misses"), "fast": _tr("Faster split"),
+    "normal": _tr("Normal split"), "slow": _tr("Slow split"), "transition": _tr("Transition / reload"), "draw": _tr("Draw"),
+    "final": _tr("Final time"), "best": _tr("Fastest split"), "zone_a": _tr("Target zone A / −0"), "zone_c": _tr("Target zone C / −1"),
+    "zone_d": _tr("Target zone D / −3"),
 }
 
 
@@ -82,7 +83,7 @@ class ColorButton(QPushButton):
         self._paint()
 
     def _pick(self):
-        c = QColorDialog.getColor(QColor(self.value), self, "Choose colour", QColorDialog.ShowAlphaChannel)
+        c = QColorDialog.getColor(QColor(self.value), self, _tr("Choose colour"), QColorDialog.ShowAlphaChannel)
         if c.isValid():
             self.set(c.name(QColor.HexArgb))
             self.changed.emit(self.value)
@@ -257,7 +258,7 @@ class Preview(QWidget):
 class OverlayEditor(QDialog):
     def __init__(self, project, readers, infos, tau_hint: float = 2.0, parent=None):
         super().__init__(parent)
-        self.setWindowTitle("Customize overlay")
+        self.setWindowTitle(_tr("Customize overlay"))
         self.resize(1500, 900)
         self.pr = copy.deepcopy(project)           # edited copy; applied on OK
         self.readers, self.infos = readers, infos
@@ -274,27 +275,27 @@ class OverlayEditor(QDialog):
         self.preview.moved.connect(self._sync_geometry)
         lv.addWidget(self.preview, 1)
         row = QHBoxLayout()
-        row.addWidget(QLabel("Preview moment"))
+        row.addWidget(QLabel(_tr("Preview moment")))
         self.t_slider = QSlider(Qt.Horizontal)
         self.t_slider.setRange(0, 1000)
         tau = min(max(tau_hint, self.t_lo), self.t_hi)
         self.t_slider.setValue(int(1000 * (tau - self.t_lo) / max(1e-6, self.t_hi - self.t_lo)))
         self.t_slider.valueChanged.connect(lambda _: self.preview.request())
         row.addWidget(self.t_slider, 1)
-        self.show_end = QCheckBox("Show end screen")
+        self.show_end = QCheckBox(_tr("Show end screen"))
         self.show_end.toggled.connect(lambda _: self.preview.request())
         row.addWidget(self.show_end)
         lv.addLayout(row)
-        hint = QLabel("Click an element to select it · drag to move · mouse wheel to resize")
+        hint = QLabel(_tr("Click an element to select it · drag to move · mouse wheel to resize"))
         hint.setStyleSheet("color:#8a8f9c")
         lv.addWidget(hint)
         split.addWidget(left)
 
         self.tabs = QTabWidget()
-        self.tabs.addTab(self._elements_tab(), "Elements")
-        self.tabs.addTab(self._style_tab(), "Style")
-        self.tabs.addTab(self._assets_tab(), "Logos && sponsors")
-        self.tabs.addTab(self._end_tab(), "End screen")
+        self.tabs.addTab(self._elements_tab(), _tr("Elements"))
+        self.tabs.addTab(self._style_tab(), _tr("Style"))
+        self.tabs.addTab(self._assets_tab(), _tr("Logos && sponsors"))
+        self.tabs.addTab(self._end_tab(), _tr("End screen"))
         self.tabs.setMinimumWidth(470)
         split.addWidget(self.tabs)
         split.setStretchFactor(0, 1)
@@ -302,8 +303,8 @@ class OverlayEditor(QDialog):
         outer = QVBoxLayout(self)
         outer.addWidget(split, 1)
         bottom = QHBoxLayout()
-        for txt, fn in (("Save theme…", self.save_theme), ("Load theme…", self.load_theme),
-                        ("Reset to default", self.reset_theme)):
+        for txt, fn in ((_tr("Save theme…"), self.save_theme), (_tr("Load theme…"), self.load_theme),
+                        (_tr("Reset to default"), self.reset_theme)):
             b = QPushButton(txt)
             b.clicked.connect(fn)
             bottom.addWidget(b)
@@ -372,22 +373,22 @@ class OverlayEditor(QDialog):
     def _metric_combo(self, current: str, allow_none=False, allow_auto=False) -> QComboBox:
         cb = QComboBox()
         if allow_auto:
-            cb.addItem("(automatic)", "")
+            cb.addItem(_tr("(automatic)"), "")
         if allow_none:
-            cb.addItem("(none)", "")
+            cb.addItem(_tr("(none)"), "")
         for m in scoring.METRICS.values():
-            tag = "" if (m.sports is None or self.pr.sport in m.sports) else "  · other sport"
-            cb.addItem(f"{m.group} — {m.label}{tag}", m.key)
+            tag = "" if (m.sports is None or self.pr.sport in m.sports) else _tr("  · other sport")
+            cb.addItem(f"{_tr(m.group)} — {_tr(m.label)}{tag}", m.key)
         i = cb.findData(current)
         cb.setCurrentIndex(max(0, i))
         return cb
 
     def _image_combo(self, current: str, include_shooter=True) -> QComboBox:
         cb = QComboBox()
-        cb.addItem("(none)", "")
+        cb.addItem(_tr("(none)"), "")
         if include_shooter:
-            cb.addItem("Shooter's own logo", "shooter_logo")
-            cb.addItem("Shooter's club logo", "club_logo")
+            cb.addItem(_tr("Shooter's own logo"), "shooter_logo")
+            cb.addItem(_tr("Shooter's club logo"), "club_logo")
         for a in self.pr.assets.values():
             cb.addItem(thumb(a), a.name, "asset:" + a.id)
         cb.setCurrentIndex(max(0, cb.findData(current)))
@@ -402,10 +403,10 @@ class OverlayEditor(QDialog):
         self.el_list.currentRowChanged.connect(self._list_selected)
         self.el_list.itemChanged.connect(self._item_toggled)
         self.el_list.model().rowsMoved.connect(self._rows_moved)
-        v.addWidget(QLabel("Elements (tick to show; drag to change which is drawn on top)"))
+        v.addWidget(QLabel(_tr("Elements (tick to show; drag to change which is drawn on top)")))
         v.addWidget(self.el_list, 2)
         row = QHBoxLayout()
-        add = QPushButton("Add ▾")
+        add = QPushButton(_tr("Add ▾"))
         menu = QMenu(add)
         both = None
         for k, label in ELEMENT_KINDS.items():
@@ -413,8 +414,8 @@ class OverlayEditor(QDialog):
                 if self.pr.mode != "sbs":
                     continue
                 if both is None:
-                    both = menu.addMenu("Comparison between shooters")
-                    both.addAction("All of it, laid out", self.add_comparison)
+                    both = menu.addMenu(_tr("Comparison between shooters"))
+                    both.addAction(_tr("All of it, laid out"), self.add_comparison)
                     both.addSeparator()
                 both.addAction(label.partition(": ")[2].capitalize(), lambda k=k: self.add_element(k))
                 continue
@@ -422,12 +423,12 @@ class OverlayEditor(QDialog):
         add.setMenu(menu)
         for b in (add,):
             row.addWidget(b)
-        for txt, fn in (("Duplicate", self.dup_element), ("Remove", self.remove_element)):
+        for txt, fn in ((_tr("Duplicate"), self.dup_element), (_tr("Remove"), self.remove_element)):
             b = QPushButton(txt)
             b.clicked.connect(fn)
             row.addWidget(b)
         v.addLayout(row)
-        self.props_box = QGroupBox("Selected element")
+        self.props_box = QGroupBox(_tr("Selected element"))
         self.props_layout = QVBoxLayout(self.props_box)
         sc = QScrollArea()
         sc.setWidgetResizable(True)
@@ -570,7 +571,7 @@ class OverlayEditor(QDialog):
                 it.widget().setParent(None)
         el = self.element(self.sel)
         if not el:
-            lay.addWidget(QLabel("Select an element in the list or click it in the preview."))
+            lay.addWidget(QLabel(_tr("Select an element in the list or click it in the preview.")))
             return
         box = QWidget()
         f = QFormLayout(box)
@@ -619,8 +620,8 @@ class OverlayEditor(QDialog):
             row = QWidget()
             h = QHBoxLayout(row)
             h.setContentsMargins(0, 0, 0, 0)
-            keys = [("shooter", "Shooter colour"), ("panel", "Panel"), ("text", "Text"), ("label", "Label"),
-                    ("ink", "Ink"), ("card", "Card"), ("custom", "Custom…")]
+            keys = [("shooter", _tr("Shooter colour")), ("panel", _tr("Panel")), ("text", _tr("Text")), ("label", _tr("Label")),
+                    ("ink", _tr("Ink")), ("card", _tr("Card")), ("custom", _tr("Custom…"))]
             cur = P.get(key, default)
             cb = QComboBox()
             for k, lab in keys:
@@ -643,44 +644,44 @@ class OverlayEditor(QDialog):
         f.addRow(QLabel(f"<b>{el.title()}</b>"))
         self._geo["x"] = dspin(el.x, 0, 1, 0.005, lambda v: setattr(el, "x", v))
         self._geo["y"] = dspin(el.y, 0, 1, 0.005, lambda v: setattr(el, "y", v))
-        f.addRow("Position X (0–1)", self._geo["x"])
-        f.addRow("Position Y (0–1)", self._geo["y"])
-        f.addRow("Anchor", combo([("left", "Left edge"), ("center", "Centre"), ("right", "Right edge")], el.align,
+        f.addRow(_tr("Position X (0–1)"), self._geo["x"])
+        f.addRow(_tr("Position Y (0–1)"), self._geo["y"])
+        f.addRow(_tr("Anchor"), combo([("left", _tr("Left edge")), ("center", _tr("Centre")), ("right", _tr("Right edge"))], el.align,
                                  lambda v: setattr(el, "align", v)))
-        f.addRow("Vertical anchor", combo([("top", "Top edge"), ("bottom", "Bottom edge")], el.valign,
+        f.addRow(_tr("Vertical anchor"), combo([("top", _tr("Top edge")), ("bottom", _tr("Bottom edge"))], el.valign,
                                           lambda v: setattr(el, "valign", v)))
         if el.kind != "shape":
             self._geo["scale"] = dspin(el.scale, 0.2, 4, 0.05, lambda v: setattr(el, "scale", v), 2)
-            f.addRow("Size", self._geo["scale"])
+            f.addRow(_tr("Size"), self._geo["scale"])
         # Every element can be dressed on its own: the whole box bigger or smaller with Size,
         # the lettering inside it with Text size, and its colours independently of the theme.
-        f.addRow("Text size", dspin(P.get("text_scale", 1.0), 0.4, 3.0, 0.05, setp("text_scale"), 2))
-        f.addRow("Text colour", color_pick("color", "text"))
-        f.addRow("Label colour", color_pick("label_color", "label"))
-        f.addRow("Panel colour", color_pick("panel", "panel"))
-        f.addRow("Accent colour", color_pick("accent_color", "shooter"))
+        f.addRow(_tr("Text size"), dspin(P.get("text_scale", 1.0), 0.4, 3.0, 0.05, setp("text_scale"), 2))
+        f.addRow(_tr("Text colour"), color_pick("color", "text"))
+        f.addRow(_tr("Label colour"), color_pick("label_color", "label"))
+        f.addRow(_tr("Panel colour"), color_pick("panel", "panel"))
+        f.addRow(_tr("Accent colour"), color_pick("accent_color", "shooter"))
         k = el.kind
         if k == "name_plate":
-            f.addRow(check(P.get("background", True), setp("background"), "Own background panel"))
-            f.addRow(check(P.get("show_division", True), setp("show_division"), "Show division"))
-            f.addRow(check(P.get("show_club", True), setp("show_club"), "Show club"))
-            f.addRow(check(P.get("club_logo", True), setp("club_logo"), "Club logo next to the club name"))
+            f.addRow(check(P.get("background", True), setp("background"), _tr("Own background panel")))
+            f.addRow(check(P.get("show_division", True), setp("show_division"), _tr("Show division")))
+            f.addRow(check(P.get("show_club", True), setp("show_club"), _tr("Show club")))
+            f.addRow(check(P.get("club_logo", True), setp("club_logo"), _tr("Club logo next to the club name")))
             cb = self._image_combo(P.get("logo", ""))
             cb.currentIndexChanged.connect(lambda _: (P.__setitem__("logo", cb.currentData()), self.changed()))
-            f.addRow("Logo before the name", cb)
+            f.addRow(_tr("Logo before the name"), cb)
         elif k == "clock":
-            f.addRow(check(P.get("background", True), setp("background"), "Own background panel"))
-            f.addRow("Label", line(P.get("label", "RUN TIME"), setp("label")))
-            f.addRow("Decimals", ispin(P.get("decimals", 3), 1, 3, setp("decimals")))
-            f.addRow(check(P.get("status", True), setp("status"), "Show READY / LIVE / FINAL"))
+            f.addRow(check(P.get("background", True), setp("background"), _tr("Own background panel")))
+            f.addRow(_tr("Label"), line(_vt(P.get("label", "RUN TIME")), setp("label")))
+            f.addRow(_tr("Decimals"), ispin(P.get("decimals", 3), 1, 3, setp("decimals")))
+            f.addRow(check(P.get("status", True), setp("status"), _tr("Show READY / LIVE / FINAL")))
         elif k == "shot_timeline":
             self._geo["w"] = dspin(P.get("w", 0.972), 0.1, 1, 0.01, setp("w"))
-            f.addRow("Width (part of screen)", self._geo["w"])
-            f.addRow("Caption", line(P.get("caption", "SHOTS"), setp("caption")))
-            f.addRow(check(P.get("caption_name", False), setp("caption_name"), "Use the shooter's name as caption"))
-            f.addRow(check(P.get("reloads", True), setp("reloads"), "Show an R where a reload was marked"))
+            f.addRow(_tr("Width (part of screen)"), self._geo["w"])
+            f.addRow(_tr("Caption"), line(_vt(P.get("caption", "SHOTS")), setp("caption")))
+            f.addRow(check(P.get("caption_name", False), setp("caption_name"), _tr("Use the shooter's name as caption")))
+            f.addRow(check(P.get("reloads", True), setp("reloads"), _tr("Show an R where a reload was marked")))
         elif k == "splits_list":
-            f.addRow("Rows", ispin(P.get("rows", 10), 1, 30, setp("rows")))
+            f.addRow(_tr("Rows"), ispin(P.get("rows", 10), 1, 30, setp("rows")))
         elif k == "stats_bar":
             slots = list(P.get("slots", ["shots_of_total", "shot_time", "split"]))
             while len(slots) < 4:
@@ -697,65 +698,65 @@ class OverlayEditor(QDialog):
                     P["slots"] = [s for s in cur if s]
                     self.changed()
                 cb.currentIndexChanged.connect(on)
-                f.addRow(f"Slot {i + 1}", cb)
+                f.addRow(_tr("Slot {0}", i + 1), cb)
             pc = self._metric_combo(P.get("pulse", "shot_time"), allow_none=True)
             pc.currentIndexChanged.connect(lambda _: (P.__setitem__("pulse", pc.currentData()), self.changed()))
-            f.addRow("Grows + flashes on each shot", pc)
+            f.addRow(_tr("Grows + flashes on each shot"), pc)
         elif k == "metric":
             cb = self._metric_combo(P.get("metric", "hit_factor"))
             cb.currentIndexChanged.connect(lambda _: (P.__setitem__("metric", cb.currentData()), self.changed()))
-            f.addRow("Metric", cb)
-            f.addRow("Label (empty = default)", line(P.get("label", ""), setp("label")))
+            f.addRow(_tr("Metric"), cb)
+            f.addRow(_tr("Label (empty = default)"), line(P.get("label", ""), setp("label")))
             f.addRow(check(P.get("final_only", not scoring.METRICS.get(P.get("metric", ""),
                                                                        scoring.METRICS["run_time"]).live),
-                           setp("final_only"), "Only show after the last shot"))
-            f.addRow("Value size", ispin(P.get("size", 54), 12, 160, setp("size")))
-            f.addRow("Accent", color_pick("accent", "shooter"))
+                           setp("final_only"), _tr("Only show after the last shot")))
+            f.addRow(_tr("Value size"), ispin(P.get("size", 54), 12, 160, setp("size")))
+            f.addRow(_tr("Accent"), color_pick("accent", "shooter"))
         elif k == "hf_gauge":
-            f.addRow("Style", combo(list(GAUGE_STYLES.items()), P.get("style", "speedometer"), setp("style")))
-            f.addRow("Shows", combo(list(GAUGE_SHOWS.items()), P.get("shows", "average"), setp("shows")))
-            f.addRow("Label", line(P.get("label", ""), setp("label")))
-            f.addRow(check(P.get("points", True), setp("points"), "Show points so far (speedometer and ring)"))
-            f.addRow(check(P.get("background", True), setp("background"), "Background panel"))
-            note = QLabel("<small><b>Average so far</b> is all points so far divided by all time so far.<br>"
+            f.addRow(_tr("Style"), combo(list(GAUGE_STYLES.items()), P.get("style", "speedometer"), setp("style")))
+            f.addRow(_tr("Shows"), combo(list(GAUGE_SHOWS.items()), P.get("shows", "average"), setp("shows")))
+            f.addRow(_tr("Label"), line(P.get("label", ""), setp("label")))
+            f.addRow(check(P.get("points", True), setp("points"), _tr("Show points so far (speedometer and ring)")))
+            f.addRow(check(P.get("background", True), setp("background"), _tr("Background panel")))
+            note = QLabel(_tr("<small><b>Average so far</b> is all points so far divided by all time so far.<br>"
                           "<b>Pace now</b> goes up at every hit, sinks while you move, and settles on your hit "
                           "factor after the last shot. The white mark is your hit factor.<br>Which shot hit what isn't known, so the "
                           "hits and penalties you entered are spread over the shots: an estimate on the way, and "
                           "exactly your hit factor at the last shot.<br>Shown once the stage has shots and hits, "
-                          "in sports scored by hit factor.</small>")
+                          "in sports scored by hit factor.</small>"))
             note.setWordWrap(True)
             f.addRow(note)
         elif k == "reload":
-            f.addRow("Label", line(P.get("label", "RELOAD"), setp("label")))
-            f.addRow("Stays for (s, 0 = until the next)", dspin(P.get("stay", 2.5), 0, 30, 0.5, setp("stay"), 1))
-            f.addRow(check(P.get("count", True), setp("count"), "Which reload it is, when there are several"))
-            f.addRow(check(P.get("moving", True), setp("moving"), "Say when it was done on the move"))
-            f.addRow(check(P.get("background", True), setp("background"), "Background panel"))
-            note = QLabel("<small>Mark the reloads under Analysis (Ctrl+J). The time is from shot to shot.</small>")
+            f.addRow(_tr("Label"), line(_vt(P.get("label", "RELOAD")), setp("label")))
+            f.addRow(_tr("Stays for (s, 0 = until the next)"), dspin(P.get("stay", 2.5), 0, 30, 0.5, setp("stay"), 1))
+            f.addRow(check(P.get("count", True), setp("count"), _tr("Which reload it is, when there are several")))
+            f.addRow(check(P.get("moving", True), setp("moving"), _tr("Say when it was done on the move")))
+            f.addRow(check(P.get("background", True), setp("background"), _tr("Background panel")))
+            note = QLabel(_tr("<small>Mark the reloads under Analysis (Ctrl+J). The time is from shot to shot.</small>"))
             note.setWordWrap(True)
             f.addRow(note)
         elif k.startswith("cmp_"):
             self._compare_props(f, k, P, setp, check, combo, line, ispin, dspin)
         elif k == "text":
             le = line(P.get("text", ""), setp("text"))
-            le.setToolTip("Use {name}, {club}, {division}, {stage}, {hit_factor}, {run_time} … any metric key")
-            f.addRow("Text", le)
-            f.addRow(QLabel("<small>Placeholders: {name} {full_name} {club} {division} {classification} {stage} "
-                            "{sport} {run_time} {hit_factor} {points} …</small>"))
-            f.addRow("Size", ispin(P.get("size", 28), 8, 200, setp("size")))
-            f.addRow("Colour", color_pick("color", "text"))
-            f.addRow(check(P.get("bold", True), setp("bold"), "Bold"))
-            f.addRow(check(P.get("background", False), setp("background"), "Background panel"))
-            f.addRow("Background colour", color_pick("bg", "panel"))
+            le.setToolTip(_tr("Use {name}, {club}, {division}, {stage}, {hit_factor}, {run_time} … any metric key"))
+            f.addRow(_tr("Text"), le)
+            f.addRow(QLabel(_tr("<small>Placeholders: {name} {full_name} {club} {division} {classification} {stage} "
+                            "{sport} {run_time} {hit_factor} {points} …</small>")))
+            f.addRow(_tr("Size"), ispin(P.get("size", 28), 8, 200, setp("size")))
+            f.addRow(_tr("Colour"), color_pick("color", "text"))
+            f.addRow(check(P.get("bold", True), setp("bold"), _tr("Bold")))
+            f.addRow(check(P.get("background", False), setp("background"), _tr("Background panel")))
+            f.addRow(_tr("Background colour"), color_pick("bg", "panel"))
         elif k == "logo":
             cb = self._image_combo(P.get("source", "club_logo"))
             cb.currentIndexChanged.connect(lambda _: (P.__setitem__("source", cb.currentData()), self.changed()))
-            f.addRow("Image", cb)
-            f.addRow("Height", ispin(P.get("height", 90), 10, 600, setp("height")))
-            f.addRow("Opacity", dspin(P.get("opacity", 1.0), 0.05, 1, 0.05, setp("opacity"), 2))
-            f.addRow(check(P.get("background", False), setp("background"), "Background panel"))
+            f.addRow(_tr("Image"), cb)
+            f.addRow(_tr("Height"), ispin(P.get("height", 90), 10, 600, setp("height")))
+            f.addRow(_tr("Opacity"), dspin(P.get("opacity", 1.0), 0.05, 1, 0.05, setp("opacity"), 2))
+            f.addRow(check(P.get("background", False), setp("background"), _tr("Background panel")))
         elif k == "sponsors":
-            f.addRow("Which logos", combo([("shooter", "The shooter's sponsors"), ("chosen", "Chosen below")],
+            f.addRow(_tr("Which logos"), combo([("shooter", _tr("The shooter's sponsors")), ("chosen", _tr("Chosen below"))],
                                           P.get("source", "shooter"), setp("source")))
             lst = QListWidget()
             ids = set(P.get("ids", []))
@@ -772,27 +773,27 @@ class OverlayEditor(QDialog):
                 self.changed()
             lst.itemChanged.connect(ids_changed)
             lst.setMaximumHeight(120)
-            f.addRow("Chosen logos", lst)
-            f.addRow("Layout", combo([("column", "Column"), ("row", "Row")], P.get("layout", "column"),
+            f.addRow(_tr("Chosen logos"), lst)
+            f.addRow(_tr("Layout"), combo([("column", _tr("Column")), ("row", _tr("Row"))], P.get("layout", "column"),
                                      setp("layout")))
-            f.addRow("Logo height", ispin(P.get("height", 70), 10, 400, setp("height")))
-            f.addRow("Title", line(P.get("title", "SPONSORS"), setp("title")))
-            f.addRow("Rotate every (s, 0 = show all)", dspin(P.get("cycle", 0), 0, 60, 0.5, setp("cycle"), 1))
-            f.addRow(check(P.get("background", True), setp("background"), "Background panel"))
+            f.addRow(_tr("Logo height"), ispin(P.get("height", 70), 10, 400, setp("height")))
+            f.addRow(_tr("Title"), line(_vt(P.get("title", "SPONSORS")), setp("title")))
+            f.addRow(_tr("Rotate every (s, 0 = show all)"), dspin(P.get("cycle", 0), 0, 60, 0.5, setp("cycle"), 1))
+            f.addRow(check(P.get("background", True), setp("background"), _tr("Background panel")))
         elif k == "shape":
-            f.addRow("Name", line(P.get("name", "bar"), setp("name")))
+            f.addRow(_tr("Name"), line(_tr(P.get("name", "bar")), setp("name")))
             self._geo["w"] = dspin(P.get("w", 0.3), 0.005, 1, 0.005, setp("w"))
             self._geo["h"] = dspin(P.get("h", 0.07), 0.002, 1, 0.005, setp("h"))
-            f.addRow("Width (part of screen)", self._geo["w"])
-            f.addRow("Height (part of screen)", self._geo["h"])
-            f.addRow("Fill", color_pick("fill", "panel"))
-            f.addRow("Opacity", dspin(P.get("opacity", 0.88), 0.0, 1, 0.05, setp("opacity"), 2))
-            f.addRow("Shape", combo([("", "Theme default")] + list(SHAPES.items()), P.get("style", ""),
+            f.addRow(_tr("Width (part of screen)"), self._geo["w"])
+            f.addRow(_tr("Height (part of screen)"), self._geo["h"])
+            f.addRow(_tr("Fill"), color_pick("fill", "panel"))
+            f.addRow(_tr("Opacity"), dspin(P.get("opacity", 0.88), 0.0, 1, 0.05, setp("opacity"), 2))
+            f.addRow(_tr("Shape"), combo([("", _tr("Theme default"))] + list(SHAPES.items()), P.get("style", ""),
                                     setp("style")))
             f.addRow(check(P.get("underline") == "shooter",
-                           lambda v: P.__setitem__("underline", "shooter" if v else ""), "Shooter-colour underline"))
-            f.addRow(check(P.get("stripes", False), setp("stripes"), "Warning stripes"))
-            f.addRow(check(P.get("brackets", True), setp("brackets"), "Corner brackets"))
+                           lambda v: P.__setitem__("underline", "shooter" if v else ""), _tr("Shooter-colour underline")))
+            f.addRow(check(P.get("stripes", False), setp("stripes"), _tr("Warning stripes")))
+            f.addRow(check(P.get("brackets", True), setp("brackets"), _tr("Corner brackets")))
         lay.addWidget(box)
         box.show()
 
@@ -811,33 +812,33 @@ class OverlayEditor(QDialog):
         if k != "cmp_lead":
             ready = next(e for e in comparison_elements() if e.kind == k)
             self._geo["w"] = dspin(P.get("w", ready.params["w"]), 0.05, 1, 0.01, setp("w"))
-            f.addRow("Width (part of screen)", self._geo["w"])
+            f.addRow(_tr("Width (part of screen)"), self._geo["w"])
         if k == "cmp_lead":
-            f.addRow("Label (empty = none)", line(P.get("label", "LEADS NOW"), setp("label")))
-            f.addRow("Line below (empty = none)", line(P.get("sub", "at the same place on the stage"), setp("sub")))
-            f.addRow(check(P.get("name", True), setp("name"), "Show the shooter's name"))
-            f.addRow("Decimals", ispin(P.get("decimals", 2), 1, 3, setp("decimals")))
+            f.addRow(_tr("Label (empty = none)"), line(_vt(P.get("label", "LEADS NOW")), setp("label")))
+            f.addRow(_tr("Line below (empty = none)"), line(_vt(P.get("sub", "at the same place on the stage")), setp("sub")))
+            f.addRow(check(P.get("name", True), setp("name"), _tr("Show the shooter's name")))
+            f.addRow(_tr("Decimals"), ispin(P.get("decimals", 2), 1, 3, setp("decimals")))
         elif k == "cmp_parts":
-            f.addRow("Title", line(P.get("title", "WHERE THE TIME GOES"), setp("title")))
-            several("Parts of the stage", [("start", "The start"), ("move", "Moving between positions"),
-                                           ("place", "Each position")], "show", ["start", "move", "place"])
-            several("Under each position", list(compare.FIELDS.items()), "fields", PART_FIELDS)
-            f.addRow(QLabel("<b>Also</b>"))
-            f.addRow(check(P.get("gain", True), setp("gain"), "What the first shooter gains"))
-            f.addRow("Heading for the gain", line(P.get("gain_label", "GAIN"), setp("gain_label")))
-            f.addRow(check(P.get("total", True), setp("total"), "The total at the bottom"))
+            f.addRow(_tr("Title"), line(_vt(P.get("title", "WHERE THE TIME GOES")), setp("title")))
+            several(_tr("Parts of the stage"), [("start", _tr("The start")), ("move", _tr("Moving between positions")),
+                                           ("place", _tr("Each position"))], "show", ["start", "move", "place"])
+            several(_tr("Under each position"), [(k, _tr(q)) for k, q in compare.FIELDS.items()], "fields", PART_FIELDS)
+            f.addRow(QLabel(_tr("<b>Also</b>")))
+            f.addRow(check(P.get("gain", True), setp("gain"), _tr("What the first shooter gains")))
+            f.addRow(_tr("Heading for the gain"), line(_vt(P.get("gain_label", "GAIN")), setp("gain_label")))
+            f.addRow(check(P.get("total", True), setp("total"), _tr("The total at the bottom")))
         elif k == "cmp_fields":
-            f.addRow("Title", line(P.get("title", "SIDE BY SIDE"), setp("title")))
-            f.addRow(check(P.get("mark", True), setp("mark"), "Mark the better figure in green"))
+            f.addRow(_tr("Title"), line(_vt(P.get("title", "SIDE BY SIDE")), setp("title")))
+            f.addRow(check(P.get("mark", True), setp("mark"), _tr("Mark the better figure in green")))
             slots = [q for q in P.get("slots", CMP_FIELDS) if q]
             for i in range(12):
                 cb = QComboBox()
-                cb.addItem("(empty)", "")
+                cb.addItem(_tr("(empty)"), "")
                 for key, name in compare.WHOLE.items():
-                    cb.addItem(name, key)
+                    cb.addItem(_tr(name), key)
                 cb.insertSeparator(cb.count())
                 for m in scoring.metrics_for(self.pr.sport):
-                    cb.addItem(f"{m.label.capitalize()}  ({m.group})", m.key)
+                    cb.addItem(f"{sentence(_tr(m.label), app_language())}  ({_tr(m.group)})", m.key)
                 cb.setCurrentIndex(max(0, cb.findData(slots[i] if i < len(slots) else "")))
 
                 def on(_, i=i, cb=cb):
@@ -850,25 +851,25 @@ class OverlayEditor(QDialog):
                     self.changed()
                     QTimer.singleShot(0, self._build_props)       # the lines below move up or down
                 cb.currentIndexChanged.connect(on)
-                f.addRow(f"Line {i + 1}", cb)
+                f.addRow(_tr("Line {0}", i + 1), cb)
                 if i >= len(slots):                              # one empty line to add the next in
                     break
         elif k == "cmp_curve":
             self._geo["h"] = dspin(P.get("h", 0.20), 0.05, 1, 0.01, setp("h"))
-            f.addRow("Height (part of screen)", self._geo["h"])
-            f.addRow("Title (empty = none)", line(P.get("title", "LEAD THROUGH THE STAGE"), setp("title")))
-            f.addRow(check(P.get("parts", True), setp("parts"), "Lines where one part ends"))
+            f.addRow(_tr("Height (part of screen)"), self._geo["h"])
+            f.addRow(_tr("Title (empty = none)"), line(_vt(P.get("title", "LEAD THROUGH THE STAGE")), setp("title")))
+            f.addRow(check(P.get("parts", True), setp("parts"), _tr("Lines where one part ends")))
         elif k == "cmp_shots":
-            f.addRow("Each shot shows", combo([("splits", "The time before it"), ("dots", "A dot"), ("none", "Nothing, just the count")],
+            f.addRow(_tr("Each shot shows"), combo([("splits", _tr("The time before it")), ("dots", _tr("A dot")), ("none", _tr("Nothing, just the count"))],
                                               P.get("boxes", "splits"), setp("boxes")))
-            f.addRow("Positions", combo([("all", "All"), ("current", "Only the one they are in")], P.get("rows", "all"),
+            f.addRow(_tr("Positions"), combo([("all", _tr("All")), ("current", _tr("Only the one they are in"))], P.get("rows", "all"),
                                         setp("rows")))
-            f.addRow(check(P.get("needed", True), setp("needed"), "Shots needed, and extra shots"))
-            f.addRow(check(P.get("kinds", True), setp("kinds"), "What each shot was, if marked under Analysis"))
-        f.addRow(check(P.get("background", True), setp("background"), "Background panel"))
+            f.addRow(check(P.get("needed", True), setp("needed"), _tr("Shots needed, and extra shots")))
+            f.addRow(check(P.get("kinds", True), setp("kinds"), _tr("What each shot was, if marked under Analysis")))
+        f.addRow(check(P.get("background", True), setp("background"), _tr("Background panel")))
         note = QLabel("<small>" + (
-            "Positions, shots needed and what each shot was are set under Analysis (Ctrl+J)." if k == "cmp_shots" else
-            "Needs a beep for both shooters, and either a trace from above or shots for both. More is set under Analysis (Ctrl+J).")
+            _tr("Positions, shots needed and what each shot was are set under Analysis (Ctrl+J).") if k == "cmp_shots" else
+            _tr("Needs a beep for both shooters, and either a trace from above or shots for both. More is set under Analysis (Ctrl+J)."))
             + "</small>")
         note.setWordWrap(True)
         f.addRow(note)
@@ -877,44 +878,44 @@ class OverlayEditor(QDialog):
     def _style_tab(self):
         w = QWidget()
         v = QVBoxLayout(w)
-        g = QGroupBox("Shapes and type")
+        g = QGroupBox(_tr("Shapes and type"))
         f = QFormLayout(g)
         self.shape_cb = QComboBox()
         for k, lab in SHAPES.items():
             self.shape_cb.addItem(lab, k)
         self.shape_cb.currentIndexChanged.connect(lambda _: self._set("shape", self.shape_cb.currentData()))
-        f.addRow("Panel shape", self.shape_cb)
+        f.addRow(_tr("Panel shape"), self.shape_cb)
         self.corner = QDoubleSpinBox()
         self.corner.setRange(0, 3)
         self.corner.setSingleStep(0.1)
         self.corner.valueChanged.connect(lambda v: self._set("corner", v))
-        f.addRow("Corner size", self.corner)
-        self.cb_brackets = QCheckBox("Corner brackets")
+        f.addRow(_tr("Corner size"), self.corner)
+        self.cb_brackets = QCheckBox(_tr("Corner brackets"))
         self.cb_brackets.toggled.connect(lambda v: self._set("brackets", v))
-        self.cb_hazard = QCheckBox("Warning stripes")
+        self.cb_hazard = QCheckBox(_tr("Warning stripes"))
         self.cb_hazard.toggled.connect(lambda v: self._set("hazard", v))
-        self.cb_border = QCheckBox("Thin border on panels")
+        self.cb_border = QCheckBox(_tr("Thin border on panels"))
         self.cb_border.toggled.connect(lambda v: self._set("border", v))
         for c in (self.cb_brackets, self.cb_hazard, self.cb_border):
             f.addRow(c)
         row = QHBoxLayout()
-        self.cb_bundled = QCheckBox("Built-in font (Barlow Condensed)")
+        self.cb_bundled = QCheckBox(_tr("Built-in font (Barlow Condensed)"))
         self.font_cb = QFontComboBox()
         self.cb_bundled.toggled.connect(self._font_changed)
         self.font_cb.currentFontChanged.connect(lambda _: self._font_changed())
         row.addWidget(self.cb_bundled)
         row.addWidget(self.font_cb, 1)
-        f.addRow("Font", row)
-        self.cb_italic = QCheckBox("Italic")
+        f.addRow(_tr("Font"), row)
+        self.cb_italic = QCheckBox(_tr("Italic"))
         self.cb_italic.toggled.connect(lambda v: self._set("italic", v))
         f.addRow(self.cb_italic)
         self.gscale = QDoubleSpinBox()
         self.gscale.setRange(0.4, 2.5)
         self.gscale.setSingleStep(0.05)
         self.gscale.valueChanged.connect(lambda v: self._set("scale", v))
-        f.addRow("Overall size", self.gscale)
+        f.addRow(_tr("Overall size"), self.gscale)
         v.addWidget(g)
-        g = QGroupBox("Colours")
+        g = QGroupBox(_tr("Colours"))
         grid = QGridLayout(g)
         self.color_btns = {}
         for i, (key, lab) in enumerate(COLOR_LABELS.items()):
@@ -924,62 +925,62 @@ class OverlayEditor(QDialog):
             grid.addWidget(QLabel(lab), i // 2, (i % 2) * 2)
             grid.addWidget(b, i // 2, (i % 2) * 2 + 1)
         v.addWidget(g)
-        g = QGroupBox("Movement trace")
+        g = QGroupBox(_tr("Movement trace"))
         f = QFormLayout(g)
         self.tr_w = QDoubleSpinBox()
         self.tr_w.setRange(0.2, 4)
         self.tr_w.setSingleStep(0.1)
         self.tr_w.valueChanged.connect(lambda v: (self.theme.trace.__setitem__("width", v), self.changed()))
-        f.addRow("Line width", self.tr_w)
+        f.addRow(_tr("Line width"), self.tr_w)
         self.tr_checks = {}
-        for key, lab in (("markers", "Mark every shot on the line"), ("beads", "Dots every 0.5 s"),
-                         ("stops", "Rings where the shooter stopped"),
-                         ("label", "Name tag on the shooter")):
+        for key, lab in (("markers", _tr("Mark every shot on the line")), ("beads", _tr("Dots every 0.5 s")),
+                         ("stops", _tr("Rings where the shooter stopped")),
+                         ("label", _tr("Name tag on the shooter"))):
             c = QCheckBox(lab)
             c.toggled.connect(lambda val, key=key: (self.theme.trace.__setitem__(key, val), self.changed()))
             self.tr_checks[key] = c
             f.addRow(c)
         self.tr_marks = QComboBox()
-        self.tr_marks.addItem("Dots, with a ring as each is fired", "dots")
-        self.tr_marks.addItem("Numbered squares", "numbers")
+        self.tr_marks.addItem(_tr("Dots, with a ring as each is fired"), "dots")
+        self.tr_marks.addItem(_tr("Numbered squares"), "numbers")
         self.tr_marks.currentIndexChanged.connect(
             lambda _: (self.theme.trace.__setitem__("marker_style", self.tr_marks.currentData()), self.changed()))
-        f.addRow("Shot marks", self.tr_marks)
+        f.addRow(_tr("Shot marks"), self.tr_marks)
         self.tr_side = QComboBox()
-        for k, lab in (("auto", "Auto (above; shooter 2 below)"), ("above", "Above the shooter"),
-                       ("below", "Below the shooter"), ("left", "Left of the shooter"), ("right", "Right of the shooter")):
+        for k, lab in (("auto", _tr("Auto (above; shooter 2 below)")), ("above", _tr("Above the shooter")),
+                       ("below", _tr("Below the shooter")), ("left", _tr("Left of the shooter")), ("right", _tr("Right of the shooter"))):
             self.tr_side.addItem(lab, k)
-        self.tr_side.setToolTip("The name sits beyond the shooter's outline so it never covers the shooter or the gun.\n"
-                                "Pick the side away from where the gun points in your camera view.")
+        self.tr_side.setToolTip(_tr("The name sits beyond the shooter's outline so it never covers the shooter or the gun.\n"
+                                "Pick the side away from where the gun points in your camera view."))
         self.tr_side.currentIndexChanged.connect(
             lambda _: (self.theme.trace.__setitem__("label_side", self.tr_side.currentData()), self.changed()))
-        f.addRow("Name position", self.tr_side)
+        f.addRow(_tr("Name position"), self.tr_side)
         self.tr_gap = QSpinBox()
         self.tr_gap.setRange(0, 400)
         self.tr_gap.setSuffix(" %")
         self.tr_gap.setSingleStep(10)
-        self.tr_gap.setToolTip("How far the name sits from the shooter, as a share of their size on screen.\n"
+        self.tr_gap.setToolTip(_tr("How far the name sits from the shooter, as a share of their size on screen.\n"
                                "Raise it if the tag covers the shooter or the gun; a thin leader line keeps\n"
-                               "it clearly attached to them.")
+                               "it clearly attached to them."))
         self.tr_gap.valueChanged.connect(
             lambda v: (self.theme.trace.__setitem__("label_gap", v), self.changed()))
-        f.addRow("Name distance", self.tr_gap)
+        f.addRow(_tr("Name distance"), self.tr_gap)
         self.tr_when = QComboBox()
         from ..overlay import LABEL_WHEN
         for k, lab in LABEL_WHEN:
             self.tr_when.addItem(lab, k)
-        self.tr_when.setToolTip("When the name tag is on screen")
+        self.tr_when.setToolTip(_tr("When the name tag is on screen"))
         self.tr_when.currentIndexChanged.connect(
             lambda _: (self.theme.trace.__setitem__("label_when", self.tr_when.currentData()), self.changed()))
-        f.addRow("Name shown", self.tr_when)
+        f.addRow(_tr("Name shown"), self.tr_when)
         self.tr_after = QSpinBox()
         self.tr_after.setRange(0, 100)
         self.tr_after.setSuffix(" %")
-        self.tr_after.setToolTip("Tracking stops at the last shot. The path drawn so far stays on screen at\n"
-                                 "this strength – 100 % leaves it as it was, 0 % removes it altogether.")
+        self.tr_after.setToolTip(_tr("Tracking stops at the last shot. The path drawn so far stays on screen at\n"
+                                 "this strength – 100 % leaves it as it was, 0 % removes it altogether."))
         self.tr_after.valueChanged.connect(
             lambda v: (self.theme.trace.__setitem__("after_last", v), self.changed()))
-        f.addRow("Kept after the last shot", self.tr_after)
+        f.addRow(_tr("Kept after the last shot"), self.tr_after)
         v.addWidget(g)
         v.addStretch(1)
         sc = QScrollArea()
@@ -1031,18 +1032,18 @@ class OverlayEditor(QDialog):
     def _assets_tab(self):
         w = QWidget()
         v = QVBoxLayout(w)
-        v.addWidget(QLabel("Images in this project: logos, sponsor logos, custom targets"))
+        v.addWidget(QLabel(_tr("Images in this project: logos, sponsor logos, custom targets")))
         self.asset_list = QListWidget()
         self.asset_list.setIconSize(QSize(80, 40))
         v.addWidget(self.asset_list, 1)
         row = QHBoxLayout()
-        for txt, fn in (("Add images…", self.add_assets), ("Rename…", self.rename_asset),
-                        ("Remove", self.remove_asset)):
+        for txt, fn in ((_tr("Add images…"), self.add_assets), (_tr("Rename…"), self.rename_asset),
+                        (_tr("Remove"), self.remove_asset)):
             b = QPushButton(txt)
             b.clicked.connect(fn)
             row.addWidget(b)
         v.addLayout(row)
-        self.assign_box = QGroupBox("Use for each shooter")
+        self.assign_box = QGroupBox(_tr("Use for each shooter"))
         self.assign_layout = QVBoxLayout(self.assign_box)
         v.addWidget(self.assign_box, 2)
         return w
@@ -1063,7 +1064,7 @@ class OverlayEditor(QDialog):
             sh = self.pr.tracks[i].shooter
             g = QGroupBox(sh.name())
             f = QFormLayout(g)
-            for attr, lab in (("logo_id", "Own / team logo"), ("club_logo_id", "Club logo")):
+            for attr, lab in (("logo_id", _tr("Own / team logo")), ("club_logo_id", _tr("Club logo"))):
                 cb = self._image_combo("asset:" + getattr(sh, attr) if getattr(sh, attr) else "", False)
                 cb.currentIndexChanged.connect(
                     lambda _, cb=cb, sh=sh, attr=attr: (setattr(sh, attr, (cb.currentData() or "")[6:]),
@@ -1084,15 +1085,15 @@ class OverlayEditor(QDialog):
                                   if lst.item(k).checkState() == Qt.Checked]
                 self.changed()
             lst.itemChanged.connect(sp_changed)
-            f.addRow("Sponsors", lst)
+            f.addRow(_tr("Sponsors"), lst)
             lay.addWidget(g)
 
     def add_assets(self):
-        files, _ = QFileDialog.getOpenFileNames(self, "Add logos / images", "", IMAGE_FILTER)
+        files, _ = QFileDialog.getOpenFileNames(self, _tr("Add logos / images"), "", IMAGE_FILTER)
         for fpath in files:
             a = Asset.from_file(fpath)
             if QImage.fromData(a.bytes()).isNull():
-                QMessageBox.warning(self, "Image", f"Couldn't read {os.path.basename(fpath)} as an image.")
+                QMessageBox.warning(self, _tr("Image"), _tr("Couldn't read {0} as an image.", os.path.basename(fpath)))
                 continue
             self.pr.assets[a.id] = a
         self._fill_assets()
@@ -1107,7 +1108,7 @@ class OverlayEditor(QDialog):
     def rename_asset(self):
         a = self._sel_asset()
         if a:
-            name, ok = QInputDialog.getText(self, "Rename", "Name", text=a.name)
+            name, ok = QInputDialog.getText(self, _tr("Rename"), _tr("Name"), text=a.name)
             if ok and name:
                 a.name = name
                 self._fill_assets()
@@ -1136,33 +1137,33 @@ class OverlayEditor(QDialog):
         for k, lab in TARGETS.items():
             self.target_cb.addItem(lab, k)
         self.target_cb.currentIndexChanged.connect(self._end_changed)
-        f.addRow("Target", self.target_cb)
+        f.addRow(_tr("Target"), self.target_cb)
         self.custom_target_cb = QComboBox()
         self.custom_target_cb.currentIndexChanged.connect(self._end_changed)
-        f.addRow("Custom target image", self.custom_target_cb)
+        f.addRow(_tr("Custom target image"), self.custom_target_cb)
         self.end_title = QLineEdit()
-        self.end_title.setPlaceholderText("(stage name)")
+        self.end_title.setPlaceholderText(_tr("(stage name)"))
         self.end_title.textChanged.connect(self._end_changed)
-        f.addRow("Title", self.end_title)
+        f.addRow(_tr("Title"), self.end_title)
         self.end_bg = QComboBox()
-        for k, lab in (("grid", "Blurred video + grid"), ("blur", "Blurred video"), ("solid", "Solid colour")):
+        for k, lab in (("grid", _tr("Blurred video + grid")), ("blur", _tr("Blurred video")), ("solid", _tr("Solid colour"))):
             self.end_bg.addItem(lab, k)
         self.end_bg.currentIndexChanged.connect(self._end_changed)
-        f.addRow("Background", self.end_bg)
-        self.end_logo = QCheckBox("Show shooter and club logos")
+        f.addRow(_tr("Background"), self.end_bg)
+        self.end_logo = QCheckBox(_tr("Show shooter and club logos"))
         self.end_logo.toggled.connect(self._end_changed)
-        self.end_spons = QCheckBox("Show the shooter's sponsors")
+        self.end_spons = QCheckBox(_tr("Show the shooter's sponsors"))
         self.end_spons.toggled.connect(self._end_changed)
         f.addRow(self.end_logo)
         f.addRow(self.end_spons)
         self.stat_cbs = []
-        f.addRow(QLabel("<b>Four big numbers</b> (empty = chosen by sport)"))
+        f.addRow(QLabel(_tr("<b>Four big numbers</b> (empty = chosen by sport)")))
         for i in range(4):
             cb = self._metric_combo("", allow_auto=True)
             cb.currentIndexChanged.connect(self._end_changed)
             self.stat_cbs.append(cb)
-            f.addRow(f"Box {i + 1}", cb)
-        f.addRow(QLabel("<b>Breakdown rows</b> – tick and drag to order (none ticked = chosen by sport)"))
+            f.addRow(_tr("Box {0}", i + 1), cb)
+        f.addRow(QLabel(_tr("<b>Breakdown rows</b> – tick and drag to order (none ticked = chosen by sport)")))
         self.rows_list = QListWidget()
         self.rows_list.setDragDropMode(QAbstractItemView.InternalMove)
         self.rows_list.itemChanged.connect(self._end_changed)
@@ -1178,7 +1179,7 @@ class OverlayEditor(QDialog):
         e = self.theme.end
         self.target_cb.setCurrentIndex(max(0, self.target_cb.findData(e.target)))
         self.custom_target_cb.clear()
-        self.custom_target_cb.addItem("(choose an image under Logos & sponsors)", "")
+        self.custom_target_cb.addItem(_tr("(choose an image under Logos & sponsors)"), "")
         for a in self.pr.assets.values():
             self.custom_target_cb.addItem(thumb(a), a.name, a.id)
         self.custom_target_cb.setCurrentIndex(max(0, self.custom_target_cb.findData(e.custom_target)))
@@ -1195,7 +1196,7 @@ class OverlayEditor(QDialog):
             m = scoring.METRICS[k]
             if m.live:
                 continue
-            it = QListWidgetItem(f"{m.label}   ({m.group})")
+            it = QListWidgetItem(f"{_tr(m.label)}   ({_tr(m.group)})")
             it.setData(Qt.UserRole, k)
             it.setFlags(it.flags() | Qt.ItemIsUserCheckable | Qt.ItemIsDragEnabled)
             it.setCheckState(Qt.Checked if k in e.rows else Qt.Unchecked)
@@ -1223,12 +1224,12 @@ class OverlayEditor(QDialog):
 
     # ------------------------------------------------------------------ presets
     def save_theme(self):
-        name, ok = QInputDialog.getText(self, "Save theme", "Theme name", text=self.theme.name or "My theme")
+        name, ok = QInputDialog.getText(self, _tr("Save theme"), _tr("Theme name"), text=self.theme.name or _tr("My theme"))
         if not ok or not name:
             return
         self.theme.name = name
-        path, _ = QFileDialog.getSaveFileName(self, "Save theme", str(themes_dir() / f"{name}.ipsctheme.json"),
-                                              "Overlay theme (*.ipsctheme.json)")
+        path, _ = QFileDialog.getSaveFileName(self, _tr("Save theme"), str(themes_dir() / f"{name}.ipsctheme.json"),
+                                              _tr("Overlay theme (*.ipsctheme.json)"))
         if not path:
             return
         data = {"theme": self.theme.to_dict(),
@@ -1238,7 +1239,7 @@ class OverlayEditor(QDialog):
             json.dump(data, fh)
 
     def load_theme(self):
-        path, _ = QFileDialog.getOpenFileName(self, "Load theme", str(themes_dir()), "Overlay theme (*.ipsctheme.json)")
+        path, _ = QFileDialog.getOpenFileName(self, _tr("Load theme"), str(themes_dir()), _tr("Overlay theme (*.ipsctheme.json)"))
         if not path:
             return
         try:
@@ -1248,13 +1249,13 @@ class OverlayEditor(QDialog):
             for k, a in data.get("assets", {}).items():
                 self.pr.assets.setdefault(k, Asset(**a))
         except Exception as e:  # noqa: BLE001
-            QMessageBox.critical(self, "Load theme", f"Couldn't load the theme:\n{e}")
+            QMessageBox.critical(self, _tr("Load theme"), _tr("Couldn't load the theme:\n{0}", e))
             return
         self.sel = ""
         self.refresh_all()
 
     def reset_theme(self):
-        if QMessageBox.question(self, "Reset", "Go back to the default overlay?") == QMessageBox.Yes:
+        if QMessageBox.question(self, _tr("Reset"), _tr("Go back to the default overlay?")) == QMessageBox.Yes:
             self.pr.theme = default_theme()
             self.sel = ""
             self.refresh_all()

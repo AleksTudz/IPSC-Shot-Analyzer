@@ -16,6 +16,7 @@ from PySide6.QtWidgets import (QAbstractItemView, QApplication, QCheckBox, QComb
                                QProgressDialog, QPushButton, QSlider, QSpinBox, QSplitter,
                                QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget)
 
+from ..i18n import N_, tr as _tr
 from .. import __stage__, __version__
 from .. import (applog, autofind, autosave, box_track, detect, faultlines, follow, history as hist, journal, learn, media,
                 people, refind, register, retro, scoring, topdown_track, track_memory)
@@ -39,8 +40,8 @@ from .video_view import VideoView
 
 
 PREVIEW_W = 1280
-REJECT_LABEL = {"quiet": "✕ too quiet", "recoil": "✕ no recoil", "ai": "✕ AI: not a shot",
-                "count": "✕ quieter bang", "review": "✕ you: not a shot", "echo": "✕ echo"}
+REJECT_LABEL = {"quiet": _tr("✕ too quiet"), "recoil": _tr("✕ no recoil"), "ai": _tr("✕ AI: not a shot"),
+                "count": _tr("✕ quieter bang"), "review": _tr("✕ you: not a shot"), "echo": _tr("✕ echo")}
 
 
 class Worker(QThread):
@@ -78,7 +79,7 @@ class MainWindow(QMainWindow):
         super().__init__()
         # The version is in the title because the first question about any odd behaviour is
         # which build it is, and a window title is the one place nobody has to go looking.
-        self.setWindowTitle(f"IPSC Shot Analyzer {__version__} {__stage__}")
+        self.setWindowTitle(_tr("IPSC Shot Analyzer {0} {1}", __version__, __stage__))
         self._init_autosave()
         self.resize(1500, 920)
         self.project: Project | None = None
@@ -139,7 +140,7 @@ class MainWindow(QMainWindow):
         self._picking = 0                           # counts looks, so a late answer is ignored
         lv.addWidget(self.video, 1)
         self.seekbar = SeekBar()
-        self.seekbar.setToolTip("Click or drag to move through the whole video. Shaded = what the timeline shows.")
+        self.seekbar.setToolTip(_tr("Click or drag to move through the whole video. Shaded = what the timeline shows."))
         self.seekbar.seekRequested.connect(self._seekbar_seek)
         self.seekbar.dragStarted.connect(self._seekbar_grab)
         self.seekbar.dragFinished.connect(self._seekbar_release)
@@ -151,24 +152,24 @@ class MainWindow(QMainWindow):
         self.view_box = QComboBox()
         self.view_box.setSizeAdjustPolicy(QComboBox.AdjustToContents)
         self.view_box.currentIndexChanged.connect(self._view_changed)
-        self.btn_play = QPushButton("▶ Play")
+        self.btn_play = QPushButton(_tr("▶ Play"))
         self.btn_play.clicked.connect(self.toggle_play)
-        b_beep = QPushButton("⇤ Beep")
-        b_beep.setToolTip("Jump to 1 s before the start beep")
+        b_beep = QPushButton(_tr("⇤ Beep"))
+        b_beep.setToolTip(_tr("Jump to 1 s before the start beep"))
         b_beep.clicked.connect(self.goto_beep)
-        b_prev = QPushButton("◀ frame")
+        b_prev = QPushButton(_tr("◀ frame"))
         b_prev.clicked.connect(lambda: self.step(-1))
-        b_next = QPushButton("frame ▶")
+        b_next = QPushButton(_tr("frame ▶"))
         b_next.clicked.connect(lambda: self.step(1))
-        b_pbang = QPushButton("◀ bang")
-        b_pbang.setToolTip("Previous bang in the sound [,]")
+        b_pbang = QPushButton(_tr("◀ bang"))
+        b_pbang.setToolTip(_tr("Previous bang in the sound [,]"))
         b_pbang.clicked.connect(lambda: self.goto_bang(-1))
-        b_nbang = QPushButton("bang ▶")
-        b_nbang.setToolTip("Next bang in the sound [.]")
+        b_nbang = QPushButton(_tr("bang ▶"))
+        b_nbang.setToolTip(_tr("Next bang in the sound [.]"))
         b_nbang.clicked.connect(lambda: self.goto_bang(1))
-        b_around = QPushButton("⟲ Replay")
-        b_around.setToolTip("Play 0.5 s before to 0.5 s after the selected shot (or the playhead), "
-                            "then come back [P]")
+        b_around = QPushButton(_tr("⟲ Replay"))
+        b_around.setToolTip(_tr("Play 0.5 s before to 0.5 s after the selected shot (or the playhead), "
+                            "then come back [P]"))
         b_around.clicked.connect(self.play_around)
         self.speed_ctl = SpeedControl()
         self.speed_ctl.speedChanged.connect(self._speed_changed)
@@ -198,8 +199,8 @@ class MainWindow(QMainWindow):
         self.timeline.addShotRequested.connect(self.add_shot_at)
         self.timeline.restoreRequested.connect(self.restore_rejected)
         lv.addWidget(self.timeline)
-        hint = QLabel("Timeline: click = seek · drag markers to adjust · double-click = add shot · "
-                      "wheel = zoom · right-drag = pan")
+        hint = QLabel(_tr("Timeline: click = seek · drag markers to adjust · double-click = add shot · "
+                      "wheel = zoom · right-drag = pan"))
         hint.setStyleSheet("color:#8a8f9c")
         lv.addWidget(hint)
         split.addWidget(left)
@@ -209,26 +210,26 @@ class MainWindow(QMainWindow):
         rv = QVBoxLayout(right)
 
         st = app_settings.get()
-        g = QGroupBox("Detection")
+        g = QGroupBox(_tr("Detection"))
         f = QFormLayout(g)
         self.sens = QSlider(Qt.Horizontal)
         self.sens.setRange(0, 100)
         self.sens.setValue(st.sensitivity)
-        self.sens.setToolTip("Higher finds quieter bangs (and more noise). Default in Settings ▸ Detection.")
-        f.addRow("Sensitivity", self.sens)
+        self.sens.setToolTip(_tr("Higher finds quieter bangs (and more noise). Default in Settings ▸ Detection."))
+        f.addRow(_tr("Sensitivity"), self.sens)
         self.min_split = QSpinBox()
         self.min_split.setRange(60, 500)
         self.min_split.setValue(st.min_split_ms)
-        self.min_split.setToolTip("Bangs closer together than this are one shot plus its echo (or a second noise\n"
+        self.min_split.setToolTip(_tr("Bangs closer together than this are one shot plus its echo (or a second noise\n"
                                   "from the same shot): the loudest is kept. 100 ms suits nearly\n"
-                                  "everyone; lower it only for very fast Open/PCC shooters.")
+                                  "everyone; lower it only for very fast Open/PCC shooters."))
         self.min_split.setSuffix(" ms")
-        f.addRow("Shortest split", self.min_split)
+        f.addRow(_tr("Shortest split"), self.min_split)
         row = QHBoxLayout()
-        self.btn_analyze = QPushButton("Find beep + shots")
+        self.btn_analyze = QPushButton(_tr("Find beep + shots"))
         self.btn_analyze.clicked.connect(lambda: self.analyze(keep_beep=False))
-        self.btn_redetect = QPushButton("Re-detect shots")
-        self.btn_redetect.setToolTip("Keep the current beep / cut-off and detect shots again")
+        self.btn_redetect = QPushButton(_tr("Re-detect shots"))
+        self.btn_redetect.setToolTip(_tr("Keep the current beep / cut-off and detect shots again"))
         self.btn_redetect.clicked.connect(lambda: self.analyze(keep_beep=True))
         row.addWidget(self.btn_analyze)
         row.addWidget(self.btn_redetect)
@@ -240,13 +241,13 @@ class MainWindow(QMainWindow):
         f.addRow(self.ai_status)
         rv.addWidget(g)
 
-        g = QGroupBox("Shots")
+        g = QGroupBox(_tr("Shots"))
         v = QVBoxLayout(g)
         self.summary = QLabel("–")
         self.summary.setWordWrap(True)
         v.addWidget(self.summary)
         self.table = QTableWidget(0, 4)
-        self.table.setHorizontalHeaderLabels(["#", "Time", "Split", "Visual"])
+        self.table.setHorizontalHeaderLabels(["#", _tr("Time"), _tr("Split"), _tr("Visual")])
         self.table.horizontalHeader().setSectionResizeMode(QHeaderView.Stretch)
         self.table.verticalHeader().setVisible(False)
         self.table.setSelectionBehavior(QAbstractItemView.SelectRows)
@@ -262,63 +263,63 @@ class MainWindow(QMainWindow):
                 b.setToolTip(tip)
             return b
         grid = QHBoxLayout()
-        grid.addWidget(btn("Beep here [B]", self.set_beep_here))
-        grid.addWidget(btn("Add shot [S]", lambda: self.add_shot_at(self._active_src_time())))
-        grid.addWidget(btn("Delete [Del]", self.delete_shot))
-        grid.addWidget(btn("Clear all", self.clear_all_shots, "Remove every shot for this shooter (Ctrl+Z to undo)"))
-        grid.addWidget(btn("Review bangs… [R]", self.review_bangs,
-                           "Step through every bang with a zoomed view of the gun: S = shot, N = not a shot"))
+        grid.addWidget(btn(_tr("Beep here [B]"), self.set_beep_here))
+        grid.addWidget(btn(_tr("Add shot [S]"), lambda: self.add_shot_at(self._active_src_time())))
+        grid.addWidget(btn(_tr("Delete [Del]"), self.delete_shot))
+        grid.addWidget(btn(_tr("Clear all"), self.clear_all_shots, _tr("Remove every shot for this shooter (Ctrl+Z to undo)")))
+        grid.addWidget(btn(_tr("Review bangs… [R]"), self.review_bangs,
+                           _tr("Step through every bang with a zoomed view of the gun: S = shot, N = not a shot")))
         v.addLayout(grid)
         grid = QHBoxLayout()
-        grid.addWidget(btn("Last shot here [L]", self.set_stop_here,
-                           "Everything after the playhead is ignored"))
-        grid.addWidget(btn("Stop at selected", self.stop_at_selected))
-        grid.addWidget(btn("Clear cut-off", lambda: self._edit(lambda t: setattr(t, "stop_time", None))))
-        grid.addWidget(btn("Correct time… [T]", self.correct_time,
-                           "Enter the right time (e.g. from your shot timer). The app finds your last shot and "
-                           "checks the beep against it."))
+        grid.addWidget(btn(_tr("Last shot here [L]"), self.set_stop_here,
+                           _tr("Everything after the playhead is ignored")))
+        grid.addWidget(btn(_tr("Stop at selected"), self.stop_at_selected))
+        grid.addWidget(btn(_tr("Clear cut-off"), lambda: self._edit(lambda t: setattr(t, "stop_time", None))))
+        grid.addWidget(btn(_tr("Correct time… [T]"), self.correct_time,
+                           _tr("Enter the right time (e.g. from your shot timer). The app finds your last shot and "
+                           "checks the beep against it.")))
         v.addLayout(grid)
         grid = QHBoxLayout()
-        grid.addWidget(btn("−10 ms", lambda: self.nudge(-0.010)))
-        grid.addWidget(btn("−1 ms [Z]", lambda: self.nudge(-0.001)))
-        grid.addWidget(btn("+1 ms [X]", lambda: self.nudge(0.001)))
-        grid.addWidget(btn("+10 ms", lambda: self.nudge(0.010)))
-        grid.addWidget(btn("Snap [N]", self.snap_selected, "Move the selected shot onto the nearest sound onset"))
+        grid.addWidget(btn(_tr("−10 ms"), lambda: self.nudge(-0.010)))
+        grid.addWidget(btn(_tr("−1 ms [Z]"), lambda: self.nudge(-0.001)))
+        grid.addWidget(btn(_tr("+1 ms [X]"), lambda: self.nudge(0.001)))
+        grid.addWidget(btn(_tr("+10 ms"), lambda: self.nudge(0.010)))
+        grid.addWidget(btn(_tr("Snap [N]"), self.snap_selected, _tr("Move the selected shot onto the nearest sound onset")))
         v.addLayout(grid)
         rv.addWidget(g, 1)
 
-        self.gun_group = QGroupBox("Gun area (HUD)")
+        self.gun_group = QGroupBox(_tr("Gun area (HUD)"))
         v = QVBoxLayout(self.gun_group)
-        lbl = QLabel("Recoil is measured in the lower middle of the picture by default. If your gun sits "
+        lbl = QLabel(_tr("Recoil is measured in the lower middle of the picture by default. If your gun sits "
                      "elsewhere (chest cam, left/right offset), pause on a frame and draw a box around "
-                     "the gun and hands.")
+                     "the gun and hands."))
         lbl.setWordWrap(True)
         v.addWidget(lbl)
         row = QHBoxLayout()
-        row.addWidget(btn("Draw gun area", self.start_gun_box))
-        row.addWidget(btn("Reset to default", self.reset_gun_area))
+        row.addWidget(btn(_tr("Draw gun area"), self.start_gun_box))
+        row.addWidget(btn(_tr("Reset to default"), self.reset_gun_area))
         v.addLayout(row)
         rv.addWidget(self.gun_group)
 
         self._crowd, self._guessed_start = {}, {}      # per video: everybody who moved in it
-        self.move_group = QGroupBox("Movement trace (top-down)")
+        self.move_group = QGroupBox(_tr("Movement trace (top-down)"))
         v = QVBoxLayout(self.move_group)
-        lbl = QLabel("The app looks through the whole clip and follows the fastest-moving person, who is "
+        lbl = QLabel(_tr("The app looks through the whole clip and follows the fastest-moving person, who is "
                      "nearly always the shooter. If it picked someone else, press Identify shooter and "
-                     "click the right person.")
+                     "click the right person."))
         lbl.setWordWrap(True)
         v.addWidget(lbl)
         row = QHBoxLayout()
-        row.addWidget(btn("Find shooter automatically", self.find_shooter,
-                          "Looks through the whole clip for the fastest-moving person and follows them"), 2)
-        self.btn_identify = btn("Identify shooter", self.identify_shooter,
-                                "Puts a box around everybody who moves, so you can click the shooter")
+        row.addWidget(btn(_tr("Find shooter automatically"), self.find_shooter,
+                          _tr("Looks through the whole clip for the fastest-moving person and follows them")), 2)
+        self.btn_identify = btn(_tr("Identify shooter"), self.identify_shooter,
+                                _tr("Puts a box around everybody who moves, so you can click the shooter"))
         row.addWidget(self.btn_identify, 1)
-        row.addWidget(btn("Clear trace", lambda: self._edit(lambda t: t.clear_trace())))
+        row.addWidget(btn(_tr("Clear trace"), lambda: self._edit(lambda t: t.clear_trace())))
         v.addLayout(row)
-        self.chk_major = QCheckBox("Major movements only")
-        self.chk_major.setToolTip("Shows where the shooter stopped and the way between the stops. "
-                                  "Untick to see every small movement.")
+        self.chk_major = QCheckBox(_tr("Major movements only"))
+        self.chk_major.setToolTip(_tr("Shows where the shooter stopped and the way between the stops. "
+                                  "Untick to see every small movement."))
         self.chk_major.clicked.connect(self._major_toggled)
         v.addWidget(self.chk_major)
         rv.addWidget(self.move_group)
@@ -329,15 +330,15 @@ class MainWindow(QMainWindow):
         rv.addWidget(self.score_panel)
 
         row = QHBoxLayout()
-        self.btn_overlay = QPushButton("Overlay…")
-        self.btn_overlay.setToolTip("Customize this stage's overlay (Ctrl+K)")
+        self.btn_overlay = QPushButton(_tr("Overlay…"))
+        self.btn_overlay.setToolTip(_tr("Customize this stage's overlay (Ctrl+K)"))
         self.btn_overlay.setMinimumHeight(40)
         self.btn_overlay.clicked.connect(self.customize_overlay)
-        self.btn_export = QPushButton("Export video…")
+        self.btn_export = QPushButton(_tr("Export video…"))
         self.btn_export.setMinimumHeight(40)
         self.btn_export.clicked.connect(self.export)
-        self.btn_analysis = QPushButton("Analysis…")
-        self.btn_analysis.setToolTip("Go through the run shot by shot, try what if, and compare two shooters (Ctrl+J)")
+        self.btn_analysis = QPushButton(_tr("Analysis…"))
+        self.btn_analysis.setToolTip(_tr("Go through the run shot by shot, try what if, and compare two shooters (Ctrl+J)"))
         self.btn_analysis.setMinimumHeight(40)
         self.btn_analysis.clicked.connect(self.open_analysis)
         row.addWidget(self.btn_overlay, 1)
@@ -361,71 +362,71 @@ class MainWindow(QMainWindow):
             menu.addAction(a)
             self.addAction(a)
             return a
-        m = self.menuBar().addMenu("&File")
-        act(m, "New stage…", self.new_stage, "Ctrl+N")
-        act(m, "Open project…", self.open_project, "Ctrl+O")
-        act(m, "Save project", self.save_project, "Ctrl+S")
-        act(m, "Save project as…", lambda: self.save_project(as_new=True), "Ctrl+Shift+S")
-        act(m, "Revert to opened version…", self.revert_to_opened)
-        act(m, "Recover unsaved work…", self.offer_recovery)
+        m = self.menuBar().addMenu(_tr("&File"))
+        act(m, _tr("New stage…"), self.new_stage, "Ctrl+N")
+        act(m, _tr("Open project…"), self.open_project, "Ctrl+O")
+        act(m, _tr("Save project"), self.save_project, "Ctrl+S")
+        act(m, _tr("Save project as…"), lambda: self.save_project(as_new=True), "Ctrl+Shift+S")
+        act(m, _tr("Revert to opened version…"), self.revert_to_opened)
+        act(m, _tr("Recover unsaved work…"), self.offer_recovery)
         m.addSeparator()
-        act(m, "Match…", self.open_match_window, "Ctrl+M")
+        act(m, _tr("Match…"), self.open_match_window, "Ctrl+M")
         m.addSeparator()
-        act(m, "Export video…", self.export, "Ctrl+E")
+        act(m, _tr("Export video…"), self.export, "Ctrl+E")
         m.addSeparator()
-        act(m, "Settings…", self.open_settings, "Ctrl+,")
+        act(m, _tr("Settings…"), self.open_settings, "Ctrl+,")
         m.addSeparator()
-        act(m, "Quit", self.close, "Ctrl+Q")
-        m = self.menuBar().addMenu("&Edit")
-        act(m, "Shooter info & score…", self.edit_info, "Ctrl+I")
-        act(m, "Customize overlay…", self.customize_overlay, "Ctrl+K")
-        act(m, "Analysis…", self.open_analysis, "Ctrl+J")
-        self.act_undo = act(m, "Undo", self.undo, "Ctrl+Z")
-        self.act_redo = act(m, "Redo", self.redo, "Ctrl+Shift+Z")
+        act(m, _tr("Quit"), self.close, "Ctrl+Q")
+        m = self.menuBar().addMenu(_tr("&Edit"))
+        act(m, _tr("Shooter info & score…"), self.edit_info, "Ctrl+I")
+        act(m, _tr("Customize overlay…"), self.customize_overlay, "Ctrl+K")
+        act(m, _tr("Analysis…"), self.open_analysis, "Ctrl+J")
+        self.act_undo = act(m, _tr("Undo"), self.undo, "Ctrl+Z")
+        self.act_redo = act(m, _tr("Redo"), self.redo, "Ctrl+Shift+Z")
         self.act_redo.setShortcuts(["Ctrl+Shift+Z", "Ctrl+Y"])
         m.addSeparator()
-        act(m, "Set beep at playhead", self.set_beep_here, "B")
-        act(m, "Add shot at playhead", lambda: self.add_shot_at(self._active_src_time()), "S")
-        act(m, "Delete selected shot", self.delete_shot, "Delete")
-        act(m, "Clear all shots", self.clear_all_shots, "Ctrl+Shift+Delete")
-        act(m, "Review bangs…", self.review_bangs, "R")
-        act(m, "Correct the time…", self.correct_time, "T")
-        act(m, "Cancel marking", self._cancel_pick, "Esc")
-        act(m, "Last shot cut-off at playhead", self.set_stop_here, "L")
-        act(m, "Nudge selected −1 ms", lambda: self.nudge(-0.001), "Z")
-        act(m, "Nudge selected +1 ms", lambda: self.nudge(0.001), "X")
-        act(m, "Nudge selected −10 ms", lambda: self.nudge(-0.01), "Shift+Z")
-        act(m, "Nudge selected +10 ms", lambda: self.nudge(0.01), "Shift+X")
-        act(m, "Snap selected to sound onset", self.snap_selected, "N")
-        act(m, "Select previous shot", lambda: self._select_rel(-1), "Up")
-        act(m, "Select next shot", lambda: self._select_rel(1), "Down")
-        m = self.menuBar().addMenu("&Playback")
-        act(m, "Play / pause", self.toggle_play, "Space")
-        act(m, "Previous frame", lambda: self.step(-1), "Left")
-        act(m, "Next frame", lambda: self.step(1), "Right")
-        act(m, "Back 0.5 s", lambda: self.seek(self.pos - 0.5), "Shift+Left")
-        act(m, "Forward 0.5 s", lambda: self.seek(self.pos + 0.5), "Shift+Right")
-        act(m, "Go to beep", self.goto_beep, "Home")
+        act(m, _tr("Set beep at playhead"), self.set_beep_here, "B")
+        act(m, _tr("Add shot at playhead"), lambda: self.add_shot_at(self._active_src_time()), "S")
+        act(m, _tr("Delete selected shot"), self.delete_shot, "Delete")
+        act(m, _tr("Clear all shots"), self.clear_all_shots, "Ctrl+Shift+Delete")
+        act(m, _tr("Review bangs…"), self.review_bangs, "R")
+        act(m, _tr("Correct the time…"), self.correct_time, "T")
+        act(m, _tr("Cancel marking"), self._cancel_pick, "Esc")
+        act(m, _tr("Last shot cut-off at playhead"), self.set_stop_here, "L")
+        act(m, _tr("Nudge selected −1 ms"), lambda: self.nudge(-0.001), "Z")
+        act(m, _tr("Nudge selected +1 ms"), lambda: self.nudge(0.001), "X")
+        act(m, _tr("Nudge selected −10 ms"), lambda: self.nudge(-0.01), "Shift+Z")
+        act(m, _tr("Nudge selected +10 ms"), lambda: self.nudge(0.01), "Shift+X")
+        act(m, _tr("Snap selected to sound onset"), self.snap_selected, "N")
+        act(m, _tr("Select previous shot"), lambda: self._select_rel(-1), "Up")
+        act(m, _tr("Select next shot"), lambda: self._select_rel(1), "Down")
+        m = self.menuBar().addMenu(_tr("&Playback"))
+        act(m, _tr("Play / pause"), self.toggle_play, "Space")
+        act(m, _tr("Previous frame"), lambda: self.step(-1), "Left")
+        act(m, _tr("Next frame"), lambda: self.step(1), "Right")
+        act(m, _tr("Back 0.5 s"), lambda: self.seek(self.pos - 0.5), "Shift+Left")
+        act(m, _tr("Forward 0.5 s"), lambda: self.seek(self.pos + 0.5), "Shift+Right")
+        act(m, _tr("Go to beep"), self.goto_beep, "Home")
         m.addSeparator()
-        act(m, "Next bang", lambda: self.goto_bang(1), ".")
-        act(m, "Previous bang", lambda: self.goto_bang(-1), ",")
-        act(m, "Replay around shot / playhead", self.play_around, "P")
-        act(m, "Slower", lambda: self.change_speed(-1), ["-", "[", "Keypad+-"])
-        act(m, "Faster", lambda: self.change_speed(1), ["+", "]", "Keypad++"])
-        act(m, "Normal speed", lambda: self.speed_ctl.set_speed(1.0), ["0", "\\", "Keypad+0"])
-        m = self.menuBar().addMenu("&Help")
-        act(m, "Test sound…", lambda: self.open_settings("Sound"))
-        act(m, "How to use", self.show_help)
+        act(m, _tr("Next bang"), lambda: self.goto_bang(1), ".")
+        act(m, _tr("Previous bang"), lambda: self.goto_bang(-1), ",")
+        act(m, _tr("Replay around shot / playhead"), self.play_around, "P")
+        act(m, _tr("Slower"), lambda: self.change_speed(-1), ["-", "[", "Keypad+-"])
+        act(m, _tr("Faster"), lambda: self.change_speed(1), ["+", "]", "Keypad++"])
+        act(m, _tr("Normal speed"), lambda: self.speed_ctl.set_speed(1.0), ["0", "\\", "Keypad+0"])
+        m = self.menuBar().addMenu(_tr("&Help"))
+        act(m, _tr("Test sound…"), lambda: self.open_settings("Sound"))
+        act(m, _tr("How to use"), self.show_help)
         m.addSeparator()
-        self.act_verbose = QAction("Verbose logging", self, checkable=True)
+        self.act_verbose = QAction(_tr("Verbose logging"), self, checkable=True)
         self.act_verbose.setChecked(bool(app_settings.get().verbose_log))
-        self.act_verbose.setToolTip("Write a running commentary to a log file, to send with a bug report.")
+        self.act_verbose.setToolTip(_tr("Write a running commentary to a log file, to send with a bug report."))
         self.act_verbose.toggled.connect(self.set_verbose_log)
         m.addAction(self.act_verbose)
-        act(m, "Open log folder", self.open_log_folder)
-        act(m, "Copy diagnostics", self.copy_diagnostics)
+        act(m, _tr("Open log folder"), self.open_log_folder)
+        act(m, _tr("Copy diagnostics"), self.copy_diagnostics)
         m.addSeparator()
-        act(m, f"About IPSC Shot Analyzer {__version__} {__stage__}", self.show_about)
+        act(m, _tr("About IPSC Shot Analyzer {0} {1}", __version__, __stage__), self.show_about)
 
     def _update_enabled(self):
         has = self.project is not None
@@ -451,7 +452,7 @@ class MainWindow(QMainWindow):
         if on:
             applog.info("verbose logging switched on from the Help menu")
         self.statusBar().showMessage(          # there is no self.status; this threw every time
-            f"Verbose logging {'on' if on else 'off'} — {applog.log_path()}", 8000)
+            _tr("Verbose logging {0} — {1}", 'on' if on else 'off', applog.log_path()), 8000)
 
     def open_log_folder(self):
         """Show the log in the file manager, so it can be attached to a mail."""
@@ -466,17 +467,17 @@ class MainWindow(QMainWindow):
 
     def show_about(self):
         QMessageBox.about(self, "IPSC Shot Analyzer",
-                          f"<h3>IPSC Shot Analyzer {__version__} {__stage__}</h3>"
-                          f"<p>Shot timing, overlays and match films for practical shooting.</p>"
-                          f"<p style='color:#9ab'>Alpha — expect rough edges, and please report them. "
-                          f"Help ▸ Copy diagnostics puts everything useful on the clipboard.</p>")
+                          _tr("<h3>IPSC Shot Analyzer {0} {1}</h3><p>Shot timing, overlays and match films "
+                              "for practical shooting.</p><p style='color:#9ab'>Alpha — expect rough edges, "
+                              "and please report them. Help ▸ Copy diagnostics puts everything useful on the "
+                              "clipboard.</p>", __version__, __stage__))
 
     def copy_diagnostics(self):
         """Everything about this machine, on the clipboard, ready to paste into a report."""
         text = applog.environment()
         QApplication.clipboard().setText(text)
-        QMessageBox.information(self, "Diagnostics copied",
-                                "Paste this into your bug report:\n\n" + text)
+        QMessageBox.information(self, _tr("Diagnostics copied"),
+                                _tr("Paste this into your bug report:\n\n") + text)
 
     # ============================================================ project io
     def new_stage(self):
@@ -494,7 +495,7 @@ class MainWindow(QMainWindow):
             self.pos - (self.project.tracks[self.active_index()].beep_time or 0))
         ed = OverlayEditor(self.project, self.readers, self.infos, tau if tau > 0 else 2.0, self)
         if ed.exec():
-            self.begin_edit("overlay")
+            self.begin_edit(N_("overlay"))
             self.project.theme = ed.pr.theme
             self.project.assets = ed.pr.assets
             for t, t2 in zip(self.project.tracks, ed.pr.tracks):
@@ -556,7 +557,7 @@ class MainWindow(QMainWindow):
             self.load_project(new, analyze=changed)
 
     def open_project(self):
-        f, _ = QFileDialog.getOpenFileName(self, "Open project", "", "IPSC analysis (*.ipsc.json *.json)")
+        f, _ = QFileDialog.getOpenFileName(self, _tr("Open project"), "", _tr("IPSC analysis (*.ipsc.json *.json)"))
         if f:
             self.open_stage_file(f)
 
@@ -565,12 +566,13 @@ class MainWindow(QMainWindow):
             with open(f, "r", encoding="utf8") as fh:
                 pr = Project.from_json(fh.read())
         except Exception as e:  # noqa: BLE001
-            return QMessageBox.critical(self, "Open failed", str(e))
+            return QMessageBox.critical(self, _tr("Open failed"), str(e))
         n = 2 if pr.mode == MODE_SBS else 1
         for t in pr.tracks[:n]:
             if not is_file(t.video_path):
-                QMessageBox.information(self, "Video moved", f"Cannot find {t.video_path}. Please locate it.")
-                p, _ = QFileDialog.getOpenFileName(self, "Locate video", os.path.dirname(f))
+                QMessageBox.information(self, _tr("Video moved"), _tr("Cannot find {0}. Please locate it.",
+                                                                 t.video_path))
+                p, _ = QFileDialog.getOpenFileName(self, _tr("Locate video"), os.path.dirname(f))
                 if not p:
                     return
                 t.video_path = p
@@ -590,9 +592,9 @@ class MainWindow(QMainWindow):
             return os.path.splitext(os.path.basename(self.project_path))[0]
         pr = self.project
         if not pr:
-            return "untitled"
+            return _tr("untitled")
         vid = pr.tracks[0].video_path if pr.tracks else ""
-        return (pr.stage_name or os.path.splitext(os.path.basename(vid))[0] or "untitled")
+        return (pr.stage_name or os.path.splitext(os.path.basename(vid))[0] or _tr("untitled"))
 
     def _init_autosave(self):
         st = app_settings.get()
@@ -628,53 +630,53 @@ class MainWindow(QMainWindow):
         s = getattr(self, "saver", None)
         bak = s.revert_path() if s else None
         if not bak:
-            QMessageBox.information(self, "Nothing to revert to",
-                                    "This stage hasn't been autosaved yet, so the file on disk is still "
-                                    "the one you opened.")
+            QMessageBox.information(self, _tr("Nothing to revert to"),
+                                    _tr("This stage hasn't been autosaved yet, so the file on disk is still "
+                                    "the one you opened."))
             return
-        if QMessageBox.question(self, "Revert to opened version",
-                                "Throw away every change since you opened this stage, including the ones "
-                                "autosave has already written?") != QMessageBox.Yes:
+        if QMessageBox.question(self, _tr("Revert to opened version"),
+                                _tr("Throw away every change since you opened this stage, including the ones "
+                                "autosave has already written?")) != QMessageBox.Yes:
             return
         with open(bak, encoding="utf-8") as fh:
             text = fh.read()
         autosave.atomic_write(self.project_path, text)
         self.saver.clean()
         self.load_project(Project.from_json(text), analyze=False)
-        self.statusBar().showMessage("Reverted to the version you opened.", 5000)
+        self.statusBar().showMessage(_tr("Reverted to the version you opened."), 5000)
 
     def note_recovery(self):
         """Say that unsaved work is there, without a dialog in the way of starting work."""
         recs = autosave.list_recoveries()
         if not recs:
             return
-        more = f" and {len(recs) - 1} more" if len(recs) > 1 else ""
+        more = _tr(" and {0} more", len(recs) - 1) if len(recs) > 1 else ""
         self.statusBar().showMessage(
-            f"Unsaved work from a previous run: “{recs[0].name}”{more}. "
-            f"File ▸ Recover unsaved work… to open it.", 15000)
+            _tr("Unsaved work from a previous run: “{0}”{1}. File ▸ Recover unsaved work… to open it.",
+                recs[0].name, more), 15000)
 
     def offer_recovery(self):
         """File ▸ Recover unsaved work: whatever was never saved to a file of its own."""
         recs = autosave.list_recoveries()
         if not recs:
-            QMessageBox.information(self, "Nothing to recover",
-                                    "There is no unsaved work waiting. Everything has been saved to a file.")
+            QMessageBox.information(self, _tr("Nothing to recover"),
+                                    _tr("There is no unsaved work waiting. Everything has been saved to a file."))
             return
         r = recs[0]
-        more = f" (and {len(recs) - 1} more)" if len(recs) > 1 else ""
+        more = _tr(" (and {0} more)", len(recs) - 1) if len(recs) > 1 else ""
         if QMessageBox.question(
-                self, "Unsaved work found",
-                f"“{r.name}” was never saved to a file.\nLast kept {r.age()}{more}.\n\nOpen it?") != QMessageBox.Yes:
+                self, _tr("Unsaved work found"),
+                _tr("“{0}” was never saved to a file.\nLast kept {1}{2}.\n\nOpen it?", r.name, r.age(), more)) != QMessageBox.Yes:
             return
         try:
             pr = Project.from_json(r.text())
         except Exception as e:
-            QMessageBox.warning(self, "Could not reopen", f"That recovery file could not be read: {e}")
+            QMessageBox.warning(self, _tr("Could not reopen"), _tr("That recovery file could not be read: {0}", e))
             return
         self.project_path = ""
         self.load_project(pr, analyze=False)
         autosave.clear_recovery(r.path)
-        self.statusBar().showMessage("Recovered. Save it somewhere to keep it.", 8000)
+        self.statusBar().showMessage(_tr("Recovered. Save it somewhere to keep it."), 8000)
 
     def open_match_window(self):
         """The match window is its own thing; this is the only place the editor knows about it."""
@@ -693,7 +695,7 @@ class MainWindow(QMainWindow):
             with open(path, encoding="utf-8") as f:
                 pr = Project.from_json(f.read())
         except Exception as e:
-            QMessageBox.warning(self, "Could not open", f"{os.path.basename(path)}: {e}")
+            QMessageBox.warning(self, _tr("Could not open"), f"{os.path.basename(path)}: {e}")
             return
         self.project_path = path
         self.load_project(pr, analyze=False)
@@ -705,8 +707,8 @@ class MainWindow(QMainWindow):
             return
         if as_new or not self.project_path:
             name = self.project.tracks[0].shooter.name().replace(".", "").replace(" ", "_") or "stage"
-            f, _ = QFileDialog.getSaveFileName(self, "Save project", f"{name}.ipsc.json",
-                                               "IPSC analysis (*.ipsc.json)")
+            f, _ = QFileDialog.getSaveFileName(self, _tr("Save project"), f"{name}.ipsc.json",
+                                               _tr("IPSC analysis (*.ipsc.json)"))
             if not f:
                 return
             self.project_path = f
@@ -720,7 +722,7 @@ class MainWindow(QMainWindow):
             s.key = self._autosave_key()
             s.set_path(self.project_path)
             s.clean()
-        self.statusBar().showMessage(f"Saved {self.project_path}", 4000)
+        self.statusBar().showMessage(_tr("Saved {0}", self.project_path), 4000)
 
     def n_tracks(self):
         return 2 if self.project and self.project.mode == MODE_SBS else 1
@@ -745,14 +747,14 @@ class MainWindow(QMainWindow):
         self.view_box.blockSignals(True)
         self.view_box.clear()
         for i in range(n):
-            self.view_box.addItem(f"Edit: {pr.tracks[i].shooter.name()}", ("edit", i))
-        self.view_box.addItem("Final preview (as exported)", ("final",))
+            self.view_box.addItem(_tr("Edit: {0}", pr.tracks[i].shooter.name()), ("edit", i))
+        self.view_box.addItem(_tr("Final preview (as exported)"), ("final",))
         self.view_box.blockSignals(False)
         self.view = ("edit", 0)
         self.pos = 0.0
         self._update_enabled()
-        self.setWindowTitle(f"IPSC Shot Analyzer {__version__} {__stage__} – "
-                            f"{pr.stage_name or pr.tracks[0].shooter.name()}")
+        self.setWindowTitle(_tr("IPSC Shot Analyzer {0} {1} – {2}", __version__, __stage__,
+                                pr.stage_name or pr.tracks[0].shooter.name()))
         self.history = hist.History.from_blob(getattr(pr, "history", "") or "")
         self._pending = None
         self._update_history_actions()
@@ -768,7 +770,7 @@ class MainWindow(QMainWindow):
         def job(progress, cancel):
             out = {}
             for k, p in enumerate(paths):
-                progress(k / max(1, len(paths)), f"Reading audio: {os.path.basename(p)}")
+                progress(k / max(1, len(paths)), _tr("Reading audio: {0}", os.path.basename(p)))
                 a = load_audio(p)
                 out[p] = (a, envelope_ms(a), detect.bang_candidates(a))
             return out
@@ -788,7 +790,7 @@ class MainWindow(QMainWindow):
                 self.find_shooter(then=self._offer_analysis if heard else None)
             elif analyze:
                 self._offer_analysis()
-        self._run(job, done, "Loading…")
+        self._run(job, done, _tr("Loading…"))
 
     def _load_playback_audio(self):
         """Full-quality stereo copy for listening, decoded at the sound card's own rate (background)."""
@@ -835,38 +837,39 @@ class MainWindow(QMainWindow):
         """Ask instead of analysing automatically – and ask for the shot timer result, which is what
         tells the app where the stage ends (without it every later bang in the video would count)."""
         if not app_settings.get().ask_timer:          # Settings ▸ Detection
-            if QMessageBox.question(self, "Analyse video", "Find the start beep and shots now?") == QMessageBox.Yes:
+            if QMessageBox.question(self, _tr("Analyse video"), _tr("Find the start beep and shots now?")) == QMessageBox.Yes:
                 self.analyze(keep_beep=False)
             return
         from PySide6.QtWidgets import QDialog, QDialogButtonBox, QDoubleSpinBox, QFormLayout, QSpinBox
         n = self.n_tracks()
         tracks = self.project.tracks[:n]
         dlg = QDialog(self)
-        dlg.setWindowTitle("Analyse video")
+        dlg.setWindowTitle(_tr("Analyse video"))
         lay = QVBoxLayout(dlg)
-        intro = QLabel(f"Find the start beep and shots in the video{'s' if n > 1 else ''} now?<br><br>"
-                       "<b>Shot timer result</b> (recommended): the app then ignores everything after the "
-                       "stage's end and picks exactly the rounds fired, so shots from neighbouring bays "
-                       "and later noise can't be counted. Leave empty if you don't have it.")
+        intro = QLabel(_tr("Find the start beep and shots in the {0|video|videos} now?<br><br><b>Shot timer "
+                           "result</b> (recommended): the app then ignores everything after the stage's end "
+                           "and picks exactly the rounds fired, so shots from neighbouring bays and later "
+                           "noise can't be counted. Leave empty if you don't have it.",
+                           n))
         intro.setWordWrap(True)
         lay.addWidget(intro)
         rows = []
         for t in tracks:
-            box = QGroupBox(t.shooter.name() or "Shooter")
+            box = QGroupBox(t.shooter.name() or _tr("Shooter"))
             f = QFormLayout(box)
             tm = QDoubleSpinBox()
             tm.setRange(0, 999.99)
             tm.setDecimals(2)
             tm.setSuffix(" s")
-            tm.setSpecialValueText("not entered")
+            tm.setSpecialValueText(_tr("not entered"))
             tm.setValue(t.shooter.official_time)
             rd = QSpinBox()
             rd.setRange(0, 999)
-            rd.setSpecialValueText("not entered")
+            rd.setSpecialValueText(_tr("not entered"))
             rd.setValue(t.shooter.rounds_fired)
-            f.addRow("Time", tm)
-            f.addRow("Rounds fired", rd)
-            ssi_b = QPushButton("Fetch time from Shoot'n Score It…")
+            f.addRow(_tr("Time"), tm)
+            f.addRow(_tr("Rounds fired"), rd)
+            ssi_b = QPushButton(_tr("Fetch time from Shoot'n Score It…"))
 
             def fetch(_=False, t=t, tm=tm):
                 from .ssi_dialog import SSIImportDialog
@@ -880,19 +883,19 @@ class MainWindow(QMainWindow):
             lay.addWidget(box)
             rows.append((t, tm, rd))
         bb = QDialogButtonBox()
-        yes = bb.addButton("Analyse now", QDialogButtonBox.AcceptRole)
-        bb.addButton("Not now", QDialogButtonBox.RejectRole)
+        yes = bb.addButton(_tr("Analyse now"), QDialogButtonBox.AcceptRole)
+        bb.addButton(_tr("Not now"), QDialogButtonBox.RejectRole)
         yes.setDefault(True)
         bb.accepted.connect(dlg.accept)
         bb.rejected.connect(dlg.reject)
         lay.addWidget(bb)
         if not dlg.exec():
-            self.statusBar().showMessage("Not analysed – press 'Find beep + shots' when you're ready.", 8000)
+            self.statusBar().showMessage(_tr("Not analysed – press 'Find beep + shots' when you're ready."), 8000)
             return
         changed = [(t, tm.value(), rd.value()) for t, tm, rd in rows
                    if (tm.value(), rd.value()) != (t.shooter.official_time, t.shooter.rounds_fired)]
         if changed:
-            def f(_tr):
+            def f(_):
                 for t, tmv, rdv in changed:
                     t.shooter.official_time, t.shooter.rounds_fired = tmv, rdv
             self._edit(f)
@@ -900,7 +903,7 @@ class MainWindow(QMainWindow):
 
     # ============================================================== helpers
     def _run(self, fn, on_done, title, cancellable=False):
-        dlg = QProgressDialog(title, "Cancel" if cancellable else None, 0, 1000, self)
+        dlg = QProgressDialog(title, _tr("Cancel") if cancellable else None, 0, 1000, self)
         dlg.setWindowModality(Qt.WindowModal)
         dlg.setMinimumDuration(300)
         dlg.setAutoClose(True)
@@ -920,9 +923,9 @@ class MainWindow(QMainWindow):
             if "cancelled" in msg:
                 # Escape cancels a progress dialog, which is easy to do by accident. Say so, rather
                 # than leaving the person thinking it finished.
-                self.statusBar().showMessage("Cancelled. Nothing was written.", 6000)
+                self.statusBar().showMessage(_tr("Cancelled. Nothing was written."), 6000)
                 return
-            QMessageBox.critical(self, "Error", msg[:3000])
+            QMessageBox.critical(self, _tr("Error"), msg[:3000])
         w.done.connect(fin)
         w.failed.connect(fail)
         w.finished.connect(lambda: self.workers.remove(w) if w in self.workers else None)
@@ -942,7 +945,7 @@ class MainWindow(QMainWindow):
     def _edit(self, fn, refresh=True, manual=True):
         if not self.project:
             return
-        self.begin_edit("edit shots")
+        self.begin_edit(N_("edit shots"))
         fn(self.active_track())
         if manual:
             self._corrected(self.active_index())
@@ -999,7 +1002,7 @@ class MainWindow(QMainWindow):
             cand = learn.candidate_bangs(a, t.beep_time, end, min_split)
             times, y = learn.label_stage(cand, t.sorted_shots())
             X = learn.stage_features(fam, a, t.video_path, times, t.beep_time, t.gun_roi,
-                                     progress=lambda v, m="": progress((k + v) / len(jobs), "Learning: " + m))
+                                     progress=lambda v, m="": progress((k + v) / len(jobs), _tr("Learning: ") + m))
             out.append((t.learn_id, X, y, learn.shooter_key(t.shooter), t.hand_edited, t.shooter.name(), fam))
         return out
 
@@ -1023,12 +1026,12 @@ class MainWindow(QMainWindow):
         w = Worker(lambda progress, cancel: self._learn_compute(jobs, min_split), self)
         self._learn_worker = w
         self.workers.append(w)
-        self.ai_status.setText("Learning from your corrections…")
+        self.ai_status.setText(_tr("Learning from your corrections…"))
 
         def done(res):
             self._learn_store(res)
             names = ", ".join(r[5] for r in res)
-            self.statusBar().showMessage(f"AI learned from your corrections ({names}).", 5000)
+            self.statusBar().showMessage(_tr("AI learned from your corrections ({0}).", names), 5000)
 
         def finished():
             self._learn_worker = None
@@ -1037,7 +1040,7 @@ class MainWindow(QMainWindow):
             if self._learn_pending:
                 self._learn_timer.start()
         w.done.connect(done)
-        w.failed.connect(lambda msg: self.statusBar().showMessage("AI learning failed: " + str(msg)[:200], 8000))
+        w.failed.connect(lambda msg: self.statusBar().showMessage(_tr("AI learning failed: ") + str(msg)[:200], 8000))
         w.finished.connect(finished)
         w.start()
 
@@ -1050,7 +1053,7 @@ class MainWindow(QMainWindow):
         jobs = self._learn_jobs(idxs)
         if jobs:
             try:
-                self.statusBar().showMessage("Learning from your corrections…")
+                self.statusBar().showMessage(_tr("Learning from your corrections…"))
                 QApplication.processEvents()
                 self._learn_store(self._learn_compute(jobs, self.min_split.value() / 1000))
             except Exception:  # noqa: BLE001 – learning must never block closing
@@ -1097,13 +1100,13 @@ class MainWindow(QMainWindow):
         self._pending = None
         state = self.history.undo(self._state())
         if state is None:
-            self.statusBar().showMessage("Nothing left to undo.", 3000)
+            self.statusBar().showMessage(_tr("Nothing left to undo."), 3000)
             return
         label = self.history.redo_label()
         self._apply_state(state)
         self.touch()
         self._update_history_actions()
-        self.statusBar().showMessage(f"Undid {label}." if label else "Undone.", 3000)
+        self.statusBar().showMessage(_tr("Undid {0}.", _tr(label)) if label else _tr("Undone."), 3000)
 
     def redo(self):
         if not self.project:
@@ -1112,21 +1115,21 @@ class MainWindow(QMainWindow):
         label = self.history.redo_label()
         state = self.history.redo(self._state())
         if state is None:
-            self.statusBar().showMessage("Nothing to redo.", 3000)
+            self.statusBar().showMessage(_tr("Nothing to redo."), 3000)
             return
         self._apply_state(state)
         self.touch()
         self._update_history_actions()
-        self.statusBar().showMessage(f"Redid {label}." if label else "Redone.", 3000)
+        self.statusBar().showMessage(_tr("Redid {0}.", _tr(label)) if label else _tr("Redone."), 3000)
 
     def _update_history_actions(self):
         a, b = getattr(self, "act_undo", None), getattr(self, "act_redo", None)
         if a is not None:
             a.setEnabled(self.history.can_undo())
-            a.setText(f"Undo {self.history.undo_label()}".strip() if self.history.can_undo() else "Undo")
+            a.setText(_tr("Undo {0}", self.history.undo_label()).strip() if self.history.can_undo() else _tr("Undo"))
         if b is not None:
             b.setEnabled(self.history.can_redo())
-            b.setText(f"Redo {self.history.redo_label()}".strip() if self.history.can_redo() else "Redo")
+            b.setText(_tr("Redo {0}", self.history.redo_label()).strip() if self.history.can_redo() else _tr("Redo"))
 
     # ============================================================ analysis
     def analyze(self, keep_beep: bool):
@@ -1178,14 +1181,15 @@ class MainWindow(QMainWindow):
                     share[k] = v
                     progress(sum(share) / len(tracks), f"{t.shooter.name()}: {m}")
                 if a is None or a.size == 0:
-                    raise RuntimeError(f"No audio track found in {t.video_path}. Set beep and shots manually.")
+                    raise RuntimeError(_tr("No audio track found in {0}. Set beep and shots manually.",
+                                           t.video_path))
                 if not keep_beep or t.beep_time is None:
-                    prog(0.05, "finding start beep")
+                    prog(0.05, _tr("finding start beep"))
                     b = detect.detect_beep(a)
                     t.beep_time = b.time if b else None
                     t.stop_time = None
                 if t.beep_time is None:
-                    return t, "No start beep found – scrub to the beep and press B, then 'Re-detect shots'."
+                    return t, _tr("No start beep found – scrub to the beep and press B, then 'Re-detect shots'.")
                 t.rejected, t.rejected_by, t.rejected_why = [], "", []
 
                 def gate(times):
@@ -1200,7 +1204,7 @@ class MainWindow(QMainWindow):
                 if sh.official_time > 0 and model is not None:
                     # timer result known + trained AI: the bangs up to the official time, the N that look
                     # most like this shooter's shots (sound + gun movement) rather than simply the loudest
-                    prog(0.15, "matching shots to the shot timer (AI)")
+                    prog(0.15, _tr("matching shots to the shot timer (AI)"))
                     end = t.beep_time + sh.official_time + 0.08
                     cand = learn.candidate_bangs(a, t.beep_time, end, min_split)
                     X = learn.stage_features(fam, a, t.video_path, cand, t.beep_time, t.gun_roi,
@@ -1216,7 +1220,7 @@ class MainWindow(QMainWindow):
                     return t, None
                 if sh.official_time > 0:
                     # timer result known: only bangs up to the official time, and the N loudest
-                    prog(0.3, "matching shots to the shot timer")
+                    prog(0.3, _tr("matching shots to the shot timer"))
                     shots, rest = detect.pick_by_timer(a, t.beep_time, sh.official_time, sh.rounds_fired,
                                                        min_split=min_split)
                     t.rejected, t.rejected_why = rest, ["count"] * len(rest)
@@ -1224,7 +1228,7 @@ class MainWindow(QMainWindow):
                     finish(t, shots, [-1.0] * len(shots))
                     return t, None
                 if model is not None:
-                    prog(0.15, "finding bangs (AI)")
+                    prog(0.15, _tr("finding bangs (AI)"))
                     cand = gate(learn.candidate_bangs(a, t.beep_time, t.stop_time, min_split))
                     X = learn.stage_features(fam, a, t.video_path, cand, t.beep_time, t.gun_roi,
                                              progress=lambda v, m="": prog(0.2 + 0.8 * v, m + " (AI)"))
@@ -1237,11 +1241,11 @@ class MainWindow(QMainWindow):
                     t.rejected_by = "ai"
                     finish(t, shots, conf)
                     return t, None
-                prog(0.15, "finding shots")
+                prog(0.15, _tr("finding shots"))
                 shots = gate(detect.detect_shots(a, t.beep_time, t.stop_time, params))
                 conf = [-1.0] * len(shots)
                 if shots and use_recoil:
-                    prog(0.2, "checking gun recoil")
+                    prog(0.2, _tr("checking gun recoil"))
                     res = detect.recoil_check(t.video_path, shots, t.gun_roi,
                                               progress=lambda v, m="": prog(0.2 + 0.8 * v, m))
                     ok = detect.recoil_accept(res, strictness)
@@ -1267,7 +1271,7 @@ class MainWindow(QMainWindow):
                 return [f.result() for f in futs]
 
         def done(res):
-            self.begin_edit("analysis")
+            self.begin_edit(N_("analysis"))
             msgs = []
             for i, (t, msg) in zip(idxs, res):
                 t.hand_edited = False          # fresh detection; learning starts again when you correct it
@@ -1279,8 +1283,8 @@ class MainWindow(QMainWindow):
             self.timeline.zoom_to_course()
             self.goto_beep()
             if msgs:
-                QMessageBox.information(self, "Analysis", "\n".join(msgs))
-        self._run(job, done, "Analysing…", cancellable=False)
+                QMessageBox.information(self, _tr("Analysis"), "\n".join(msgs))
+        self._run(job, done, _tr("Analysing…"), cancellable=False)
 
     # =============================================================== AI learning
     def _update_ai_status(self):
@@ -1291,20 +1295,20 @@ class MainWindow(QMainWindow):
         st = app_settings.get()
         bits = []
         if not st.use_ai:
-            bits.append("AI shot model off")
+            bits.append(_tr("AI shot model off"))
         elif self.brain is None:
-            bits.append("AI learning unavailable")
+            bits.append(_tr("AI learning unavailable"))
         else:
             tr = self.active_track()
             fam = learn.family_for_camera(camera_of(self.project, tr)) if tr else "hud"
             full = self.brain.status(fam, learn.shooter_key(tr.shooter) if tr else "")
-            bits.append("AI shot model active" if "active" in full.lower() else "AI shot model still learning")
+            bits.append(_tr("AI shot model active") if "active" in full.lower() else _tr("AI shot model still learning"))
             self.ai_status.setToolTip(full)
         if self.project.mode == MODE_HUD and st.recoil_check:
-            bits.append("recoil check on")
+            bits.append(_tr("recoil check on"))
         if self.project.mode != MODE_HUD and st.require_visual:
-            bits.append("visual confirmation on")
-        self.ai_status.setText(" · ".join(bits) + "  <a href='s' style='color:#c9a96e'>Settings…</a>")
+            bits.append(_tr("visual confirmation on"))
+        self.ai_status.setText(" · ".join(bits) + _tr("  <a href='s' style='color:#c9a96e'>Settings…</a>"))
 
     def open_settings(self, page: str = "General"):
         from .settings_dialog import SettingsDialog
@@ -1356,7 +1360,7 @@ class MainWindow(QMainWindow):
         jobs = self._learn_jobs(idxs)
         if not jobs:
             if not silent:
-                QMessageBox.information(self, "Teach AI", "Set the beep and correct the shots first (at least 3 shots).")
+                QMessageBox.information(self, _tr("Teach AI"), _tr("Set the beep and correct the shots first (at least 3 shots)."))
             return
         min_split = self.min_split.value() / 1000
 
@@ -1367,11 +1371,11 @@ class MainWindow(QMainWindow):
             self._learn_store(res)
             tr = self.active_track()
             fam = jobs[0][2]
-            msg = "Learned from this stage. " + self.brain.status(fam, learn.shooter_key(tr.shooter) if tr else "")
+            msg = _tr("Learned from this stage. ") + self.brain.status(fam, learn.shooter_key(tr.shooter) if tr else "")
             if silent:
                 self.statusBar().showMessage(msg, 10000)
             else:
-                QMessageBox.information(self, "Teach AI", msg)
+                QMessageBox.information(self, _tr("Teach AI"), msg)
         if silent:
             w = Worker(job, self)
             self.workers.append(w)
@@ -1379,12 +1383,12 @@ class MainWindow(QMainWindow):
             w.finished.connect(lambda: self.workers.remove(w) if w in self.workers else None)
             w.start()
         else:
-            self._run(job, done, "Learning from this stage…")
+            self._run(job, done, _tr("Learning from this stage…"))
 
     def reset_ai(self):
         if self.brain is None:
             return
-        if QMessageBox.question(self, "Reset AI", "Forget everything the AI has learned from your stages?") \
+        if QMessageBox.question(self, _tr("Reset AI"), _tr("Forget everything the AI has learned from your stages?")) \
                 == QMessageBox.Yes:
             self.brain.forget()
             self._update_ai_status()
@@ -1412,14 +1416,14 @@ class MainWindow(QMainWindow):
         if register.cached(p1, p2) is not None or getattr(self, "_aligning", None) == (p1, p2):
             return
         self._aligning = (p1, p2)
-        self.statusBar().showMessage("Lining up the two bays…")
+        self.statusBar().showMessage(_tr("Lining up the two bays…"))
         w = Worker(lambda progress, cancel: register.align(p1, p2, progress), self)
         self.workers.append(w)
 
         def done(al):
             self._aligning = None
-            self.statusBar().showMessage(f"Bays lined up ({al.inliers} matching points, "
-                                         f"{al.residual_px:.1f} px).", 8000)
+            self.statusBar().showMessage(_tr("Bays lined up ({0} matching points, {1:.1f} px).", al.inliers,
+                                             al.residual_px), 8000)
             if self.project is pr:
                 self.render()
                 self._analysis_reload()
@@ -1427,10 +1431,10 @@ class MainWindow(QMainWindow):
         def failed(msg):
             self._aligning = None
             self._analysis_reload()
-            box = QMessageBox(QMessageBox.Warning, "Two shooters",
-                              "Couldn't line up the two bays, so the ghost overlay isn't aligned and positions can't be "
+            box = QMessageBox(QMessageBox.Warning, _tr("Two shooters"),
+                              _tr("Couldn't line up the two bays, so the ghost overlay isn't aligned and positions can't be "
                               "compared.\n\n"
-                              "Both videos must show the same bay from a similar viewpoint.\n\n"
+                              "Both videos must show the same bay from a similar viewpoint.\n\n")
                               + msg.split("\n")[0], QMessageBox.Ok, self)
             box.setModal(False)
             box.setAttribute(Qt.WA_DeleteOnClose)
@@ -1480,7 +1484,7 @@ class MainWindow(QMainWindow):
             def step(v, m=""):
                 if cancel():
                     raise RuntimeError("cancelled")
-                progress(v, "Looking for everybody who moves")
+                progress(v, _tr("Looking for everybody who moves"))
             crowd = {}
             who = autofind.fastest(path, 0.0, dur, progress=step, crowd=crowd)
             crowd["near"] = who["at"] if who else dur / 2
@@ -1489,14 +1493,14 @@ class MainWindow(QMainWindow):
         def done(crowd):
             self._crowd[path] = crowd
             self._start_picking(path)
-        self._run(job, done, "Looking for everybody who moves…", cancellable=True)
+        self._run(job, done, _tr("Looking for everybody who moves…"), cancellable=True)
 
     def _start_picking(self, path):
         t = self.active_track()
         if t is None or t.video_path != path:
             return
         crowd = self._crowd[path]
-        self.video.set_pick_mode(True, [], "Looking for people…")
+        self.video.set_pick_mode(True, [], _tr("Looking for people…"))
         self.video.setFocus()
         # Where the line is broken, the question is about right here. Otherwise start where there
         # are the most people to choose between.
@@ -1522,8 +1526,8 @@ class MainWindow(QMainWindow):
                 return                                  # they have moved on since
             self._pick_at = at
             self.video.set_pick_mode(True, [q["box"] for q in found],
-                                     "Click the shooter. Not here? Move to another moment. (Esc to cancel)"
-                                     if found else "Nobody found here. Move to another moment. (Esc to cancel)")
+                                     _tr("Click the shooter. Not here? Move to another moment. (Esc to cancel)")
+                                     if found else _tr("Nobody found here. Move to another moment. (Esc to cancel)"))
         w.done.connect(done)
         w.failed.connect(lambda msg: applog.error("looking for people: %s", msg[:500]))
         w.finished.connect(lambda: self.workers.remove(w) if w in self.workers else None)
@@ -1533,7 +1537,7 @@ class MainWindow(QMainWindow):
         """The playhead moved while choosing: the old boxes are wrong now."""
         if self.video.pick_mode:
             self._picking += 1
-            self.video.set_pick_mode(True, [], "Looking for people…")
+            self.video.set_pick_mode(True, [], _tr("Looking for people…"))
             self._pick_timer.start()
 
     def _pick_done(self):
@@ -1672,13 +1676,13 @@ class MainWindow(QMainWindow):
                 self._crowd[path] = crowd
             if not pts and auto:
                 QMessageBox.information(
-                    self, "Find shooter",
-                    "That person could not be followed. Try another moment, where they are in plain view."
+                    self, _tr("Find shooter"),
+                    _tr("That person could not be followed. Try another moment, where they are in plain view.")
                     if picked else
-                    "Couldn't pick out the shooter in this clip: "
-                    + ("nobody who can be recognised as a person runs in it, or the camera moves too much."
-                       if not found_at else "the fastest-moving person was lost straight away.")
-                    + "\n\nPress 'Identify shooter' and click the shooter instead.")
+                    _tr("Couldn't pick out the shooter in this clip: ")
+                    + (_tr("nobody who can be recognised as a person runs in it, or the camera moves too much.")
+                       if not found_at else _tr("the fastest-moving person was lost straight away."))
+                    + _tr("\n\nPress 'Identify shooter' and click the shooter instead."))
                 if then:
                     then()
                 return
@@ -1690,13 +1694,14 @@ class MainWindow(QMainWindow):
                             seed_box, t_seed, lo, hi, path)
                 small = seed_box[2] < 0.01 or seed_box[3] < 0.02
                 QMessageBox.information(
-                    self, "Tracking",
-                    ("Couldn't follow the shooter from that box.\n\n"
-                     + ("The box was very small, so there was little to recognise them by. Try drawing "
-                        "it round the whole body.\n\n" if small else
-                        "Try a moment where they stand clear of the RO and others.\n\n"))
-                    + f"Looked between {lo:.1f} s and {hi:.1f} s, from {t_seed:.1f} s. If this keeps "
-                      "happening, turn on verbose logging under Help and send the log.")
+                    self, _tr("Tracking"),
+                    (_tr("Couldn't follow the shooter from that box.\n\n")
+                     + (_tr("The box was very small, so there was little to recognise them by. Try drawing "
+                        "it round the whole body.\n\n") if small else
+                        _tr("Try a moment where they stand clear of the RO and others.\n\n")))
+                    + _tr("Looked between {0:.1f} s and {1:.1f} s, from {2:.1f} s. If this keeps happening, "
+                          "turn on verbose logging under Help and send the log.", lo, hi,
+                          t_seed))
                 return
 
             def apply(tr):
@@ -1720,12 +1725,13 @@ class MainWindow(QMainWindow):
                     self._guessed_start[path] = max(0.0, start - 0.2)
                     tr.beep_time = max(0.0, start - 0.2)
             self._edit(apply)
-            msg = f"Shooter traced from {pts[0][0]:.1f} s to {pts[-1][0]:.1f} s."
+            msg = _tr("Shooter traced from {0:.1f} s to {1:.1f} s.", pts[0][0], pts[-1][0])
             now = self.active_track()
-            stops = f", with {len(now.trace_stops)} stops" if now is not None and now.trace_stops else ""
-            msg = (f"Followed the {'person you picked' if picked else 'fastest-moving person'}, from "
-                   f"{pts[0][0]:.1f} s to {pts[-1][0]:.1f} s{stops}."
-                   + ("" if picked else " Not the shooter? Press 'Identify shooter' and click the right person."))
+            stops = _tr(", with {0} stops", len(now.trace_stops)) if now is not None and now.trace_stops else ""
+            msg = (_tr("Followed the {0}, from {1:.1f} s to {2:.1f} s{3}.",
+                       _tr('person you picked') if picked else _tr('fastest-moving person'), pts[0][0], pts[-1][0],
+                       stops)
+                   + ("" if picked else _tr(" Not the shooter? Press 'Identify shooter' and click the right person.")))
             if by == follow.BY and now is not None and now.trace:
                 holes = [q for q in follow.breaks(now.trace) if q[1] - q[0] > follow.BRIDGE]
                 if now.trace[0][0] > lo + 1.0:
@@ -1733,21 +1739,21 @@ class MainWindow(QMainWindow):
                 if now.trace[-1][0] < hi - 1.0:
                     holes.append((now.trace[-1][0], hi))
                 if holes:
-                    msg += (" Not found " + ", ".join(f"{a:.1f}–{b:.1f} s" for a, b in holes[:4])
-                            + ": the line is broken there. Move there, press 'Identify shooter' "
-                              "and click them to fill it in.")
+                    msg += (_tr(" Not found ") + ", ".join(f"{a:.1f}–{b:.1f} s" for a, b in holes[:4])
+                            + _tr(": the line is broken there. Move there, press 'Identify shooter' "
+                              "and click them to fill it in."))
             if start is not None and need_start:
-                msg += (f"\n\nNo start beep in this video, so the start signal was set from the shooter's first "
-                        f"movement at {start:.2f} s (start = {max(0.0, start - 0.2):.2f} s). Check it: scrub to "
-                        "the moment and press B to correct.")
-                box = QMessageBox(QMessageBox.Information, "Tracking", msg, QMessageBox.Ok, self)
+                msg += (_tr("\n\nNo start beep in this video, so the start signal was set from the shooter's "
+                            "first movement at {0:.2f} s (start = {1:.2f} s). Check it: scrub to the moment "
+                            "and press B to correct.", start, max(0.0, start - 0.2)))
+                box = QMessageBox(QMessageBox.Information, _tr("Tracking"), msg, QMessageBox.Ok, self)
                 box.setModal(False)
                 box.setAttribute(Qt.WA_DeleteOnClose)
                 box.show()
             self.statusBar().showMessage(msg.replace("\n\n", " "), 20000 if auto else 10000)
             if then:
                 then()
-        self._run(job, done, "Tracking the shooter (top-down)…", cancellable=True)
+        self._run(job, done, _tr("Tracking the shooter (top-down)…"), cancellable=True)
 
     # =========================================================== tracking
     def start_gun_box(self):
@@ -1757,7 +1763,7 @@ class MainWindow(QMainWindow):
         if self.view[0] != "edit":
             self.view_box.setCurrentIndex(0)
         self.stop_play()
-        self.video.set_box_mode(True, "Drag a box around the gun and hands (Esc to cancel)")
+        self.video.set_box_mode(True, _tr("Drag a box around the gun and hands (Esc to cancel)"))
         self.video.setFocus()
 
     def reset_gun_area(self):
@@ -1816,7 +1822,7 @@ class MainWindow(QMainWindow):
         if tr is None:
             return
         if tr.beep_time is None or not (tr.shots or tr.rejected):
-            return QMessageBox.information(self, "Review bangs", "Analyse the video first (or set the beep).")
+            return QMessageBox.information(self, _tr("Review bangs"), _tr("Analyse the video first (or set the beep)."))
         from .review import ReviewDialog
         self.stop_play()
         i = self.active_index()
@@ -1836,9 +1842,9 @@ class MainWindow(QMainWindow):
         if tr is None or not (tr.shots or tr.rejected):
             return
         n = len(tr.sorted_shots())
-        if QMessageBox.question(self, "Clear all shots",
-                                f"Remove all {n} shots for {tr.shooter.name()}?\n\n"
-                                "The start beep is kept. You can undo with Ctrl+Z.") != QMessageBox.Yes:
+        if QMessageBox.question(self, _tr("Clear all shots"),
+                                _tr("Remove all {0} shots for {1}?\n\nThe start beep is kept. You can undo "
+                                    "with Ctrl+Z.", n, tr.shooter.name())) != QMessageBox.Yes:
             return
 
         def f(t):
@@ -1883,16 +1889,16 @@ class MainWindow(QMainWindow):
         """You know the right time (shot timer): store it, find your last shot, check it against the beep."""
         tr = self.active_track()
         if tr is None or self.view[0] != "edit":
-            return QMessageBox.information(self, "Correct time", "Choose a shooter's edit view first.")
+            return QMessageBox.information(self, _tr("Correct time"), _tr("Choose a shooter's edit view first."))
         if tr.beep_time is None:
-            return QMessageBox.information(self, "Correct time", "Set the start beep first (B).")
+            return QMessageBox.information(self, _tr("Correct time"), _tr("Set the start beep first (B)."))
         from PySide6.QtWidgets import QDialog, QDialogButtonBox, QDoubleSpinBox, QFormLayout
         self.stop_play()
         d = QDialog(self)
-        d.setWindowTitle("Correct time")
+        d.setWindowTitle(_tr("Correct time"))
         f = QFormLayout(d)
-        info = QLabel(f"The app measures <b>{tr.final_time():.2f} s</b> from the beep to the last shot. "
-                      "Enter the time you know is right (e.g. from the shot timer).")
+        info = QLabel(_tr("The app measures <b>{0:.2f} s</b> from the beep to the last shot. Enter the time "
+                          "you know is right (e.g. from the shot timer).", tr.final_time()))
         info.setWordWrap(True)
         f.addRow(info)
         sp = QDoubleSpinBox()
@@ -1900,7 +1906,7 @@ class MainWindow(QMainWindow):
         sp.setDecimals(2)
         sp.setSuffix(" s")
         sp.setValue(tr.shooter.official_time if tr.shooter.official_time > 0 else round(tr.final_time(), 2) or 1.0)
-        f.addRow("Correct time", sp)
+        f.addRow(_tr("Correct time"), sp)
         bb = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
         bb.accepted.connect(d.accept)
         bb.rejected.connect(d.reject)
@@ -1918,9 +1924,9 @@ class MainWindow(QMainWindow):
 
     def _ask_last_shot(self, T):
         self._pick_last = T
-        self.pick_banner.setText("Click on the timeline where your LAST shot is (or put the playhead there and "
-                                 f"press L). The app then measures beep → last shot against your {T:.2f} s. "
-                                 "Esc cancels.")
+        self.pick_banner.setText(_tr("Click on the timeline where your LAST shot is (or put the playhead "
+                                     "there and press L). The app then measures beep → last shot against "
+                                     "your {0:.2f} s. Esc cancels.", T))
         self.pick_banner.show()
         tr = self.active_track()
         guess = tr.beep_time + T                # show the area where it should be
@@ -1965,47 +1971,48 @@ class MainWindow(QMainWindow):
         measured = last - tr.beep_time
         diff = measured - T
         if measured <= 0:
-            QMessageBox.warning(self, "Correct time", "That point is before the beep – mark the last shot again.")
+            QMessageBox.warning(self, _tr("Correct time"), _tr("That point is before the beep – mark the last shot again."))
             return self._ask_last_shot(T)
         if abs(diff) <= 0.015:
             self._apply_time(T, last)
-            self.statusBar().showMessage(f"✓ Beep → last shot = {measured:.3f} s, matches your {T:.2f} s. "
-                                         "Course of fire set.", 8000)
+            self.statusBar().showMessage(_tr("✓ Beep → last shot = {0:.3f} s, matches your {1:.2f} s. Course "
+                                             "of fire set.", measured, T), 8000)
             return
         # a bang exactly where the timer says the run ended? (timer stopped on another noise)
         at_T = self._nearest_bang(tr, tr.beep_time + T, window=0.05)
         other = at_T if abs(at_T - (tr.beep_time + T)) <= 0.05 and abs(at_T - last) > 0.03 else None
         box = QMessageBox(self)
-        box.setWindowTitle("Time doesn't match")
+        box.setWindowTitle(_tr("Time doesn't match"))
         box.setIcon(QMessageBox.Question)
-        box.setText(f"Beep → your last shot (the bang at {last:.3f} s, nearest to where you marked) "
-                    f"= <b>{measured:.3f} s</b>.<br>Your time: <b>{T:.2f} s</b> "
-                    f"(difference {diff:+.3f} s).<br><br>Which is right?")
+        box.setText(_tr("Beep → your last shot (the bang at {0:.3f} s, nearest to where you marked) = "
+                        "<b>{1:.3f} s</b>.<br>Your time: <b>{2:.2f} s</b> (difference {3:+.3f} "
+                        "s).<br><br>Which is right?", last, measured, T, diff))
         new_beep = last - T
-        b_beep = box.addButton(f"Move the beep ({tr.beep_time:.3f} → {new_beep:.3f} s)", QMessageBox.AcceptRole)
-        b_other = box.addButton(f"Last shot is the bang at {other:.3f} s", QMessageBox.AcceptRole) if other else None
-        b_keep = box.addButton("Keep both – use my time as the result", QMessageBox.AcceptRole)
-        b_again = box.addButton("Mark the last shot again", QMessageBox.ActionRole)
+        b_beep = box.addButton(_tr("Move the beep ({0:.3f} → {1:.3f} s)", tr.beep_time, new_beep), QMessageBox.AcceptRole)
+        b_other = box.addButton(_tr("Last shot is the bang at {0:.3f} s", other), QMessageBox.AcceptRole) if other else None
+        b_keep = box.addButton(_tr("Keep both – use my time as the result"), QMessageBox.AcceptRole)
+        b_again = box.addButton(_tr("Mark the last shot again"), QMessageBox.ActionRole)
         box.addButton(QMessageBox.Cancel)
         if other:
-            box.setInformativeText(f"There is a bang {other - tr.beep_time:.2f} s after the beep (at {other:.3f} s) – "
-                                   "your timer may have stopped on it.")
+            box.setInformativeText(_tr("There is a bang {0:.2f} s after the beep (at {1:.3f} s) – your timer "
+                                       "may have stopped on it.",
+                                       other - tr.beep_time, other))
         else:
-            box.setInformativeText("If the beep was found in the wrong place, move it. If the timer stopped "
-                                   "on another noise, keep both.")
+            box.setInformativeText(_tr("If the beep was found in the wrong place, move it. If the timer stopped "
+                                   "on another noise, keep both."))
         box.exec()
         c = box.clickedButton()
         if c is b_beep:
             self._apply_time(T, last, beep=new_beep)
-            self.statusBar().showMessage(f"Beep moved to {new_beep:.3f} s: beep → last shot = {T:.2f} s.", 8000)
+            self.statusBar().showMessage(_tr("Beep moved to {0:.3f} s: beep → last shot = {1:.2f} s.", new_beep, T), 8000)
         elif b_other is not None and c is b_other:
             self._apply_time(T, other)
-            self.statusBar().showMessage(f"Last shot at {other:.3f} s: beep → last shot = "
-                                         f"{other - tr.beep_time:.3f} s.", 8000)
+            self.statusBar().showMessage(_tr("Last shot at {0:.3f} s: beep → last shot = {1:.3f} s.", other,
+                                             other - tr.beep_time), 8000)
         elif c is b_keep:
             self._apply_time(T, last)
-            self.statusBar().showMessage(f"Last shot at {last:.3f} s ({measured:.3f} s); result uses your "
-                                         f"{T:.2f} s.", 8000)
+            self.statusBar().showMessage(_tr("Last shot at {0:.3f} s ({1:.3f} s); result uses your {2:.2f} s.",
+                                             last, measured, T), 8000)
         elif c is b_again:
             self._ask_last_shot(T)
 
@@ -2078,7 +2085,7 @@ class MainWindow(QMainWindow):
             return
         self.score_panel.set_tracks(self.project.tracks[:self.n_tracks()], self.project.sport)
         self.timeline.set_markers(tr.beep_time, tr.shots, tr.shot_conf, tr.stop_time, self.selected, tr.rejected,
-                                  [REJECT_LABEL.get(w, "✕ ignored") for w in self._why(tr)])
+                                  [REJECT_LABEL.get(w, _tr("✕ ignored")) for w in self._why(tr)])
         self.seekbar.set_markers(tr.beep_time, tr.sorted_shots(), tr.stop_time)
         self._update_ai_status()
         valid = tr.sorted_shots()
@@ -2100,53 +2107,59 @@ class MainWindow(QMainWindow):
             self.table.clearSelection()
         sh = tr.shooter
         lines = []
-        lines.append(f"<b>{sh.name()}</b> – beep at "
-                     + (f"{tr.beep_time:.3f} s" if tr.beep_time is not None else "<span style='color:#f66'>not set</span>"))
-        lines.append(f"Shots: <b>{len(valid)}</b> · Time: <b>{tr.result_time():.2f} s</b>"
-                     + (" (shot timer)" if sh.official_time > 0 else "") + " · "
-                     + (f"HF: <b>{tr.hit_factor():.4f}</b>" if scoring.is_hit_factor(self.project.sport) else
-                      f"IDPA final: <b>{scoring.final_score(tr, 'IDPA'):.2f} s</b>")
-                     + (" · cut-off set" if tr.stop_time is not None else ""))
+        lines.append(_tr("<b>{0}</b> – beep at ", sh.name())
+                     + (f"{tr.beep_time:.3f} s" if tr.beep_time is not None else _tr("<span style='color:#f66'>not set</span>")))
+        lines.append(_tr("Shots: <b>{0}</b> · Time: <b>{1:.2f} s</b>", len(valid), tr.result_time())
+                     + (_tr(" (shot timer)") if sh.official_time > 0 else "") + " · "
+                     + (_tr("HF: <b>{0:.4f}</b>", tr.hit_factor()) if scoring.is_hit_factor(self.project.sport) else
+                      _tr("IDPA final: <b>{0:.2f} s</b>", scoring.final_score(tr, 'IDPA')))
+                     + (_tr(" · cut-off set") if tr.stop_time is not None else ""))
         if sh.scored_rounds and len(valid) < sh.scored_rounds:
-            lines.append(f"<span style='color:#fb3'>⚠ Fewer shots detected ({len(valid)}) than scored A+C+D+M "
-                         f"({sh.scored_rounds}). Raise sensitivity or add the missing shots.</span>")
+            lines.append(_tr("<span style='color:#fb3'>⚠ Fewer shots detected ({0}) than scored A+C+D+M "
+                             "({1}). Raise sensitivity or add the missing shots.</span>",
+                             len(valid), sh.scored_rounds))
         if sh.official_time <= 0 and tr.stop_time is None and tr.beep_time is not None and valid:
-            lines.append("<span style='color:#fb3'>⚠ The app doesn't know where the stage ends, so bangs up to the "
+            lines.append(_tr("<span style='color:#fb3'>⚠ The app doesn't know where the stage ends, so bangs up to the "
                          "end of the video can count (e.g. neighbouring bays, unloading). Enter the shot timer "
                          "time (Stage setup, or fetch it from Shoot'n Score It), or press L at your last "
-                         "shot.</span>")
+                         "shot.</span>"))
         if sh.official_time > 0 and valid and tr.beep_time is not None:
             last = tr.sorted_shots()[-1] - tr.beep_time if tr.sorted_shots() else tr.final_time()
             diff = sh.official_time - last
             if abs(diff) > 0.05:
-                hint = ("the timer probably stopped on a later bang (e.g. a neighbouring bay) – or a shot is "
-                        "missing at the end") if diff > 0 else "check the beep and the last shot"
-                lines.append(f"<span style='color:#fb3'>Shot timer {sh.official_time:.2f} s, last shot here "
-                             f"{last:.2f} s ({-diff:+.2f} s): {hint}.</span>")
+                hint = (_tr("the timer probably stopped on a later bang (e.g. a neighbouring bay) – or a shot is "
+                        "missing at the end")) if diff > 0 else _tr("check the beep and the last shot")
+                lines.append(_tr("<span style='color:#fb3'>Shot timer {0:.2f} s, last shot here {1:.2f} s "
+                                 "({2:+.2f} s): {3}.</span>", sh.official_time, last,
+                                 -diff, hint))
             else:
-                lines.append(f"<span style='color:#7c7'>✓ Matches the shot timer ({sh.official_time:.2f} s).</span>")
+                lines.append(_tr("<span style='color:#7c7'>✓ Matches the shot timer ({0:.2f} s).</span>",
+                                 sh.official_time))
         fast = [(b, b - a_) for a_, b in zip(valid, valid[1:]) if b - a_ < self.min_split.value() / 1000]
         if fast:
             where = ", ".join(f"{b - (tr.beep_time or 0):.2f} s ({d:.2f})" for b, d in fast[:4])
-            lines.append(f"<span style='color:#fb3'>⚠ Split faster than {self.min_split.value() / 1000:.2f} s at "
-                         f"{where} – probably an echo, not a shot.</span>")
+            lines.append(_tr("<span style='color:#fb3'>⚠ Split faster than {0:.2f} s at {1} – probably an "
+                             "echo, not a shot.</span>", self.min_split.value() / 1000,
+                             where))
         if sh.rounds_fired and len(valid) != sh.rounds_fired:
-            lines.append(f"<span style='color:#fb3'>{len(valid)} shots marked, {sh.rounds_fired} rounds fired.</span>")
+            lines.append(_tr("<span style='color:#fb3'>{0} shots marked, {1} rounds fired.</span>", len(valid),
+                             sh.rounds_fired))
         if tr.rejected:
             whys = self._why(tr)
-            parts = [f"{whys.count(k)} {txt}" for k, txt in (("quiet", "much quieter than your shots"),
-                                                               ("recoil", "loud but no gun recoil"),
-                                                               ("ai", "judged not yours by the AI"),
-                                                               ("count", "quieter than your counted shots"),
-                                                               ("review", "marked not a shot by you"),
-                                                               ("echo", "echoes / too close to a shot"))
+            parts = [f"{whys.count(k)} {txt}" for k, txt in (("quiet", _tr("much quieter than your shots")),
+                                                               ("recoil", _tr("loud but no gun recoil")),
+                                                               ("ai", _tr("judged not yours by the AI")),
+                                                               ("count", _tr("quieter than your counted shots")),
+                                                               ("review", _tr("marked not a shot by you")),
+                                                               ("echo", _tr("echoes / too close to a shot")))
                      if whys.count(k)]
-            lines.append(f"<span style='color:#9ab'>Ignored bangs: {', '.join(parts)} "
-                         "(dashed grey on the timeline). Double-click one to count it as a shot.</span>")
+            lines.append(_tr("<span style='color:#9ab'>Ignored bangs: {0} (dashed grey on the timeline). "
+                             "Double-click one to count it as a shot.</span>",
+                             ', '.join(parts)))
         weak = sum(1 for s in valid if 0 <= tr.conf_for(s) < 0.25)
         if weak:
-            lines.append(f"<span style='color:#fb3'>{weak} shot(s) not visually confirmed (orange on timeline) – "
-                         "check them.</span>")
+            lines.append(_tr("<span style='color:#fb3'>{0} shot(s) not visually confirmed (orange on "
+                             "timeline) – check them.</span>", weak))
         self.summary.setText("<br>".join(lines))
         if render:
             self.render()
@@ -2241,7 +2254,7 @@ class MainWindow(QMainWindow):
             tr = self.project.tracks[i]
             frame = self._frame(i, self.pos)
             img = compose_edit_view(tr, i, frame, self.pos, self.project, self._preview_cap())
-            since = f"{self.pos - tr.beep_time:+.3f} s from beep" if tr.beep_time is not None else ""
+            since = _tr("{0:+.3f} s from beep", self.pos - tr.beep_time) if tr.beep_time is not None else ""
             self.time_lbl.setText(f"{self.pos:8.3f} s  {since}")
             self.timeline.set_playhead(self.pos)
             self.seekbar.set_playhead(self.pos, (self.timeline.v0, self.timeline.v1))
@@ -2252,7 +2265,7 @@ class MainWindow(QMainWindow):
             frames = [self._frame(i, self.composer.src_time(i, ta)) for i in range(len(self.readers))]
             scale = self._preview_scale()
             img = self.composer.compose(tau, frames, scale)
-            self.time_lbl.setText(f"{tau:+.3f} s from beep")
+            self.time_lbl.setText(_tr("{0:+.3f} s from beep", tau))
             self.timeline.set_playhead(self.composer.src_time(0, tau))
             self.seekbar.set_playhead(self.composer.src_time(0, tau), (self.timeline.v0, self.timeline.v1))
         self.video.set_image(img)
@@ -2338,7 +2351,7 @@ class MainWindow(QMainWindow):
             if self.pos >= hi - 0.05:
                 self.pos = lo
             self.playing = True
-            self.btn_play.setText("❚❚ Pause")
+            self.btn_play.setText(_tr("❚❚ Pause"))
             if not (self.streams and self._paused == (self.view, self.pos)
                     and self._stream_widths == self._preview_widths()):
                 self._start_streams()       # otherwise: carry on with the parked decoders
@@ -2350,7 +2363,7 @@ class MainWindow(QMainWindow):
         self._loop = None
         self.playing = False
         self.timer.stop()
-        self.btn_play.setText("▶ Play")
+        self.btn_play.setText(_tr("▶ Play"))
         self.sound.stop()
         # keep the decoders parked at this point: pressing play again continues instantly,
         # and the paused picture is the frame already on screen (no decoding needed)
@@ -2361,7 +2374,7 @@ class MainWindow(QMainWindow):
         if self.playing:                       # keep the picture where it is at the old speed
             self.pos = self._play_p0 + (time.perf_counter() - self._play_t0) * self.speed
         self.speed = float(v)
-        self.statusBar().showMessage(f"Playback speed {v * 100:g} %", 1500)
+        self.statusBar().showMessage(_tr("Playback speed {0:g} %", v * 100), 1500)
         if self.playing:                       # carry on from here at the new speed
             self._play_t0, self._play_p0 = time.perf_counter(), self.pos
             self._sync_audio()
@@ -2377,7 +2390,7 @@ class MainWindow(QMainWindow):
         tr = self.active_track() if self.view[0] == "edit" else self.project.tracks[0]
         bangs = self.bangs.get(tr.video_path)
         if bangs is None or not len(bangs):
-            self.statusBar().showMessage("No bangs found in the sound.", 3000)
+            self.statusBar().showMessage(_tr("No bangs found in the sound."), 3000)
             return
         self.stop_play()
         now = self._active_src_time() if self.view[0] == "edit" else self.composer.src_time(0, self.pos)
@@ -2388,7 +2401,7 @@ class MainWindow(QMainWindow):
             prv = bangs[bangs < now - 0.004]
             t = float(prv[-1]) if prv.size else None
         if t is None:
-            self.statusBar().showMessage("No more bangs that way.", 2000)
+            self.statusBar().showMessage(_tr("No more bangs that way."), 2000)
             return
         self.seek_src(t)
         if self.view[0] == "edit":             # land on a shot? select it so Z/X/Delete act on it
@@ -2399,8 +2412,8 @@ class MainWindow(QMainWindow):
                 self.selected = -1
                 self.refresh(render=False)
         beep = tr.beep_time
-        msg = f"Bang at {t:.3f} s" + (f" ({t - beep:+.3f} s from beep)" if beep is not None else "")
-        self.statusBar().showMessage(msg + " – S adds it as a shot, P replays it", 4000)
+        msg = _tr("Bang at {0:.3f} s", t) + (_tr(" ({0:+.3f} s from beep)", t - beep) if beep is not None else "")
+        self.statusBar().showMessage(msg + _tr(" – S adds it as a shot, P replays it"), 4000)
 
     def play_around(self):
         """Replay 0.5 s either side of the selected shot (or the playhead) at the chosen speed, then return."""
@@ -2441,12 +2454,12 @@ class MainWindow(QMainWindow):
                        for i, t in enumerate(tracks)]
             limit = max(0.0, self.composer.tau_range()[1] - self.pos)
         if not any(src[0] is not None and src[0].size for src in sources):
-            self.statusBar().showMessage("No sound yet: the video's audio is still being read.", 4000)
+            self.statusBar().showMessage(_tr("No sound yet: the video's audio is still being read."), 4000)
         self.sound.start(sources, limit, self.speed)
         if self.sound.error and not getattr(self, "_sound_warned", False):
             self._sound_warned = True
-            box = QMessageBox(QMessageBox.Warning, "No sound",
-                              f"{self.sound.error}\n\nHelp ▸ Test sound shows details.", QMessageBox.Ok, self)
+            box = QMessageBox(QMessageBox.Warning, _tr("No sound"),
+                              _tr("{0}\n\nHelp ▸ Test sound shows details.", self.sound.error), QMessageBox.Ok, self)
             box.setModal(False)            # don't block playback
             box.setAttribute(Qt.WA_DeleteOnClose)
             box.show()
@@ -2471,7 +2484,7 @@ class MainWindow(QMainWindow):
         n = self.n_tracks()
         missing = [t.shooter.name() for t in self.project.tracks[:n] if t.beep_time is None]
         if missing:
-            return QMessageBox.warning(self, "Beep missing", "Set the start beep for: " + ", ".join(missing))
+            return QMessageBox.warning(self, _tr("Beep missing"), _tr("Set the start beep for: ") + ", ".join(missing))
         self.stop_play()
         from .export_dialog import ExportDialog
         dlg = ExportDialog(self.project, self.infos[:n], self, env=self.env)
@@ -2481,9 +2494,9 @@ class MainWindow(QMainWindow):
         self.project.export = dlg.ex                                 # remember the choice
         base = os.path.dirname(self.project.tracks[0].video_path)
         comp = Composer(self.project, self.infos[:n])
-        f, _ = QFileDialog.getSaveFileName(self, "Export video",
+        f, _ = QFileDialog.getSaveFileName(self, _tr("Export video"),
                                            os.path.join(base, video_name(self.project, n, comp.H)),
-                                           "MP4 video (*.mp4)")
+                                           _tr("MP4 video (*.mp4)"))
         if not f:
             return
         pr = copy.deepcopy(self.project)
@@ -2493,13 +2506,13 @@ class MainWindow(QMainWindow):
 
         def done(path):
             self.log_stage()
-            QMessageBox.information(self, "Export finished", f"Saved:\n{path}")
+            QMessageBox.information(self, _tr("Export finished"), _tr("Saved:\n{0}", path))
             if app_settings.get().use_ai and app_settings.get().auto_teach:
                 self.teach_ai(silent=True)       # an exported stage is a checked stage: learn from it
-        self._run(job, done, "Exporting video…", cancellable=True)
+        self._run(job, done, _tr("Exporting video…"), cancellable=True)
 
     def show_help(self):
-        QMessageBox.information(self, "How to use", HELP)
+        QMessageBox.information(self, _tr("How to use"), HELP)
 
     def test_sound(self):
         self.stop_play()
@@ -2512,24 +2525,27 @@ class MainWindow(QMainWindow):
         ok, report = self.sound.test_tone(wait)
         from ..learn import data_dir
         if ok:
-            QMessageBox.information(self, "Test sound", f"A short tone was played through:\n{report}\n\n"
-                                    "Didn't hear it? Check the volume and that this is the speaker or headset "
-                                    "you use (Windows sound settings ▸ Output).")
+            QMessageBox.information(self, _tr("Test sound"), _tr("A short tone was played through:\n{0}\n\nDidn't hear "
+                                                            "it? Check the volume and that this is the speaker "
+                                                            "or headset you use (Windows sound settings ▸ "
+                                                            "Output).",
+                                                            report))
         else:
-            QMessageBox.warning(self, "Test sound", f"No sound could be played.\n\n{report}\n\n"
-                                f"Details: {data_dir() / 'audio.log'}\nPlease send me that file.")
+            QMessageBox.warning(self, _tr("Test sound"), _tr("No sound could be played.\n\n{0}\n\nDetails: {1}\nPlease "
+                                                        "send me that file.",
+                                                        report, data_dir() / 'audio.log'))
 
     def unsaved_reason(self) -> str:
         """Why closing now would be a risk, or "" when it would not be."""
         if not self.project:
             return ""
         if not self.project_path:
-            return ("This stage has never been saved to a file. A recovery copy is kept, but it is "
-                    "easy to lose track of.")
+            return (_tr("This stage has never been saved to a file. A recovery copy is kept, but it is "
+                    "easy to lose track of."))
         s = getattr(self, "saver", None)
         if s is not None and s.dirty:
-            return (f"There are changes to {os.path.basename(self.project_path)} that are not written "
-                    "to the file yet.")
+            return (_tr("There are changes to {0} that are not written to the file yet.",
+                        os.path.basename(self.project_path)))
         return ""
 
     def confirm_close(self) -> bool:
@@ -2538,12 +2554,12 @@ class MainWindow(QMainWindow):
         if not why:
             return True
         name = self.project.stage_name or (self.project.tracks[0].shooter.name()
-                                           if self.project.tracks else "this stage")
+                                           if self.project.tracks else _tr("this stage"))
         box = QMessageBox(self)
-        box.setWindowTitle("Quit without saving?")
+        box.setWindowTitle(_tr("Quit without saving?"))
         box.setIcon(QMessageBox.Warning)
-        box.setText(f"“{name}” is still open.")
-        box.setInformativeText(why + "\n\nAnalysing a stage takes a while - saving it is cheap.")
+        box.setText(_tr("“{0}” is still open.", name))
+        box.setInformativeText(why + _tr("\n\nAnalysing a stage takes a while - saving it is cheap."))
         box.setStandardButtons(QMessageBox.Save | QMessageBox.Discard | QMessageBox.Cancel)
         box.setDefaultButton(QMessageBox.Save)
         choice = box.exec()
@@ -2571,7 +2587,7 @@ class MainWindow(QMainWindow):
         super().closeEvent(e)
 
 
-HELP = """1. File ▸ New stage: choose HUD, Top-down or Side-by-side, pick the video(s), enter name, club,
+HELP = _tr("""1. File ▸ New stage: choose HUD, Top-down or Side-by-side, pick the video(s), enter name, club,
 discipline, points and A/C/D/M/NS/DQ.
 2. The start beep and shots are found automatically. Green line = beep, red = shot, orange = shot that
 could not be confirmed visually, grey = ignored (after the last-shot cut-off).
@@ -2597,4 +2613,4 @@ top of the picture arrives.
 working on, and shows the points and hit factor as you type. With two shooters, pick which one at the top of
 the box. Edit ▸ Shooter info & score (Ctrl+I) has the rest: name, club, division, class, logos.
 11. File ▸ Settings (Ctrl+,) holds everything else: detection defaults, the AI shot model, sound output,
-export length and quality, the default overlay, saved shooters and your Shoot'n Score It account."""
+export length and quality, the default overlay, saved shooters and your Shoot'n Score It account.""")

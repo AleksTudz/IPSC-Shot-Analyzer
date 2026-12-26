@@ -5,15 +5,16 @@ import json
 from dataclasses import dataclass, field, asdict
 from typing import Dict, List, Optional, Tuple
 
+from .i18n import tr as _tr
 from .theme import Asset, Theme, default_theme
 
 MODE_HUD = "hud"
 MODE_TOPDOWN = "topdown"
 MODE_SBS = "sbs"
 MODES = {
-    MODE_HUD: "HUD (head/body cam)",
-    MODE_TOPDOWN: "Top-down (single shooter, with movement trace)",
-    MODE_SBS: "Side-by-side (two shooters, top-down)",
+    MODE_HUD: _tr("HUD (head/body cam)"),
+    MODE_TOPDOWN: _tr("Top-down (single shooter, with movement trace)"),
+    MODE_SBS: _tr("Side-by-side (two shooters, top-down)"),
 }
 
 LAYOUT_PANELS = "panels"
@@ -89,7 +90,7 @@ class Shooter:
         return first or last
 
     def name(self) -> str:
-        return self.display_name.strip() or self.auto_display_name() or "Shooter"
+        return self.display_name.strip() or self.auto_display_name() or _tr("Shooter")
 
     @property
     def hits(self) -> int:
@@ -260,7 +261,7 @@ def export_settings(d: dict) -> "ExportSettings":
 
 
 CAMERA_HUD, CAMERA_TOPDOWN = "hud", "topdown"
-CAMERAS = [(CAMERA_HUD, "Head-cam / chest-cam (HUD)"), (CAMERA_TOPDOWN, "Drone / fixed camera (top-down)")]
+CAMERAS = [(CAMERA_HUD, _tr("Head-cam / chest-cam (HUD)")), (CAMERA_TOPDOWN, _tr("Drone / fixed camera (top-down)"))]
 
 
 def camera_of(project, track) -> str:

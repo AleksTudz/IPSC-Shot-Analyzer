@@ -19,25 +19,27 @@ from typing import List, Optional, Tuple
 from PySide6.QtCore import QPointF, QRectF, Qt
 from PySide6.QtGui import QColor, QPainter, QPainterPath, QPen, QPolygonF, QTransform
 
+from .i18n import tr as _tr
+
 MARKER_EFFECTS = [
-    ("none", "None"),
-    ("lock", "Target lock – brackets snap in"),
-    ("crosshair", "Crosshair – spins down onto the shooter"),
-    ("scan", "Scan line – sweeps down and reveals the box"),
-    ("radar", "Radar sweep – ring, sweep and blip"),
-    ("reticle", "Reticle boot – segments assemble"),
-    ("dossier", "Dossier – bars close in, name unrolls"),
+    ("none", _tr("None")),
+    ("lock", _tr("Target lock – brackets snap in")),
+    ("crosshair", _tr("Crosshair – spins down onto the shooter")),
+    ("scan", _tr("Scan line – sweeps down and reveals the box")),
+    ("radar", _tr("Radar sweep – ring, sweep and blip")),
+    ("reticle", _tr("Reticle boot – segments assemble")),
+    ("dossier", _tr("Dossier – bars close in, name unrolls")),
 ]
 MARKER_KEYS = [k for k, _ in MARKER_EFFECTS]
 
 HUD_EFFECTS = [
-    ("none", "None"),
-    ("slide", "Slide in from the edges"),
-    ("typewriter", "Type on, with a cursor"),
-    ("glitch", "Glitch – scramble and settle"),
-    ("wipe", "Light wipe across"),
-    ("build", "Build – frames draw, then the text"),
-    ("dropin", "Drop in from above"),
+    ("none", _tr("None")),
+    ("slide", _tr("Slide in from the edges")),
+    ("typewriter", _tr("Type on, with a cursor")),
+    ("glitch", _tr("Glitch – scramble and settle")),
+    ("wipe", _tr("Light wipe across")),
+    ("build", _tr("Build – frames draw, then the text")),
+    ("dropin", _tr("Drop in from above")),
 ]
 HUD_KEYS = [k for k, _ in HUD_EFFECTS]
 

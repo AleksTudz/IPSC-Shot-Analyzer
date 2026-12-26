@@ -47,6 +47,7 @@ from dataclasses import dataclass, field
 from html.parser import HTMLParser
 from typing import Dict, List, Optional, Tuple
 
+from .i18n import tr as _tr
 from .ssi import SSIError, parse_match_url
 
 BASE = "https://shootnscoreit.com"
@@ -220,7 +221,7 @@ def parse_stage_table(html: str) -> List[PublicRow]:
                                   stage_pct=_num(g("stage_pct")), place=r[0] if r else ""))
         if rows:
             return rows
-    raise SSIError("Couldn't read the results table on Shoot'n Score It – the page layout may have changed.")
+    raise SSIError(_tr("Couldn't read the results table on Shoot'n Score It – the page layout may have changed."))
 
 
 def parse_selection(html: str) -> Tuple[str, List[PublicStage]]:
@@ -287,14 +288,14 @@ class PublicClient:
                     html = r.read().decode("utf-8", "replace")
             except urllib.error.HTTPError as e:
                 if e.code in (401, 403):
-                    raise SSIError("These results aren't public – use your SSI account and API key instead.") from e
+                    raise SSIError(_tr("These results aren't public – use your SSI account and API key instead.")) from e
                 if e.code == 404:
-                    raise SSIError("Shoot'n Score It has no public results at that link.") from e
+                    raise SSIError(_tr("Shoot'n Score It has no public results at that link.")) from e
                 if e.code in (429, 503):
-                    raise SSIError("Shoot'n Score It is busy – try again in a minute.") from e
-                raise SSIError(f"Shoot'n Score It answered HTTP {e.code}.") from e
+                    raise SSIError(_tr("Shoot'n Score It is busy – try again in a minute.")) from e
+                raise SSIError(_tr("Shoot'n Score It answered HTTP {0}.", e.code)) from e
             except (urllib.error.URLError, TimeoutError, OSError) as e:
-                raise SSIError(f"Couldn't reach shootnscoreit.com ({getattr(e, 'reason', e)}).") from e
+                raise SSIError(_tr("Couldn't reach shootnscoreit.com ({0}).", getattr(e, 'reason', e))) from e
         self._pages[url] = html
         return html
 
@@ -302,7 +303,7 @@ class PublicClient:
         ct, mid = parse_match_url(url)
         name, stages = parse_selection(self._get(f"{self.base}/ipsc/results/match/{mid}/selection/"))
         if not stages:
-            raise SSIError("No public stage results for this match (yet).")
+            raise SSIError(_tr("No public stage results for this match (yet)."))
         return PublicMatch(id=mid, name=name, stages=sorted(stages, key=lambda s: s.number))
 
     def stage_rows(self, stage: PublicStage) -> List[PublicRow]:
@@ -336,7 +337,7 @@ class PublicClient:
                     seen.add(k)
                     rows.append(r)
         if not rows:
-            raise SSIError(f"No public results for stage {stage.number}.")
+            raise SSIError(_tr("No public results for stage {0}.", stage.number))
         self._add_combined(stage, rows)
         return rows
 

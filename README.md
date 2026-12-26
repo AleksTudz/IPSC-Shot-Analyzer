@@ -8,6 +8,8 @@ with the score.
 Everything runs on your own computer: no account, no upload, no internet connection needed (the only
 optional online feature is fetching your results from Shoot'n Score It).
 
+In English, Swedish, German, Italian, French and Spanish.
+
 [Download a build](https://github.com/AleksTudz/IPSC-Shot-Analyzer/releases/latest) ·
 [Pictures of everything](#see-it) ·
 [What changed](CHANGELOG.md) ·
@@ -16,6 +18,21 @@ optional online feature is fetching your results from Shoot'n Score It).
 ![modes](https://img.shields.io/badge/modes-HUD%20%7C%20top--down%20%7C%20side--by--side-informational)
 ![python](https://img.shields.io/badge/python-3.15-blue)
 ![platform](https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-lightgrey)
+
+## What's new in 1.45.0
+
+* **Six languages.** The whole app is now in English, Swedish, German, Italian, French and Spanish, and the text on
+  the video has a language setting of its own. See [Languages](#languages).
+
+Lately also:
+
+* **Training log**: your stages and matches over time, what would have given the most, and habits.
+* **Reloads**: suggested by the app, confirmed by you, and counted for themselves everywhere.
+* **Comparison** of two runs, position by position, in the analysis window and on the video.
+* **What if**: change a shot, the splits or the transitions and see what the stage would have given.
+* **Hit factor gauge** in five styles.
+
+Everything is in the [changelog](CHANGELOG.md).
 
 ## See it
 
@@ -315,6 +332,22 @@ only shows what you need while correcting shots:
 Settings are kept in `settings.json` in the app data folder (`%APPDATA%\IPSC Shot Analyzer`). The sensitivity and
 shortest split on the analysis page start at the defaults from Settings and can still be changed per video. The grey
 line under *Find beep + shots* shows which options are on; click *Settings…* there to change them.
+
+## Languages
+
+English, svenska, Deutsch, italiano, français and español. Choose under **File ▸ Settings ▸ General**:
+
+* **Language** is for the app itself: windows, menus, messages and help. It follows the computer until you choose one,
+  and a new choice is used the next time the app starts.
+* **Language on the video** is for the words on the overlay and the result screen, such as RUN TIME and SPLITS. It is
+  English until you change it, so your videos look the same as before. A new choice is used at once.
+
+Names of divisions and your own texts are never translated, and a saved stage opens the same in every language.
+Figures are written with a point in all of them, as on a shot timer. The installer and this page are in English.
+
+The translations are a first version. If you have one of the languages as your mother tongue and something sounds
+wrong, please [tell me](https://github.com/AleksTudz/IPSC-Shot-Analyzer/issues): the text as it is and how it
+should be is all that's needed. The texts are in `ipsc/lang/`, one file for each language.
 
 ## Workflow
 

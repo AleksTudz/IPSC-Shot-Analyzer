@@ -19,6 +19,7 @@ from PySide6.QtGui import QImage, QKeySequence, QPixmap, QShortcut
 from PySide6.QtWidgets import (QDialog, QDialogButtonBox, QHBoxLayout, QLabel, QPushButton, QSizePolicy,
                                QVBoxLayout)
 
+from ..i18n import tr as _tr
 from ..media import grab_strip
 
 DEFAULT_CROP = (0.29, 0.36, 0.42, 0.64)   # lower middle of the frame: where the gun is on a head cam
@@ -71,7 +72,7 @@ class _Loader(QObject):
 class ReviewDialog(QDialog):
     def __init__(self, track, fps: float, parent=None):
         super().__init__(parent)
-        self.setWindowTitle("Review bangs – is it a shot?")
+        self.setWindowTitle(_tr("Review bangs – is it a shot?"))
         self.track, self.fps = track, fps
         beep = track.beep_time or 0.0
         items = [(t, True) for t in track.shots if t >= beep] + [(t, False) for t in track.rejected if t >= beep]
@@ -83,12 +84,12 @@ class ReviewDialog(QDialog):
         self.i = 0
 
         lay = QVBoxLayout(self)
-        intro = QLabel("Look for the <b>slide cycling</b> (one blurred frame, often with brass flying) and the "
+        intro = QLabel(_tr("Look for the <b>slide cycling</b> (one blurred frame, often with brass flying) and the "
                        "<b>muzzle flip</b>. A gun that only moves or swings stays sharp. The red frame is where "
-                       "the bang is; the picture is often a frame ahead of the sound.")
+                       "the bang is; the picture is often a frame ahead of the sound."))
         intro.setWordWrap(True)
         lay.addWidget(intro)
-        self.pic = QLabel("Loading…")
+        self.pic = QLabel(_tr("Loading…"))
         self.pic.setAlignment(Qt.AlignCenter)
         self.pic.setMinimumSize(1000, 300)
         self.pic.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding)
@@ -98,16 +99,16 @@ class ReviewDialog(QDialog):
         lay.addWidget(self.info)
 
         row = QHBoxLayout()
-        self.b_prev = QPushButton("◀ Previous  [←]")
-        self.b_shot = QPushButton("Shot  [S]")
-        self.b_not = QPushButton("Not a shot  [N]")
-        self.b_next = QPushButton("Next ▶  [→]")
+        self.b_prev = QPushButton(_tr("◀ Previous  [←]"))
+        self.b_shot = QPushButton(_tr("Shot  [S]"))
+        self.b_not = QPushButton(_tr("Not a shot  [N]"))
+        self.b_next = QPushButton(_tr("Next ▶  [→]"))
         for b in (self.b_prev, self.b_shot, self.b_not, self.b_next):
             b.setFocusPolicy(Qt.NoFocus)
             row.addWidget(b)
         lay.addLayout(row)
         bb = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
-        bb.button(QDialogButtonBox.Ok).setText("Done")
+        bb.button(QDialogButtonBox.Ok).setText(_tr("Done"))
         bb.accepted.connect(self.accept)
         bb.rejected.connect(self.reject)
         lay.addWidget(bb)
@@ -134,7 +135,7 @@ class ReviewDialog(QDialog):
 
     def go(self, i: int):
         if not self.times:
-            self.info.setText("No bangs to review – run the analysis first.")
+            self.info.setText(_tr("No bangs to review – run the analysis first."))
             return
         self.i = max(0, min(len(self.times) - 1, i))
         self.loader.prioritise(self.i)
@@ -155,18 +156,18 @@ class ReviewDialog(QDialog):
         shot = self.answer[self.i]
         n_shots = sum(self.answer.values())
         changed = sum(1 for k in self.answer if self.answer[k] != self.original[k])
-        self.info.setText(f"Bang {self.i + 1} of {len(self.times)} · {t - beep:.2f} s after the beep · "
-                          f"<b style='color:{'#7c7' if shot else '#e88'}'>{'SHOT' if shot else 'NOT A SHOT'}</b>"
-                          f" · {n_shots} shots marked"
-                          + (f" (rounds fired: {self.track.shooter.rounds_fired})" if self.track.shooter.rounds_fired
-                             else "") + (f" · {changed} changed" if changed else ""))
+        self.info.setText(_tr("Bang {0} of {1} · {2:.2f} s after the beep · <b style='color:{3}'>{4}</b> · "
+                              "{5} shots marked", self.i + 1, len(self.times), t - beep,
+                              '#7c7' if shot else '#e88', _tr('SHOT') if shot else _tr('NOT A SHOT'), n_shots)
+                          + (_tr(" (rounds fired: {0})", self.track.shooter.rounds_fired) if self.track.shooter.rounds_fired
+                             else "") + (_tr(" · {0} changed", changed) if changed else ""))
         self.b_shot.setDefault(shot)
         strip = self.strips.get(self.i)
         if strip is None:
-            self.pic.setText("Loading frames…")
+            self.pic.setText(_tr("Loading frames…"))
             return
         if not strip:
-            self.pic.setText("Couldn't read frames here.")
+            self.pic.setText(_tr("Couldn't read frames here."))
             return
         tiles = []
         k_bang = min(range(len(strip)), key=lambda k: abs(strip[k][0] - t))

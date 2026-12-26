@@ -8,6 +8,7 @@ from PySide6.QtWidgets import (QComboBox, QDialog, QDialogButtonBox, QFormLayout
                                QInputDialog, QLabel, QLineEdit, QMessageBox, QPushButton, QRadioButton,
                                QVBoxLayout)
 
+from ..i18n import tr as _tr
 from .. import ssi, ssi_public
 from ..learn import data_dir
 
@@ -39,7 +40,7 @@ class SSIImportDialog(QDialog):
     def __init__(self, first_name: str = "", last_name: str = "", parent=None, client: Optional[ssi.SSIClient] = None,
                  public: Optional[ssi_public.PublicClient] = None):
         super().__init__(parent)
-        self.setWindowTitle("Fetch results from Shoot'n Score It")
+        self.setWindowTitle(_tr("Fetch results from Shoot'n Score It"))
         self.setMinimumWidth(640)
         self.creds = client.creds if client else credentials()
         self.client = client or ssi.SSIClient(self.creds)
@@ -52,50 +53,50 @@ class SSIImportDialog(QDialog):
         self._jobs = []
 
         lay = QVBoxLayout(self)
-        self.m_public = QRadioButton("Public results – no account needed (time, points, hit factor; no A/C/D)")
-        self.m_account = QRadioButton("My SSI account – also the hits A / C / D / M, no-shoots, procedurals "
-                                      "(needs your API key)")
+        self.m_public = QRadioButton(_tr("Public results – no account needed (time, points, hit factor; no A/C/D)"))
+        self.m_account = QRadioButton(_tr("My SSI account – also the hits A / C / D / M, no-shoots, procedurals "
+                                      "(needs your API key)"))
         (self.m_account if self.creds.api_key else self.m_public).setChecked(True)
         self.m_public.toggled.connect(self._mode_changed)
         lay.addWidget(self.m_public)
         lay.addWidget(self.m_account)
-        acc = QGroupBox("Your Shoot'n Score It account")
+        acc = QGroupBox(_tr("Your Shoot'n Score It account"))
         self.acc_box = acc
         f = QFormLayout(acc)
         self.api_key = QLineEdit(self.creds.api_key)
         self.api_key.setEchoMode(QLineEdit.PasswordEchoOnEdit)
-        self.api_key.setPlaceholderText("From Account settings on shootnscoreit.com")
+        self.api_key.setPlaceholderText(_tr("From Account settings on shootnscoreit.com"))
         self.email = QLineEdit(self.creds.email)
         self.email.setPlaceholderText("you@example.com")
-        f.addRow("API key", self.api_key)
-        f.addRow("Email", self.email)
+        f.addRow(_tr("API key"), self.api_key)
+        f.addRow(_tr("Email"), self.email)
         self.login_state = QLabel()
         row = QHBoxLayout()
         row.addWidget(self.login_state, 1)
-        self.b_logout = QPushButton("Log out")
+        self.b_logout = QPushButton(_tr("Log out"))
         self.b_logout.clicked.connect(self._logout)
         row.addWidget(self.b_logout)
         f.addRow("", row)
-        note = QLabel("Your password is only used to log in and is never saved. " + (
-            "The API key and the login are kept in this computer's keyring, so you don't have to log in again."
+        note = QLabel(_tr("Your password is only used to log in and is never saved. ") + (
+            _tr("The API key and the login are kept in this computer's keyring, so you don't have to log in again.")
             if ssi.Credentials.remembers() else
-            "This computer has no keyring to keep them safe in, so the API key and the login are forgotten "
-            "when the app closes."))
+            _tr("This computer has no keyring to keep them safe in, so the API key and the login are forgotten "
+            "when the app closes.")))
         note.setWordWrap(True)
         note.setStyleSheet("color:#9ab")
         f.addRow(note)
         lay.addWidget(acc)
 
-        box = QGroupBox("Match")
+        box = QGroupBox(_tr("Match"))
         g = QFormLayout(box)
         r = QHBoxLayout()
         self.url = QLineEdit(self.creds.last_match_url)
         self.url.setPlaceholderText("https://shootnscoreit.com/event/22/12345/")
-        self.b_fetch = QPushButton("Fetch match")
+        self.b_fetch = QPushButton(_tr("Fetch match"))
         self.b_fetch.clicked.connect(self.fetch_match)
         r.addWidget(self.url, 1)
         r.addWidget(self.b_fetch)
-        g.addRow("Match link", r)
+        g.addRow(_tr("Match link"), r)
         self.match_lbl = QLabel("")
         self.match_lbl.setWordWrap(True)
         g.addRow("", self.match_lbl)
@@ -105,15 +106,15 @@ class SSIImportDialog(QDialog):
         self.comp.completer().setFilterMode(Qt.MatchContains)
         self.comp.completer().setCaseSensitivity(Qt.CaseInsensitive)
         self.stage_cb = QComboBox()
-        g.addRow("Shooter", self.comp)
-        g.addRow("Stage", self.stage_cb)
+        g.addRow(_tr("Shooter"), self.comp)
+        g.addRow(_tr("Stage"), self.stage_cb)
         lay.addWidget(box)
 
         self.status = QLabel("")
         self.status.setWordWrap(True)
         lay.addWidget(self.status)
         self.bb = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
-        self.bb.button(QDialogButtonBox.Ok).setText("Use these results")
+        self.bb.button(QDialogButtonBox.Ok).setText(_tr("Use these results"))
         self.bb.accepted.connect(self.fetch_stage)
         self.bb.rejected.connect(self.reject)
         lay.addWidget(self.bb)
@@ -137,7 +138,7 @@ class SSIImportDialog(QDialog):
     # -------------------------------------------------------------------------------
     def _update_login_state(self):
         logged = bool(self.client.jwt or self.creds.refresh_token)
-        self.login_state.setText("✓ Logged in" if logged else "Not logged in – you'll be asked for your password once.")
+        self.login_state.setText(_tr("✓ Logged in") if logged else _tr("Not logged in – you'll be asked for your password once."))
         self.b_logout.setVisible(logged)
 
     def _logout(self):
@@ -187,10 +188,11 @@ class SSIImportDialog(QDialog):
 
     def _ask_login(self) -> bool:
         if not self.creds.email:
-            QMessageBox.information(self, "Shoot'n Score It", "Enter your API key and the email of your SSI account.")
+            QMessageBox.information(self, _tr("Shoot'n Score It"), _tr("Enter your API key and the email of your SSI account."))
             return False
-        pwd, ok = QInputDialog.getText(self, "Log in to Shoot'n Score It",
-                                       f"Password for {self.creds.email}\n(used once to log in – never saved):",
+        pwd, ok = QInputDialog.getText(self, _tr("Log in to Shoot'n Score It"),
+                                       _tr("Password for {0}\n(used once to log in – never saved):",
+                                           self.creds.email),
                                        QLineEdit.Password)
         if not ok or not pwd:
             return False
@@ -216,13 +218,13 @@ class SSIImportDialog(QDialog):
             def load():
                 m = self.public_client.match(url)
                 return m, self.public_client.stage_rows(m.stages[0])   # shooter list from stage 1
-            self._run(load, self._got_public, "Reading the public results…")
+            self._run(load, self._got_public, _tr("Reading the public results…"))
             return
         self._save_account()
         if not self.creds.configured:
-            self.status.setText("<span style='color:#f88'>Enter your API key and email first.</span>")
+            self.status.setText(_tr("<span style='color:#f88'>Enter your API key and email first.</span>"))
             return
-        self._run(lambda: self.client.match(url), self._got_match, "Fetching the match…")
+        self._run(lambda: self.client.match(url), self._got_match, _tr("Fetching the match…"))
 
     def _got_match(self, m: ssi.Match):
         self.match = m
@@ -230,13 +232,13 @@ class SSIImportDialog(QDialog):
         self.creds.last_match_url = url
         self.creds.save()
         self.match_lbl.setText(f"<b>{m.name}</b>" + (f" · {m.starts[:10]}" if m.starts else "")
-                               + f" · {len(m.stages)} stages · {len(m.competitors)} shooters")
+                               + _tr(" · {0} stages · {1} shooters", len(m.stages), len(m.competitors)))
         self.comp.clear()
         for c in m.competitors:
             self.comp.addItem(c.label, c.id)
         self.stage_cb.clear()
         for s in m.stages:
-            self.stage_cb.addItem(f"Stage {s.number}" + (f" – {s.name}" if s.name else ""), s.id)
+            self.stage_cb.addItem(_tr("Stage {0}", s.number) + (f" – {s.name}" if s.name else ""), s.id)
         # preselect: the shooter picked last time for this match, else the one named in the form
         pick = self.creds.last_competitor.get(url)
         if pick is None and any(self.want_name):
@@ -247,8 +249,8 @@ class SSIImportDialog(QDialog):
         if pick is not None and self.comp.findData(pick) >= 0:
             self.comp.setCurrentIndex(self.comp.findData(pick))
         self._set_ready(bool(m.competitors and m.stages))
-        self.status.setText("Pick the shooter and the stage." if m.competitors else
-                            "<span style='color:#f88'>No shooters with results in this match yet.</span>")
+        self.status.setText(_tr("Pick the shooter and the stage.") if m.competitors else
+                            _tr("<span style='color:#f88'>No shooters with results in this match yet.</span>"))
 
     def _got_public(self, res):
         m, rows = res
@@ -256,14 +258,14 @@ class SSIImportDialog(QDialog):
         url = self.url.text().strip()
         self.creds.last_match_url = url
         self.creds.save()
-        self.match_lbl.setText(f"<b>{m.name or 'Match ' + m.id}</b> · {len(m.stages)} stages · "
-                               f"{len(rows)} shooters with public results")
+        self.match_lbl.setText(_tr("<b>{0}</b> · {1} stages · {2} shooters with public results",
+                                   m.name or _tr('Match ') + m.id, len(m.stages), len(rows)))
         self.comp.clear()
         for r in sorted(rows, key=lambda r: (r.last_name.casefold(), r.first_name.casefold())):
             self.comp.addItem(r.label, (r.first_name, r.last_name))
         self.stage_cb.clear()
         for s in m.stages:
-            self.stage_cb.addItem(f"Stage {s.number}" + (f" – {s.name}" if s.name else ""), s.id)
+            self.stage_cb.addItem(_tr("Stage {0}", s.number) + (f" – {s.name}" if s.name else ""), s.id)
         pick = self.creds.last_competitor.get("public:" + url)
         for i in range(self.comp.count()):
             f, l_ = self.comp.itemData(i)
@@ -271,7 +273,7 @@ class SSIImportDialog(QDialog):
                 self.comp.setCurrentIndex(i)
                 break
         self._set_ready(bool(rows))
-        self.status.setText("Pick the shooter and the stage. (Public pages have time and points, not the hits.)")
+        self.status.setText(_tr("Pick the shooter and the stage. (Public pages have time and points, not the hits.)"))
 
     def _fetch_public_stage(self):
         i = self.comp.currentIndex()
@@ -280,7 +282,7 @@ class SSIImportDialog(QDialog):
             i = next((k for k in range(self.comp.count()) if txt and txt in self.comp.itemText(k).casefold()), -1)
         sid = self.stage_cb.currentData()
         if i < 0 or sid is None:
-            self.status.setText("<span style='color:#f88'>Pick a shooter and a stage.</span>")
+            self.status.setText(_tr("<span style='color:#f88'>Pick a shooter and a stage.</span>"))
             return
         first, last = self.comp.itemData(i)
         stage = next(s for s in self.match.stages if s.id == sid)
@@ -288,14 +290,15 @@ class SSIImportDialog(QDialog):
         def done(rows):
             row = ssi_public.PublicClient.find(rows, first, last)
             if row is None:
-                self.status.setText(f"<span style='color:#f88'>No public result for {first} {last} on stage "
-                                    f"{stage.number} (not shot yet, or disqualified).</span>")
+                self.status.setText(_tr("<span style='color:#f88'>No public result for {0} {1} on stage {2} "
+                                        "(not shot yet, or disqualified).</span>",
+                                        first, last, stage.number))
                 return
             self.stage, self.public_row, self.public_rows = stage, row, rows
             self.creds.last_competitor["public:" + self.url.text().strip()] = [first, last]
             self.creds.save()
             self.accept()
-        self._run(lambda: self.public_client.stage_rows(stage), done, f"Reading stage {stage.number}…")
+        self._run(lambda: self.public_client.stage_rows(stage), done, _tr("Reading stage {0}…", stage.number))
 
     def _chosen_competitor(self) -> Optional[ssi.Competitor]:
         cid = self.comp.currentData()
@@ -313,18 +316,19 @@ class SSIImportDialog(QDialog):
         comp = self._chosen_competitor()
         sid = self.stage_cb.currentData()
         if comp is None or sid is None:
-            self.status.setText("<span style='color:#f88'>Pick a shooter and a stage.</span>")
+            self.status.setText(_tr("<span style='color:#f88'>Pick a shooter and a stage.</span>"))
             return
         stage = next(s for s in self.match.stages if s.id == sid)
 
         def done(cards):
             card = cards.get(comp.id)
             if card is None:
-                self.status.setText(f"<span style='color:#f88'>No result for {comp.first_name} {comp.last_name} "
-                                    f"on stage {stage.number} yet.</span>")
+                self.status.setText(_tr("<span style='color:#f88'>No result for {0} {1} on stage {2} "
+                                        "yet.</span>", comp.first_name,
+                                        comp.last_name, stage.number))
                 return
             self.stage, self.competitor, self.card = stage, comp, card
             self.creds.last_competitor[self.url.text().strip()] = comp.id
             self.creds.save()
             self.accept()
-        self._run(lambda: self.client.scorecards(stage.id), done, f"Fetching stage {stage.number}…")
+        self._run(lambda: self.client.scorecards(stage.id), done, _tr("Fetching stage {0}…", stage.number))

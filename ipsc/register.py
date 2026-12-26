@@ -22,6 +22,7 @@ from typing import Callable, Dict, List, Optional, Tuple
 import cv2
 import numpy as np
 
+from .i18n import tr as _tr
 from .media import iter_frames, probe
 
 WORK_W = 960
@@ -84,9 +85,9 @@ def stabilise(path: str, progress: Optional[Callable[[float, str], None]] = None
         frames.append(f)
         times.append(t)
         if progress and len(frames) % 10 == 0:
-            progress(min(0.9, t / max(1e-6, info.duration)), "Reading video")
+            progress(min(0.9, t / max(1e-6, info.duration)), _tr("Reading video"))
     if not frames:
-        raise ValueError(f"Couldn't read {path}")
+        raise ValueError(_tr("Couldn't read {0}", path))
     h, w = frames[0].shape[:2]
     grays = [cv2.cvtColor(f, cv2.COLOR_BGR2GRAY) for f in frames]
     mats = [np.eye(3)]
@@ -120,16 +121,16 @@ def match_bays(bg1: np.ndarray, bg2: np.ndarray) -> Tuple[np.ndarray, int, float
     k1, d1 = sift.detectAndCompute(g1, None)
     k2, d2 = sift.detectAndCompute(g2, None)
     if d1 is None or d2 is None or len(k1) < 20 or len(k2) < 20:
-        raise ValueError("too few features in the bay")
+        raise ValueError(_tr("too few features in the bay"))
     pairs = cv2.BFMatcher(cv2.NORM_L2).knnMatch(d2, d1, k=2)
     good = [m for m, n in (p for p in pairs if len(p) == 2) if m.distance < 0.75 * n.distance]
     if len(good) < 15:
-        raise ValueError("the two bays don't match")
+        raise ValueError(_tr("the two bays don't match"))
     src = np.float32([k2[m.queryIdx].pt for m in good])
     dst = np.float32([k1[m.trainIdx].pt for m in good])
     hm, inl = cv2.findHomography(src, dst, cv2.RANSAC, 3.0, maxIters=5000, confidence=0.999)
     if hm is None or inl is None or inl.sum() < 15:
-        raise ValueError("the two bays don't match")
+        raise ValueError(_tr("the two bays don't match"))
     # residual: how far matched bay points land from each other after alignment
     pts = cv2.perspectiveTransform(src[inl.ravel() == 1].reshape(-1, 1, 2), hm).reshape(-1, 2)
     res = float(np.median(np.linalg.norm(pts - dst[inl.ravel() == 1], axis=1))) * (1080.0 / h)
@@ -155,7 +156,7 @@ def align(path1: str, path2: str, progress: Optional[Callable[[float, str], None
     s1 = stabilise(path1, sub(0.0, 0.45, "Steadying video 1"))
     s2 = stabilise(path2, sub(0.45, 0.9, "Steadying video 2"))
     if progress:
-        progress(0.92, "Matching the two bays")
+        progress(0.92, _tr("Matching the two bays"))
     cross, n, res = match_bays(s1.background, s2.background)
     al = Alignment(s1, s2, cross, n, res)
     with _lock:

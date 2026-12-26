@@ -25,6 +25,8 @@ from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from typing import Dict, List, Optional, Tuple
 
+from .i18n import tr as _tr
+
 GRAPHQL_URL = "https://shootnscoreit.com/graphql/"
 STAGE_CT = 24
 TIMEOUT = 25.0
@@ -105,8 +107,8 @@ def parse_match_url(url: str) -> Tuple[int, str]:
     """'https://shootnscoreit.com/event/22/26547/' -> (22, '26547')."""
     m = MATCH_URL_RE.search(url or "")
     if not m:
-        raise SSIError("That doesn't look like a Shoot'n Score It match link.\n"
-                       "It should look like https://shootnscoreit.com/event/22/12345/")
+        raise SSIError(_tr("That doesn't look like a Shoot'n Score It match link.\n"
+                       "It should look like https://shootnscoreit.com/event/22/12345/"))
     return int(m.group(1)), m.group(2)
 
 
@@ -296,7 +298,7 @@ class SSIClient:
     # -- transport ---------------------------------------------------------------------------
     def _post(self, query: str, variables: dict, auth: bool) -> dict:
         if not self.creds.api_key:
-            raise SSIError("Add your Shoot'n Score It API key first (Account settings on shootnscoreit.com).")
+            raise SSIError(_tr("Add your Shoot'n Score It API key first (Account settings on shootnscoreit.com)."))
         headers = {"Content-Type": "application/json", "Accept": "application/json",
                    "x-api-key": self.creds.api_key, "User-Agent": USER_AGENT}
         if auth:
@@ -305,7 +307,7 @@ class SSIClient:
         with SSIClient._lock:                      # never more than one request in flight
             wait = SSIClient._backoff_until - time.monotonic()
             if wait > 0:
-                raise SSIError(f"Shoot'n Score It asked us to slow down – try again in {int(wait) + 1} s.")
+                raise SSIError(_tr("Shoot'n Score It asked us to slow down – try again in {0} s.", int(wait) + 1))
             req = urllib.request.Request(self.url, data=body, headers=headers, method="POST")
             try:
                 with urllib.request.urlopen(req, timeout=TIMEOUT, context=ssl.create_default_context()) as r:
@@ -315,18 +317,18 @@ class SSIClient:
                     retry = e.headers.get("Retry-After") if e.headers else None
                     secs = float(retry) if retry and str(retry).isdigit() else 60.0
                     SSIClient._backoff_until = time.monotonic() + secs
-                    raise SSIError(f"Shoot'n Score It is busy (HTTP {e.code}). Try again in a minute.") from e
+                    raise SSIError(_tr("Shoot'n Score It is busy (HTTP {0}). Try again in a minute.", e.code)) from e
                 if e.code in (401, 403):
-                    raise SSIError("Shoot'n Score It refused the request (HTTP "
-                                   f"{e.code}). Check your API key in the SSI settings.") from e
-                raise SSIError(f"Shoot'n Score It answered HTTP {e.code}.") from e
+                    raise SSIError(_tr("Shoot'n Score It refused the request (HTTP {0}). Check your API key "
+                                       "in the SSI settings.", e.code)) from e
+                raise SSIError(_tr("Shoot'n Score It answered HTTP {0}.", e.code)) from e
             except (urllib.error.URLError, TimeoutError, OSError) as e:
-                raise SSIError(f"Couldn't reach shootnscoreit.com ({getattr(e, 'reason', e)}). "
-                               "Check your internet connection.") from e
+                raise SSIError(_tr("Couldn't reach shootnscoreit.com ({0}). Check your internet connection.",
+                                   getattr(e, 'reason', e))) from e
         try:
             d = json.loads(raw.decode("utf-8"))
         except ValueError as e:
-            raise SSIError("Shoot'n Score It sent an unexpected answer.") from e
+            raise SSIError(_tr("Shoot'n Score It sent an unexpected answer.")) from e
         return d
 
     @staticmethod
@@ -343,13 +345,13 @@ class SSIClient:
     def login(self, password: str):
         """Log in with the SSI password (used once, never stored)."""
         if not self.creds.email:
-            raise SSIError("Enter the email address of your Shoot'n Score It account.")
+            raise SSIError(_tr("Enter the email address of your Shoot'n Score It account."))
         d = self._post(LOGIN_MUTATION, {"email": self.creds.email, "pwd": password}, auth=False)
         if d.get("errors"):
             raise SSIError(self._nice(self._errors(d)))
         ta = (d.get("data") or {}).get("token_auth") or {}
         if not ta.get("success") or not (ta.get("token") or {}).get("token"):
-            raise SSIError("Shoot'n Score It didn't accept that email and password.")
+            raise SSIError(_tr("Shoot'n Score It didn't accept that email and password."))
         self._take_tokens(ta)
 
     def _refresh(self) -> bool:
@@ -367,14 +369,14 @@ class SSIClient:
         if self.jwt:
             return
         if not self._refresh():
-            raise SSILoginNeeded("Log in to Shoot'n Score It (once) to fetch results.")
+            raise SSILoginNeeded(_tr("Log in to Shoot'n Score It (once) to fetch results."))
 
     @staticmethod
     def _nice(msg: str) -> str:
         if re.search(r"invalid api key", msg, re.I):
-            return ("Shoot'n Score It says the API key is invalid. Check it in your SSI account settings "
-                    "(some keys are only enabled at certain times).")
-        return f"Shoot'n Score It: {msg}"
+            return (_tr("Shoot'n Score It says the API key is invalid. Check it in your SSI account settings "
+                    "(some keys are only enabled at certain times)."))
+        return _tr("Shoot'n Score It: {0}", msg)
 
     def query(self, q: str, variables: dict) -> dict:
         self._ensure_login()
@@ -382,7 +384,7 @@ class SSIClient:
         if d.get("errors") and _EXPIRED.search(self._errors(d)) and not re.search(r"api key", self._errors(d), re.I):
             self.jwt = ""                       # token expired: refresh once and retry
             if not self._refresh():
-                raise SSILoginNeeded("Your Shoot'n Score It login has expired – log in again.")
+                raise SSILoginNeeded(_tr("Your Shoot'n Score It login has expired – log in again."))
             d = self._post(q, variables, auth=True)
         if d.get("errors") and not d.get("data"):
             raise SSIError(self._nice(self._errors(d)))
@@ -396,7 +398,7 @@ class SSIClient:
             return self._cache[key]
         ev = self.query(MATCH_QUERY, {"ct": ct, "id": mid}).get("event")
         if not ev:
-            raise SSIError("Shoot'n Score It has no match at that link (or it isn't visible to your account).")
+            raise SSIError(_tr("Shoot'n Score It has no match at that link (or it isn't visible to your account)."))
         stages = [Stage(id=str(s["id"]), number=_int(s.get("number")), name=s.get("name") or "",
                         max_points=_int(s.get("max_points")), minimum_rounds=_int(s.get("minimum_rounds")))
                   for s in ev.get("stages") or []]
@@ -408,7 +410,7 @@ class SSIClient:
                 division=c.get("get_division_display") or c.get("get_handgun_div_display") or c.get("handgun_div") or "",
                 major=bool(c.get("shoots_handgun_major")), category=c.get("category") or ""))
         if not stages and not comps:
-            raise SSIError("Only IPSC-style matches can be imported so far (this match has no IPSC stages).")
+            raise SSIError(_tr("Only IPSC-style matches can be imported so far (this match has no IPSC stages)."))
         m = Match(ct=ct, id=mid, name=ev.get("name") or "", starts=ev.get("starts") or "",
                   stages=sorted(stages, key=lambda s: s.number),
                   competitors=sorted(comps, key=lambda c: (c.last_name.casefold(), c.first_name.casefold())))

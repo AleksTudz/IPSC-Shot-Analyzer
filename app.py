@@ -109,6 +109,9 @@ def selftest() -> int:
     except Exception as e:  # noqa: BLE001
         check("shooter tracking", False, f"{type(e).__name__}: {e}"[:90])
     check("window", w.isVisible())
+    from ipsc import i18n
+    check("languages", all(len(i18n.table(c)) > 1000 for c in i18n.LANGUAGES if c != "en"),
+          ", ".join(f"{c} {len(i18n.table(c))}" for c in i18n.LANGUAGES if c != "en"))
     try:
         import numpy as np
         from ipsc import people
@@ -145,6 +148,8 @@ def main():
             ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("app.ipsc.shotanalyzer")
         except Exception:
             pass
+    from ipsc import i18n
+    i18n.install_qt(app)
     dark_palette(app)
     w = MainWindow()
     w.show()

@@ -23,6 +23,7 @@ from PySide6.QtWidgets import (QAbstractItemView, QCheckBox, QComboBox, QDialog,
                                QSpinBox, QTabWidget, QTableWidget, QTableWidgetItem, QVBoxLayout,
                                QWidget)
 
+from ..i18n import N_, tr as _tr
 from .. import autosave, history as hist, outputs
 from .. import audio_track, waveform
 from ..match import KIND_CLIP, KIND_STAGE, SUFFIX, Match, default_name
@@ -31,11 +32,11 @@ from ..match_preview import Preview, Timeline, forget
 from .export_dialog import ExportDialog  # noqa: F401  (kept for parity of output settings)
 from .timeline_widget import TimelineWidget
 
-VIDEO_FILTER = "Video (*.mp4 *.mov *.m4v *.avi *.mkv);;All files (*)"
-STAGE_FILTER = "IPSC analysis (*.ipsc.json *.json);;All files (*)"
-MATCH_FILTER = f"IPSC match (*{SUFFIX});;All files (*)"
+VIDEO_FILTER = _tr("Video (*.mp4 *.mov *.m4v *.avi *.mkv);;All files (*)")
+STAGE_FILTER = _tr("IPSC analysis (*.ipsc.json *.json);;All files (*)")
+MATCH_FILTER = _tr("IPSC match (*{0});;All files (*)", SUFFIX)
 
-COLS = ["", "Name", "Kind", "From", "To", "Level", ""]
+COLS = ["", _tr("Name"), _tr("Kind"), _tr("From"), _tr("To"), _tr("Level"), ""]
 
 
 class MatchExportDialog(QDialog):
@@ -45,7 +46,7 @@ class MatchExportDialog(QDialog):
         super().__init__(parent)
         self.m = match
         self.seconds = max(0.0, float(seconds))
-        self.setWindowTitle("Export match")
+        self.setWindowTitle(_tr("Export match"))
         self.setMinimumWidth(520)
         lay = QVBoxLayout(self)
 
@@ -56,7 +57,7 @@ class MatchExportDialog(QDialog):
             if p.key != "custom":
                 self.preset.addItem(p.name, p.key)
         self.preset.setCurrentIndex(max(0, self.preset.findData(match.export.preset or "youtube")))
-        f.addRow("Where it is going", self.preset)
+        f.addRow(_tr("Where it is going"), self.preset)
 
         # only rates this footage can actually produce: going above the slowest clip would mean
         # duplicating frames that were never filmed
@@ -64,11 +65,11 @@ class MatchExportDialog(QDialog):
         self.rates = source_rates(match)
         self.fps = QComboBox()
         for v in outputs.fps_choices(self.rates):
-            self.fps.addItem(f"{v} fps", v)
+            self.fps.addItem(_tr("{0} fps", v), v)
         want = int(getattr(match.export, "fps", 0) or 0)
         i = self.fps.findData(want)
         self.fps.setCurrentIndex(i if i >= 0 else self.fps.count() - 1)
-        f.addRow("Frame rate", self.fps)
+        f.addRow(_tr("Frame rate"), self.fps)
         self.fps.currentIndexChanged.connect(self._update)
 
         self.quality = QComboBox()
@@ -79,7 +80,7 @@ class MatchExportDialog(QDialog):
             i = self.quality.findData(min((c for c, _n, _x in outputs.QUALITY_STEPS),
                                           key=lambda c: abs(c - int(match.export.crf or 20))))
         self.quality.setCurrentIndex(max(0, i))
-        f.addRow("Quality", self.quality)
+        f.addRow(_tr("Quality"), self.quality)
         lay.addLayout(f)
 
         self.what = QLabel("")
@@ -95,7 +96,7 @@ class MatchExportDialog(QDialog):
         self._update()
 
         bb = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
-        bb.button(QDialogButtonBox.Ok).setText("Export…")
+        bb.button(QDialogButtonBox.Ok).setText(_tr("Export…"))
         bb.accepted.connect(self.accept)
         bb.rejected.connect(self.reject)
         lay.addWidget(bb)
@@ -120,25 +121,25 @@ class MatchExportDialog(QDialog):
         if self.seconds > 0:
             kbps = outputs.quality_kbps(crf, w, h, fps)
             mb = kbps * self.seconds / 8 / 1024
-            size = f"  Roughly {mb:.0f}–{mb * 1.6:.0f} MB for {self.seconds:.0f} s of film."
-        self.what.setText(f"{w}×{h} at {fps:g} fps.{size}")
+            size = _tr("  Roughly {0:.0f}–{1:.0f} MB for {2:.0f} s of film.", mb, mb * 1.6, self.seconds)
+        self.what.setText(_tr("{0}×{1} at {2:g} fps.{3}", w, h, fps, size))
         extra = ""
         if p is not None and p.key == "instagram":
-            extra = ("  Instagram does not push a reel over 3 minutes to people who do not already follow "
-                     "you, so a long match may be worth splitting.")
+            extra = (_tr("  Instagram does not push a reel over 3 minutes to people who do not already follow "
+                     "you, so a long match may be worth splitting."))
             if fps < 30:
-                extra += (f"  It also asks for at least 30 fps, and this footage is {fps:g} - the only way "
-                          "to reach 30 would be to duplicate frames that were never filmed, which judders "
-                          "on a pan. It will still upload.")
+                extra += (_tr("  It also asks for at least 30 fps, and this footage is {0:g} - the only way "
+                              "to reach 30 would be to duplicate frames that were never filmed, which "
+                              "judders on a pan. It will still upload.", fps))
         cap = outputs.fps_ceiling(self.rates)
         if self.rates and cap < 60:
             slow = min(self.rates)
-            extra += (f"  Frame rate is capped at {cap} because the slowest clip in the match is "
-                      f"{slow:g} fps.")
-        self.note.setText(f"{outputs.quality_note(crf)} "
-                          "Quality is the encoder's constant-rate factor: it aims for a consistent "
-                          "look rather than a fixed bitrate, so a still stage costs little and a "
-                          "whip-pan costs more. Each step down roughly halves the file."
+            extra += (_tr("  Frame rate is capped at {0} because the slowest clip in the match is {1:g} fps.", cap,
+                          slow))
+        self.note.setText(_tr("{0} Quality is the encoder's constant-rate factor: it aims for a consistent "
+                              "look rather than a fixed bitrate, so a still stage costs little and a "
+                              "whip-pan costs more. Each step down roughly halves the file.",
+                              outputs.quality_note(crf))
                           + extra)
 
     def apply(self):
@@ -158,7 +159,7 @@ class MatchWindow(QMainWindow):
 
     def __init__(self, parent=None, open_stage: Optional[Callable[[str], None]] = None):
         super().__init__(parent)
-        self.setWindowTitle("Match")
+        self.setWindowTitle(_tr("Match"))
         self.resize(940, 620)
         self.m = Match()
         self.path = ""
@@ -194,7 +195,7 @@ class MatchWindow(QMainWindow):
         self.club = QLineEdit()
         self.date = QLineEdit()
         self.date.setPlaceholderText("e.g. 2026-12-20")
-        for lab, e in (("Match", self.name), ("Club", self.club), ("Date", self.date)):
+        for lab, e in ((_tr("Match"), self.name), (_tr("Club"), self.club), (_tr("Date"), self.date)):
             e.textEdited.connect(self._head_edited)
             head.addRow(lab, e)
         v.addLayout(head)
@@ -204,20 +205,20 @@ class MatchWindow(QMainWindow):
         self.preview.setMinimumHeight(190)
         self.preview.setAlignment(Qt.AlignCenter)
         self.preview.setStyleSheet("background:#0b0e12; border:1px solid #2a3542;")
-        self.preview.setText("Scrub the timeline to see the film")
+        self.preview.setText(_tr("Scrub the timeline to see the film"))
         v.addWidget(self.preview, 1)
         bar = QHBoxLayout()
-        self.play_btn = QPushButton("▶  Play")
+        self.play_btn = QPushButton(_tr("▶  Play"))
         self.play_btn.setMaximumWidth(110)
-        self.play_btn.setToolTip("Play the whole film from the playhead, so you can check it before "
-                                 "exporting. The picture is the real overlay; there is no sound here.")
+        self.play_btn.setToolTip(_tr("Play the whole film from the playhead, so you can check it before "
+                                 "exporting. The picture is the real overlay; there is no sound here."))
         self.play_btn.clicked.connect(self.toggle_play)
         self.at = QLabel("")
         self.at.setStyleSheet("color:#9ab")
-        self.play_sound = QCheckBox("Sound")
+        self.play_sound = QCheckBox(_tr("Sound"))
         self.play_sound.setChecked(True)
-        self.play_sound.setToolTip("Play the film's sound as well as its pictures. The mix is "
-                                   "prepared the first time you press play.")
+        self.play_sound.setToolTip(_tr("Play the film's sound as well as its pictures. The mix is "
+                                   "prepared the first time you press play."))
         self.play_sound.toggled.connect(self._sound_toggled)
         bar.addWidget(self.play_btn)
         bar.addWidget(self.play_sound)
@@ -244,28 +245,28 @@ class MatchWindow(QMainWindow):
         self.table.itemChanged.connect(self._renamed)   # once; _refresh guards with _loading
         self.table.currentCellChanged.connect(lambda r, *_: self.timeline.select(r))
         tabs = QTabWidget()
-        tabs.addTab(self.table, "Clips && stages")
-        tabs.addTab(self._title_panel(), "Title card")
-        tabs.addTab(self._audio_panel(), "Audio")
+        tabs.addTab(self.table, _tr("Clips && stages"))
+        tabs.addTab(self._title_panel(), _tr("Title card"))
+        tabs.addTab(self._audio_panel(), _tr("Audio"))
         tabs.setMaximumHeight(312)      # the title card form needs the room; less clips its rows
         v.addWidget(tabs)
 
         row = QHBoxLayout()
         for text, slot, tip in (
-                ("Add stage…", self.add_stage, "Add a stage you have already analysed and saved"),
-                ("New stage…", self.new_stage, "Make an empty stage beside this match and open it"),
-                ("Add clip…", self.add_clip, "A video that is not a stage: an outro, bloopers, a drone pass"),
-                ("Open", self.open_selected, "Open the selected stage in the analysis window"),
-                ("Remove", self.remove_selected, "Take it out of the match (the file is left alone)"),
-                ("Up", lambda: self.nudge(-1), "Move it earlier in the film"),
-                ("Down", lambda: self.nudge(1), "Move it later in the film"),
-                ("Relink…", self.relink_selected, "Point this entry at the file's new home")):
+                (_tr("Add stage…"), self.add_stage, _tr("Add a stage you have already analysed and saved")),
+                (_tr("New stage…"), self.new_stage, _tr("Make an empty stage beside this match and open it")),
+                (_tr("Add clip…"), self.add_clip, _tr("A video that is not a stage: an outro, bloopers, a drone pass")),
+                (_tr("Open"), self.open_selected, _tr("Open the selected stage in the analysis window")),
+                (_tr("Remove"), self.remove_selected, _tr("Take it out of the match (the file is left alone)")),
+                (_tr("Up"), lambda: self.nudge(-1), _tr("Move it earlier in the film")),
+                (_tr("Down"), lambda: self.nudge(1), _tr("Move it later in the film")),
+                (_tr("Relink…"), self.relink_selected, _tr("Point this entry at the file's new home"))):
             b = QPushButton(text)
             b.setToolTip(tip)
             b.clicked.connect(slot)
             row.addWidget(b)
         row.addStretch(1)
-        ex = QPushButton("Export match…")
+        ex = QPushButton(_tr("Export match…"))
         ex.clicked.connect(self.export)
         row.addWidget(ex)
         v.addLayout(row)
@@ -283,16 +284,16 @@ class MatchWindow(QMainWindow):
             self.addAction(a)
             return a
 
-        m = self.menuBar().addMenu("&File")
-        act(m, "New match", self.new_match, "Ctrl+N")
-        act(m, "Open match…", self.open_match, "Ctrl+O")
-        act(m, "Save match", self.save, "Ctrl+S")
-        act(m, "Save match as…", lambda: self.save(True), "Ctrl+Shift+S")
+        m = self.menuBar().addMenu(_tr("&File"))
+        act(m, _tr("New match"), self.new_match, "Ctrl+N")
+        act(m, _tr("Open match…"), self.open_match, "Ctrl+O")
+        act(m, _tr("Save match"), self.save, "Ctrl+S")
+        act(m, _tr("Save match as…"), lambda: self.save(True), "Ctrl+Shift+S")
         m.addSeparator()
-        act(m, "Export match…", self.export)
-        e = self.menuBar().addMenu("&Edit")
-        self.act_undo = act(e, "Undo", self.undo, "Ctrl+Z")
-        self.act_redo = act(e, "Redo", self.redo, "Ctrl+Shift+Z")
+        act(m, _tr("Export match…"), self.export)
+        e = self.menuBar().addMenu(_tr("&Edit"))
+        self.act_undo = act(e, _tr("Undo"), self.undo, "Ctrl+Z")
+        self.act_redo = act(e, _tr("Redo"), self.redo, "Ctrl+Shift+Z")
 
     # ------------------------------------------------------------- history
     def _state(self) -> dict:
@@ -325,7 +326,7 @@ class MatchWindow(QMainWindow):
         self._pending = None
         s = self.history.undo(self._state())
         if s is None:
-            self.status.setText("Nothing left to undo.")
+            self.status.setText(_tr("Nothing left to undo."))
             return
         self._apply_state(s)
         self.saver.touch()
@@ -334,7 +335,7 @@ class MatchWindow(QMainWindow):
         self._pending = None
         s = self.history.redo(self._state())
         if s is None:
-            self.status.setText("Nothing to redo.")
+            self.status.setText(_tr("Nothing to redo."))
             return
         self._apply_state(s)
         self.saver.touch()
@@ -345,7 +346,7 @@ class MatchWindow(QMainWindow):
 
     # --------------------------------------------------------------- edits
     def _head_edited(self):
-        self.begin_edit("match details")
+        self.begin_edit(N_("match details"))
         self.m.name = self.name.text().strip()
         self.m.club = self.club.text().strip()
         self.m.date = self.date.text().strip()
@@ -356,10 +357,10 @@ class MatchWindow(QMainWindow):
 
     def add_stage(self):
         start = self.m.base_dir or ""
-        files, _ = QFileDialog.getOpenFileNames(self, "Add stages", start, STAGE_FILTER)
+        files, _ = QFileDialog.getOpenFileNames(self, _tr("Add stages"), start, STAGE_FILTER)
         if not files:
             return
-        self.begin_edit("add stage")
+        self.begin_edit(N_("add stage"))
         for f in files:
             self.m.add_stage(f)
         self.commit_edit()
@@ -367,16 +368,16 @@ class MatchWindow(QMainWindow):
 
     def new_stage(self):
         if not self.path:
-            QMessageBox.information(self, "Save the match first",
-                                    "Save the match somewhere first, so the new stage can go beside it.")
+            QMessageBox.information(self, _tr("Save the match first"),
+                                    _tr("Save the match somewhere first, so the new stage can go beside it."))
             return
-        name, _ = QFileDialog.getSaveFileName(self, "New stage", self.m.base_dir, STAGE_FILTER)
+        name, _ = QFileDialog.getSaveFileName(self, _tr("New stage"), self.m.base_dir, STAGE_FILTER)
         if not name:
             return
         if not name.endswith(".json"):
             name += ".ipsc.json"
         autosave.atomic_write(name, Project().to_json())
-        self.begin_edit("new stage")
+        self.begin_edit(N_("new stage"))
         self.m.add_stage(name)
         self.commit_edit()
         self._refresh()
@@ -384,10 +385,10 @@ class MatchWindow(QMainWindow):
             self.open_stage(name)
 
     def add_clip(self):
-        files, _ = QFileDialog.getOpenFileNames(self, "Add clips", self.m.base_dir or "", VIDEO_FILTER)
+        files, _ = QFileDialog.getOpenFileNames(self, _tr("Add clips"), self.m.base_dir or "", VIDEO_FILTER)
         if not files:
             return
-        self.begin_edit("add clip")
+        self.begin_edit(N_("add clip"))
         for f in files:
             self.m.add_clip(f, label=os.path.splitext(os.path.basename(f))[0])
         self.commit_edit()
@@ -399,13 +400,13 @@ class MatchWindow(QMainWindow):
             return
         e = self.m.entries[i]
         if e.kind != KIND_STAGE:
-            QMessageBox.information(self, "Not a stage",
-                                    "That is an extra clip, not an analysed stage, so there is nothing "
-                                    "to open in the analysis window.")
+            QMessageBox.information(self, _tr("Not a stage"),
+                                    _tr("That is an extra clip, not an analysed stage, so there is nothing "
+                                    "to open in the analysis window."))
             return
         if not e.exists(self.m.base_dir):
-            QMessageBox.warning(self, "File missing", "That stage file is not where the match expects it. "
-                                                      "Use Relink to point at its new home.")
+            QMessageBox.warning(self, _tr("File missing"), _tr("That stage file is not where the match expects it. "
+                                                      "Use Relink to point at its new home."))
             return
         if self.open_stage:
             self.open_stage(e.abs_path(self.m.base_dir))
@@ -414,7 +415,7 @@ class MatchWindow(QMainWindow):
         i = self._row()
         if i < 0:
             return
-        self.begin_edit("remove entry")
+        self.begin_edit(N_("remove entry"))
         self.m.remove(i)
         self.commit_edit()
         self._refresh()
@@ -439,7 +440,7 @@ class MatchWindow(QMainWindow):
             return
         e = self.m.entries[i]
         filt = STAGE_FILTER if e.kind == KIND_STAGE else VIDEO_FILTER
-        f, _ = QFileDialog.getOpenFileName(self, "Find this entry", self.m.base_dir or "", filt)
+        f, _ = QFileDialog.getOpenFileName(self, _tr("Find this entry"), self.m.base_dir or "", filt)
         if not f:
             return
         self.begin_edit("relink")
@@ -457,21 +458,21 @@ class MatchWindow(QMainWindow):
         for r, e in enumerate(self.m.entries):
             tick = QCheckBox()
             tick.setChecked(e.include)
-            tick.setToolTip("Include this in the next export")
+            tick.setToolTip(_tr("Include this in the next export"))
             tick.toggled.connect(lambda v, _e=e: self._set(_e, "include", v, "include"))
             self.table.setCellWidget(r, 0, tick)
 
             name = QTableWidgetItem(e.display(self.m.base_dir))
             if e.kind == KIND_CLIP:
                 name.setFlags(name.flags() | Qt.ItemIsEditable)
-                name.setToolTip("Double-click the Name cell to rename this clip - it is your own label.")
+                name.setToolTip(_tr("Double-click the Name cell to rename this clip - it is your own label."))
             self.table.setItem(r, 1, name)
-            self.table.setItem(r, 2, QTableWidgetItem("Stage" if e.kind == KIND_STAGE else "Clip"))
+            self.table.setItem(r, 2, QTableWidgetItem(_tr("Stage") if e.kind == KIND_STAGE else _tr("Clip")))
 
             if e.kind == KIND_CLIP:
-                for col, attr, tip in ((3, "trim_in", "Drop this many seconds from the start"),
-                                       (4, "trim_out", "Stop here, in seconds from the clip's start; "
-                                                       "0 runs to the end")):
+                for col, attr, tip in ((3, "trim_in", _tr("Drop this many seconds from the start")),
+                                       (4, "trim_out", _tr("Stop here, in seconds from the clip's start; "
+                                                       "0 runs to the end"))):
                     sp = QDoubleSpinBox()
                     sp.setRange(0.0, 36000.0)
                     sp.setDecimals(2)
@@ -483,19 +484,19 @@ class MatchWindow(QMainWindow):
             else:
                 for col in (3, 4):
                     it = QTableWidgetItem("—")
-                    it.setToolTip("A stage is trimmed in its own export settings.")
+                    it.setToolTip(_tr("A stage is trimmed in its own export settings."))
                     self.table.setItem(r, col, it)
 
             gain = QDoubleSpinBox()
             gain.setRange(0.0, 2.0)
             gain.setSingleStep(0.05)
             gain.setDecimals(2)
-            gain.setToolTip("Sound level for this entry: 1.00 as recorded, 0 silent, above 1 louder.")
+            gain.setToolTip(_tr("Sound level for this entry: 1.00 as recorded, 0 silent, above 1 louder."))
             gain.setValue(float(e.gain))
             gain.valueChanged.connect(lambda v, _e=e: self._set(_e, "gain", float(v), "level"))
             self.table.setCellWidget(r, 5, gain)
 
-            miss = QTableWidgetItem("missing" if not e.exists(self.m.base_dir) else "")
+            miss = QTableWidgetItem(_tr("missing") if not e.exists(self.m.base_dir) else "")
             self.table.setItem(r, 6, miss)
         self._loading = False       # _renamed ignores everything until this point
         self._warm_later()          # get the sound ready in the background, before play is pressed
@@ -539,18 +540,18 @@ class MatchWindow(QMainWindow):
         self._show_placing()
         bits = [f"{e.display()}: {float(e.gain) * float(a.clips) * 100:.0f} %"
                 for e in self.m.ordered()]
-        self.clip_levels.setText(("  ·  ".join(bits) or "nothing ticked")
-                                 + "  (set each one in the Clips && stages tab)")
+        self.clip_levels.setText(("  ·  ".join(bits) or _tr("nothing ticked"))
+                                 + _tr("  (set each one in the Clips && stages tab)"))
         self.stop_play()
         self._drop_preview()           # entries may have changed underneath it
         forget()                       # a stage may have been re-analysed and be a different length
         self.timeline.set_match(self.m)
         n = len(self.m.ordered())
         miss = len(self.m.missing())
-        self.status.setText(f"{n} of {len(self.m.entries)} ticked for export"
-                            + (f" · {miss} file{'s' if miss != 1 else ''} missing" if miss else ""))
+        self.status.setText(_tr("{0} of {1} ticked for export", n, len(self.m.entries))
+                            + (_tr(" · {0} {0|file|files} missing", miss) if miss else ""))
         self._update_actions()
-        self.setWindowTitle(f"Match – {self.m.name or default_name(self.path) if self.path else 'untitled'}")
+        self.setWindowTitle(_tr("Match – {0}", self.m.name or default_name(self.path) if self.path else _tr('untitled')))
 
     # --------------------------------------------------- what is in the film
     def _title_panel(self) -> QWidget:
@@ -586,11 +587,11 @@ class MatchWindow(QMainWindow):
             holder.setLayout(h)
             return holder
 
-        self.intro_on = QCheckBox("Open the film with a title card")
+        self.intro_on = QCheckBox(_tr("Open the film with a title card"))
         self.intro_on.toggled.connect(lambda v: self._intro_set("enabled", v))
         self.intro_secs = num(0.5, 30.0, " s", 0.5, 1)
         self.intro_secs.valueChanged.connect(lambda v: self._intro_set("seconds", float(v)))
-        f.addRow(row(self.intro_on, "   On screen", self.intro_secs))
+        f.addRow(row(self.intro_on, _tr("   On screen"), self.intro_secs))
 
         self.intro_title = QLineEdit()
         self.intro_title.textEdited.connect(lambda t: self._intro_set("title", t.strip()))
@@ -600,7 +601,7 @@ class MatchWindow(QMainWindow):
         self.title_y = num(0, 100, " %", 1)
         self.title_x.valueChanged.connect(lambda v: self._intro_set("title_x", float(v) / 100.0))
         self.title_y.valueChanged.connect(lambda v: self._intro_set("title_y", float(v) / 100.0))
-        f.addRow("Title", row(self.intro_title, "Size", self.title_size,
+        f.addRow(_tr("Title"), row(self.intro_title, _tr("Size"), self.title_size,
                               "  X", self.title_x, "Y", self.title_y))
 
         self.intro_sub = QLineEdit()
@@ -611,13 +612,13 @@ class MatchWindow(QMainWindow):
         self.sub_y = num(0, 100, " %", 1)
         self.sub_x.valueChanged.connect(lambda v: self._intro_set("sub_x", float(v) / 100.0))
         self.sub_y.valueChanged.connect(lambda v: self._intro_set("sub_y", float(v) / 100.0))
-        f.addRow("Subtitle", row(self.intro_sub, "Size", self.sub_size,
+        f.addRow(_tr("Subtitle"), row(self.intro_sub, _tr("Size"), self.sub_size,
                                  "  X", self.sub_x, "Y", self.sub_y))
 
         self.intro_font = combo(FONTS, 170)
         self.intro_font.currentIndexChanged.connect(
             lambda _i: self._intro_set("font", self.intro_font.currentData()))
-        self.intro_align = combo([("left", "Left"), ("center", "Centred"), ("right", "Right")], 110)
+        self.intro_align = combo([("left", _tr("Left")), ("center", _tr("Centred")), ("right", _tr("Right"))], 110)
         self.intro_align.currentIndexChanged.connect(
             lambda _i: self._intro_set("text_align", self.intro_align.currentData()))
         self.text_anim = combo(TEXT_ANIMS, 160)
@@ -625,20 +626,20 @@ class MatchWindow(QMainWindow):
             lambda _i: self._intro_set("text_anim", self.text_anim.currentData()))
         self.anim_ms = num(100, 4000, " ms", 50, 0, 90)
         self.anim_ms.valueChanged.connect(lambda v: self._intro_set("anim_ms", int(v)))
-        f.addRow("Text", row(self.intro_font, self.intro_align,
-                             "  Animation", self.text_anim, self.anim_ms))
+        f.addRow(_tr("Text"), row(self.intro_font, self.intro_align,
+                             _tr("  Animation"), self.text_anim, self.anim_ms))
 
         self.intro_img = QLineEdit()
-        self.intro_img.setPlaceholderText("optional background picture")
+        self.intro_img.setPlaceholderText(_tr("optional background picture"))
         self.intro_img.textEdited.connect(lambda t: self._intro_set("image", t.strip()))
-        pick = QPushButton("Choose…")
+        pick = QPushButton(_tr("Choose…"))
         pick.clicked.connect(self._pick_image)
-        fitbtn = QPushButton("Fit…")
-        fitbtn.setToolTip("See the cover in every export format and choose how it is fitted")
+        fitbtn = QPushButton(_tr("Fit…"))
+        fitbtn.setToolTip(_tr("See the cover in every export format and choose how it is fitted"))
         fitbtn.clicked.connect(lambda: self._fit_cover(self.intro_img.text().strip(), force=True))
-        clear = QPushButton("Clear")
+        clear = QPushButton(_tr("Clear"))
         clear.clicked.connect(lambda: (self.intro_img.setText(""), self._intro_set("image", "")))
-        f.addRow("Picture", row(self.intro_img, pick, fitbtn, clear))
+        f.addRow(_tr("Picture"), row(self.intro_img, pick, fitbtn, clear))
 
         self.img_fit = combo(IMAGE_FITS, 130)
         self.img_fit.currentIndexChanged.connect(
@@ -649,27 +650,27 @@ class MatchWindow(QMainWindow):
         self.img_anim.currentIndexChanged.connect(
             lambda _i: self._intro_set("image_anim", self.img_anim.currentData()))
         self.img_dim = num(0, 100, " %", 5)
-        self.img_dim.setToolTip("How far the picture is darkened so the words stay readable.")
+        self.img_dim.setToolTip(_tr("How far the picture is darkened so the words stay readable."))
         self.img_dim.valueChanged.connect(lambda v: self._intro_set("image_dim", float(v) / 100.0))
-        f.addRow("", row(self.img_fit, "Size", self.img_scale,
-                         "  Motion", self.img_anim, "  Darken", self.img_dim))
+        f.addRow("", row(self.img_fit, _tr("Size"), self.img_scale,
+                         _tr("  Motion"), self.img_anim, _tr("  Darken"), self.img_dim))
 
         # --- sponsors ------------------------------------------------------
         self.logo_list = QListWidget()
         self.logo_list.setMaximumHeight(74)
-        self.logo_list.setToolTip("Logos laid out in a row across the card, in this order. "
-                                  "Each keeps its own shape; the row is sized by height.")
-        add = QPushButton("Add…")
+        self.logo_list.setToolTip(_tr("Logos laid out in a row across the card, in this order. "
+                                  "Each keeps its own shape; the row is sized by height."))
+        add = QPushButton(_tr("Add…"))
         add.clicked.connect(self._add_logos)
-        rem = QPushButton("Remove")
+        rem = QPushButton(_tr("Remove"))
         rem.clicked.connect(self._remove_logo)
         up = QPushButton("←")
         up.setMaximumWidth(34)
-        up.setToolTip("Move this logo earlier in the row")
+        up.setToolTip(_tr("Move this logo earlier in the row"))
         up.clicked.connect(lambda: self._move_logo(-1))
         dn = QPushButton("→")
         dn.setMaximumWidth(34)
-        dn.setToolTip("Move this logo later in the row")
+        dn.setToolTip(_tr("Move this logo later in the row"))
         dn.clicked.connect(lambda: self._move_logo(1))
         btns = QVBoxLayout()
         for b in (add, rem):
@@ -682,27 +683,27 @@ class MatchWindow(QMainWindow):
         lrow.addWidget(bw)
         lw = QWidget()
         lw.setLayout(lrow)
-        f.addRow("Sponsors", lw)
+        f.addRow(_tr("Sponsors"), lw)
 
         self.logo_h = num(3, 40, " %", 1)
-        self.logo_h.setToolTip("How tall each logo is, against the height of the card.")
+        self.logo_h.setToolTip(_tr("How tall each logo is, against the height of the card."))
         self.logo_h.valueChanged.connect(lambda v: self._intro_set("logo_h", float(v) / 100.0))
         self.logo_y = num(0, 100, " %", 1)
-        self.logo_y.setToolTip("Where the row sits, measured from the top of the frame.")
+        self.logo_y.setToolTip(_tr("Where the row sits, measured from the top of the frame."))
         self.logo_y.valueChanged.connect(lambda v: self._intro_set("logo_y", float(v) / 100.0))
         self.logo_gap = num(0, 20, " %", 1)
         self.logo_gap.valueChanged.connect(lambda v: self._intro_set("logo_gap", float(v) / 100.0))
-        self.logo_band = QCheckBox("Strip behind")
-        self.logo_band.setToolTip("A dark band behind the row, so pale logos still read.")
+        self.logo_band = QCheckBox(_tr("Strip behind"))
+        self.logo_band.setToolTip(_tr("A dark band behind the row, so pale logos still read."))
         self.logo_band.toggled.connect(lambda v: self._intro_set("logo_band", bool(v)))
         self.logo_anim = combo(TEXT_ANIMS, 150)
         self.logo_anim.currentIndexChanged.connect(
             lambda _i: self._intro_set("logo_anim", self.logo_anim.currentData()))
-        f.addRow("", row(up, dn, "  Height", self.logo_h, "Y", self.logo_y,
-                         "Gap", self.logo_gap, "  ", self.logo_band, self.logo_anim))
+        f.addRow("", row(up, dn, _tr("  Height"), self.logo_h, "Y", self.logo_y,
+                         _tr("Gap"), self.logo_gap, "  ", self.logo_band, self.logo_anim))
 
-        hint = QLabel("The card is the first block on the timeline — scrub across it to watch the "
-                      "animation. X and Y are measured from the top left of the frame.")
+        hint = QLabel(_tr("The card is the first block on the timeline — scrub across it to watch the "
+                      "animation. X and Y are measured from the top left of the frame."))
         hint.setStyleSheet("color:#9ab")
         f.addRow(hint)
         return w
@@ -718,24 +719,24 @@ class MatchWindow(QMainWindow):
         """Say in words where the music sits, since the block on the timeline is small."""
         a = self.m.audio if self.m else None
         if a is None or not a.path:
-            self.audio_where.setText("No music chosen")
+            self.audio_where.setText(_tr("No music chosen"))
             return
         full = waveform.seconds(a.path)
         if full <= 0:
-            self.audio_where.setText("That track has no sound in it")
+            self.audio_where.setText(_tr("That track has no sound in it"))
             return
         keep = max(0.0, full - max(0.0, a.trim_in) - max(0.0, a.trim_out))
-        bits = [f"starts at {a.start:.1f} s", f"{keep:.1f} s of {full:.1f} s used"]
+        bits = [_tr("starts at {0:.1f} s", a.start), _tr("{0:.1f} s of {1:.1f} s used", keep, full)]
         if a.trim_in > 0.05:
-            bits.append(f"{a.trim_in:.1f} s off the head")
+            bits.append(_tr("{0:.1f} s off the head", a.trim_in))
         if a.trim_out > 0.05:
-            bits.append(f"{a.trim_out:.1f} s off the tail")
-        self.audio_where.setText(" · ".join(bits) + "   (drag the green block to move or trim it)")
+            bits.append(_tr("{0:.1f} s off the tail", a.trim_out))
+        self.audio_where.setText(" · ".join(bits) + _tr("   (drag the green block to move or trim it)"))
 
     def _reset_music(self):
         if not self.m:
             return
-        self.begin_edit("reset the music")      # the label belongs on begin, not commit
+        self.begin_edit(N_("reset the music"))      # the label belongs on begin, not commit
         a = self.m.audio
         a.start, a.trim_in, a.trim_out = 0.0, 0.0, 0.0
         self.commit_edit()
@@ -766,38 +767,38 @@ class MatchWindow(QMainWindow):
 
         row = QHBoxLayout()
         self.audio_path = QLineEdit()
-        self.audio_path.setPlaceholderText("no music")
+        self.audio_path.setPlaceholderText(_tr("no music"))
         self.audio_path.textEdited.connect(lambda t: self._audio_set("path", t.strip()))
-        pick = QPushButton("Choose…")
+        pick = QPushButton(_tr("Choose…"))
         pick.clicked.connect(self._pick_audio)
-        clear = QPushButton("Clear")
+        clear = QPushButton(_tr("Clear"))
         clear.clicked.connect(lambda: (self.audio_path.setText(""), self._audio_set("path", "")))
         row.addWidget(self.audio_path, 1)
         row.addWidget(pick)
         row.addWidget(clear)
         holder = QWidget()
         holder.setLayout(row)
-        f.addRow("Music track", holder)
+        f.addRow(_tr("Music track"), holder)
 
         box1, self.sl_clips, self.lab_clips = slider(
-            0.0, 2.0, "Every clip's own sound. Each clip can still be set individually in the\n"
-                      "Clips && stages tab; this scales all of them together.")
+            0.0, 2.0, _tr("Every clip's own sound. Each clip can still be set individually in the\n"
+                      "Clips && stages tab; this scales all of them together."))
         self.sl_clips.valueChanged.connect(lambda v: self._audio_set("clips", v / 100.0))
-        f.addRow("Clip sound", box1)
+        f.addRow(_tr("Clip sound"), box1)
 
         box2, self.sl_music, self.lab_music = slider(
-            0.0, 1.0, "How loud the music sits under the clips.")
+            0.0, 1.0, _tr("How loud the music sits under the clips."))
         self.sl_music.valueChanged.connect(lambda v: self._audio_set("gain", v / 100.0))
-        f.addRow("Music", box2)
+        f.addRow(_tr("Music"), box2)
 
         box3, self.sl_master, self.lab_master = slider(
-            0.0, 2.0, "The level of the finished film. Applied last, to everything together.")
+            0.0, 2.0, _tr("The level of the finished film. Applied last, to everything together."))
         self.sl_master.valueChanged.connect(lambda v: self._audio_set("master", v / 100.0))
-        f.addRow("Output", box3)
+        f.addRow(_tr("Output"), box3)
 
         fades = QHBoxLayout()
-        self.audio_duck = QCheckBox("Duck the music under the clips")
-        self.audio_duck.setToolTip("Keeps gunfire and the RO audible over the track.")
+        self.audio_duck = QCheckBox(_tr("Duck the music under the clips"))
+        self.audio_duck.setToolTip(_tr("Keeps gunfire and the RO audible over the track."))
         self.audio_duck.toggled.connect(lambda v: self._audio_set("duck", bool(v)))
         self.audio_in = QDoubleSpinBox()
         self.audio_out = QDoubleSpinBox()
@@ -806,14 +807,14 @@ class MatchWindow(QMainWindow):
             sp.setSuffix(" s")
             sp.setMaximumWidth(76)
             sp.valueChanged.connect(lambda v, _a=attr: self._audio_set(_a, float(v)))
-        self.audio_loop = QCheckBox("Repeat to fill the film")
-        self.audio_loop.setToolTip("Plays the kept part over and over until the film ends.")
+        self.audio_loop = QCheckBox(_tr("Repeat to fill the film"))
+        self.audio_loop.setToolTip(_tr("Plays the kept part over and over until the film ends."))
         self.audio_loop.toggled.connect(lambda v: self._audio_set("loop", bool(v)))
         fades.addWidget(self.audio_duck)
         fades.addWidget(self.audio_loop)
-        fades.addWidget(QLabel("   Music fade in"))
+        fades.addWidget(QLabel(_tr("   Music fade in")))
         fades.addWidget(self.audio_in)
-        fades.addWidget(QLabel("out"))
+        fades.addWidget(QLabel(_tr("out")))
         fades.addWidget(self.audio_out)
         fades.addStretch(1)
         fh = QWidget()
@@ -823,25 +824,25 @@ class MatchWindow(QMainWindow):
         place = QHBoxLayout()
         self.audio_where = QLabel("")
         self.audio_where.setStyleSheet("color:#9ab")
-        reset = QPushButton("Reset the music")
-        reset.setToolTip("Puts the track back at the start of the film with both edges undone.")
+        reset = QPushButton(_tr("Reset the music"))
+        reset.setToolTip(_tr("Puts the track back at the start of the film with both edges undone."))
         reset.clicked.connect(self._reset_music)
         place.addWidget(self.audio_where, 1)
         place.addWidget(reset)
         ph = QWidget()
         ph.setLayout(place)
-        f.addRow("Placing", ph)
+        f.addRow(_tr("Placing"), ph)
 
         self.clip_levels = QLabel("")
         self.clip_levels.setWordWrap(True)
         self.clip_levels.setStyleSheet("color:#9ab")
-        f.addRow("Each clip", self.clip_levels)
+        f.addRow(_tr("Each clip"), self.clip_levels)
         return w
 
     def _intro_set(self, attr, value):
         if self._loading or getattr(self.m.intro, attr) == value:
             return
-        self.begin_edit("title card")
+        self.begin_edit(N_("title card"))
         setattr(self.m.intro, attr, value)
         self.commit_edit()
         self._refresh()
@@ -857,8 +858,8 @@ class MatchWindow(QMainWindow):
         self.commit_edit()
 
     def _pick_image(self):
-        f, _ = QFileDialog.getOpenFileName(self, "Title card picture", self.m.base_dir or "",
-                                           "Pictures (*.png *.jpg *.jpeg *.webp);;All files (*)")
+        f, _ = QFileDialog.getOpenFileName(self, _tr("Title card picture"), self.m.base_dir or "",
+                                           _tr("Pictures (*.png *.jpg *.jpeg *.webp);;All files (*)"))
         if not f:
             return
         self.intro_img.setText(f)
@@ -894,11 +895,11 @@ class MatchWindow(QMainWindow):
 
     def _add_logos(self):
         """Several at once: a sponsor row is rarely one picture."""
-        files, _ = QFileDialog.getOpenFileNames(self, "Sponsor logos", self.m.base_dir or "",
-                                                "Pictures (*.png *.jpg *.jpeg *.webp);;All files (*)")
+        files, _ = QFileDialog.getOpenFileNames(self, _tr("Sponsor logos"), self.m.base_dir or "",
+                                                _tr("Pictures (*.png *.jpg *.jpeg *.webp);;All files (*)"))
         if not files:
             return
-        self.begin_edit("add sponsors")
+        self.begin_edit(N_("add sponsors"))
         self.m.intro.logos = list(self.m.intro.logos) + [f for f in files if f]
         self.commit_edit()
         self._fill_logos()
@@ -908,7 +909,7 @@ class MatchWindow(QMainWindow):
         r = self.logo_list.currentRow()
         if r < 0 or r >= len(self.m.intro.logos):
             return
-        self.begin_edit("remove a sponsor")
+        self.begin_edit(N_("remove a sponsor"))
         logos = list(self.m.intro.logos)
         logos.pop(r)
         self.m.intro.logos = logos
@@ -923,7 +924,7 @@ class MatchWindow(QMainWindow):
         n = r + step
         if r < 0 or n < 0 or n >= len(logos):
             return
-        self.begin_edit("reorder the sponsors")
+        self.begin_edit(N_("reorder the sponsors"))
         logos[r], logos[n] = logos[n], logos[r]
         self.m.intro.logos = logos
         self.commit_edit()
@@ -936,15 +937,15 @@ class MatchWindow(QMainWindow):
         self.logo_list.clear()
         for q in self.m.intro.logos:
             name = os.path.basename(q)
-            self.logo_list.addItem(name if os.path.exists(q) else f"{name}  (missing)")
+            self.logo_list.addItem(name if os.path.exists(q) else _tr("{0}  (missing)", name))
 
     def _refresh_card(self):
         self.timeline.update()
         self._scrubbed(self.timeline.playhead)
 
     def _pick_audio(self):
-        f, _ = QFileDialog.getOpenFileName(self, "Music", self.m.base_dir or "",
-                                           "Audio (*.mp3 *.m4a *.aac *.wav *.flac *.ogg);;All files (*)")
+        f, _ = QFileDialog.getOpenFileName(self, _tr("Music"), self.m.base_dir or "",
+                                           _tr("Audio (*.mp3 *.m4a *.aac *.wav *.flac *.ogg);;All files (*)"))
         if f:
             self.audio_path.setText(f)
             self._warm_file(f)          # read its shape now, so the lane draws straight away
@@ -958,13 +959,13 @@ class MatchWindow(QMainWindow):
             return
         slot, off = tl.at(t)
         mm, ss = divmod(t, 60)
-        self.at.setText(f"{int(mm)}:{ss:05.2f} of {tl.total:.1f} s"
-                        + (f"  ·  {slot.label}  ({off:.2f} s in)" if slot else ""))
+        self.at.setText(_tr("{0}:{1:05.2f} of {2:.1f} s", int(mm), ss, tl.total)
+                        + (_tr("  ·  {0}  ({1:.2f} s in)", slot.label, off) if slot else ""))
         if self._pv is None:
             self._pv = Preview(self.m, height=240)
         frame = self._pv.frame(tl, t)
         if frame is None:
-            self.preview.setText("No picture here — the file may be missing")
+            self.preview.setText(_tr("No picture here — the file may be missing"))
             return
         h, w = frame.shape[:2]
         img = QImage(frame.data, w, h, frame.strides[0], QImage.Format.Format_BGR888).copy()
@@ -986,14 +987,14 @@ class MatchWindow(QMainWindow):
         self._playing = True
         self._play_from = self.timeline.playhead
         self._play_clock.restart()       # after the mix, so the clock is not already behind
-        self.play_btn.setText("❚❚  Pause")
+        self.play_btn.setText(_tr("❚❚  Pause"))
         self._play_timer.start(33)
 
     def stop_play(self):
         self._playing = False
         self._play_timer.stop()
         self._player.stop()
-        self.play_btn.setText("▶  Play")
+        self.play_btn.setText(_tr("▶  Play"))
 
     def _user_scrubbed(self, _t: float):
         """Dragging the playhead by hand stops playback.
@@ -1078,7 +1079,7 @@ class MatchWindow(QMainWindow):
         if self._mix is not None and sig == self._mix_sig:
             return True
         was = self.play_btn.text()
-        self.play_btn.setText("Preparing sound…")
+        self.play_btn.setText(_tr("Preparing sound…"))
         self.play_btn.setEnabled(False)
         QApplication.processEvents()         # paint the label before the work starts
         try:
@@ -1086,7 +1087,7 @@ class MatchWindow(QMainWindow):
             self._mix_sig = sig
         except Exception as exc:
             self._mix, self._mix_sig = None, None
-            self.at.setText(f"Could not prepare the sound: {exc}")
+            self.at.setText(_tr("Could not prepare the sound: {0}", exc))
             return False
         finally:
             self.play_btn.setText(was)
@@ -1158,7 +1159,7 @@ class MatchWindow(QMainWindow):
         self.commit_edit()
         if attr in ("include", "label"):
             n = len(self.m.ordered())
-            self.status.setText(f"{n} of {len(self.m.entries)} ticked for export")
+            self.status.setText(_tr("{0} of {1} ticked for export", n, len(self.m.entries)))
 
     # ------------------------------------------------------------- the file
     def new_match(self):
@@ -1172,7 +1173,7 @@ class MatchWindow(QMainWindow):
     def open_match(self):
         if not self.confirm_close():
             return
-        f, _ = QFileDialog.getOpenFileName(self, "Open match", "", MATCH_FILTER)
+        f, _ = QFileDialog.getOpenFileName(self, _tr("Open match"), "", MATCH_FILTER)
         if not f:
             return
         self.load(f)
@@ -1189,7 +1190,7 @@ class MatchWindow(QMainWindow):
     def save(self, as_new: bool = False) -> bool:
         if as_new or not self.path:
             start = self.path or (self.m.name or "match") + SUFFIX
-            f, _ = QFileDialog.getSaveFileName(self, "Save match", start, MATCH_FILTER)
+            f, _ = QFileDialog.getSaveFileName(self, _tr("Save match"), start, MATCH_FILTER)
             if not f:
                 return False
             if not f.endswith(".json"):
@@ -1202,7 +1203,7 @@ class MatchWindow(QMainWindow):
         self.saver.key = default_name(self.path)
         self.saver.set_path(self.path)
         self.saver.clean()
-        self.status.setText(f"Saved {os.path.basename(self.path)}")
+        self.status.setText(_tr("Saved {0}", os.path.basename(self.path)))
         self._refresh()
         return True
 
@@ -1220,17 +1221,16 @@ class MatchWindow(QMainWindow):
             return True
         bits = []
         if match_dirty:
-            bits.append(f"“{self.m.name or 'This match'}” has changes that are not saved.")
+            bits.append(_tr("“{0}” has changes that are not saved.", self.m.name or _tr('This match')))
         if stage_why:
-            name = (ed.project.stage_name or "the open stage") if ed.project else "the open stage"
-            bits.append(f"“{name}” is open in the analysis window. {stage_why}")
+            name = (ed.project.stage_name or _tr("the open stage")) if ed.project else _tr("the open stage")
+            bits.append(_tr("“{0}” is open in the analysis window. {1}", name, stage_why))
         box = QMessageBox(self)
-        box.setWindowTitle("Save before closing?")
+        box.setWindowTitle(_tr("Save before closing?"))
         box.setIcon(QMessageBox.Warning)
         box.setText(bits[0])
-        box.setInformativeText(("\n\n".join(bits[1:]) + "\n\nSave will save "
-                                + ("both." if len(bits) > 1 else "it.")) if len(bits) > 1
-                               else "Analysing takes a while - saving is cheap.")
+        box.setInformativeText(("\n\n".join(bits[1:]) + _tr("\n\nSave will save both.")) if len(bits) > 1
+                               else _tr("Analysing takes a while - saving is cheap."))
         box.setStandardButtons(QMessageBox.Save | QMessageBox.Discard | QMessageBox.Cancel)
         box.setDefaultButton(QMessageBox.Save)
         c = box.exec()
@@ -1263,23 +1263,23 @@ class MatchWindow(QMainWindow):
     # ------------------------------------------------------------- export
     def export(self):
         if not self.m.ordered():
-            QMessageBox.information(self, "Nothing to export",
-                                    "Tick at least one stage or clip first.")
+            QMessageBox.information(self, _tr("Nothing to export"),
+                                    _tr("Tick at least one stage or clip first."))
             return
         dlg = MatchExportDialog(self.m, self.timeline.tl.total if self.timeline.tl else 0.0, self)
         if dlg.exec() != QDialog.Accepted:
             return
-        self.begin_edit("export settings")
+        self.begin_edit(N_("export settings"))
         dlg.apply()
         self.commit_edit()
         base = (self.m.name or default_name(self.path) or "match").replace(" ", "_")
-        out, _ = QFileDialog.getSaveFileName(self, "Export match", f"{base}.mp4",
-                                             "Video (*.mp4);;All files (*)")
+        out, _ = QFileDialog.getSaveFileName(self, _tr("Export match"), f"{base}.mp4",
+                                             _tr("Video (*.mp4);;All files (*)"))
         if not out:
             return
         from .main_window import Worker          # imported late: main_window loads this module
-        prog = QProgressDialog("Starting…", "Cancel", 0, 1000, self)
-        prog.setWindowTitle("Exporting the match")
+        prog = QProgressDialog(_tr("Starting…"), _tr("Cancel"), 0, 1000, self)
+        prog.setWindowTitle(_tr("Exporting the match"))
         prog.setWindowModality(Qt.WindowModal)
         prog.setMinimumDuration(0)
         prog.setAutoClose(False)
@@ -1292,19 +1292,19 @@ class MatchWindow(QMainWindow):
         self._export_worker = worker
         prog.canceled.connect(lambda: setattr(worker, "cancelled", True))
         worker.progress.connect(lambda v, msg: (prog.setValue(int(v * 1000)),
-                                                prog.setLabelText(msg or "Exporting…")))
+                                                prog.setLabelText(msg or _tr("Exporting…"))))
 
         def finished(path):
             prog.close()
-            self.status.setText(f"Exported {os.path.basename(path)}")
-            QMessageBox.information(self, "Export finished", f"Saved:\n{path}")
+            self.status.setText(_tr("Exported {0}", os.path.basename(path)))
+            QMessageBox.information(self, _tr("Export finished"), _tr("Saved:\n{0}", path))
 
         def failed(msg):
             prog.close()
             if "cancel" in msg.lower():
-                self.status.setText("Export cancelled. Nothing was written.")
+                self.status.setText(_tr("Export cancelled. Nothing was written."))
                 return
-            QMessageBox.warning(self, "Export stopped", msg[:3000])
+            QMessageBox.warning(self, _tr("Export stopped"), msg[:3000])
 
         worker.done.connect(finished)
         worker.failed.connect(failed)

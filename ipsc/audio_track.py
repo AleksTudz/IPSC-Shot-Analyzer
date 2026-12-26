@@ -17,6 +17,7 @@ from typing import Callable, Dict, List, Optional, Tuple
 
 import numpy as np
 
+from .i18n import tr as _tr
 from .match import KIND_CLIP, KIND_STAGE, Match
 from .media import ffmpeg_exe
 from .models import Project
@@ -127,7 +128,7 @@ def build(match: Match, timeline, progress: Optional[Callable[[float, str], None
     slots = list(timeline.slots)
     for i, s in enumerate(slots):
         if progress:
-            progress(i / max(1, len(slots)) * 0.8, "Mixing the sound")
+            progress(i / max(1, len(slots)) * 0.8, _tr("Mixing the sound"))
         if s.entry is None:
             continue                            # the title card is silent
         gain = clips * max(0.0, float(getattr(s.entry, "gain", 1.0)))
@@ -147,7 +148,7 @@ def build(match: Match, timeline, progress: Optional[Callable[[float, str], None
 
     if a.path and os.path.exists(a.path):
         if progress:
-            progress(0.85, "Adding the music")
+            progress(0.85, _tr("Adding the music"))
         _place(acc, _music(a, total), int(max(0.0, float(a.start)) * RATE),
                max(0.0, min(1.0, float(a.gain))))
 
@@ -155,7 +156,7 @@ def build(match: Match, timeline, progress: Optional[Callable[[float, str], None
     if abs(master - 1.0) > 1e-6:
         acc = (acc * master).astype(np.int32)
     if progress:
-        progress(1.0, "Ready")
+        progress(1.0, _tr("Ready"))
     return np.clip(acc, -_PEAK, _PEAK).astype(np.int16)
 
 
@@ -218,7 +219,7 @@ class Player:
         try:
             import sounddevice as sd
         except Exception as exc:                     # no portaudio, no device, no module
-            self.problem = f"No sound output available ({exc.__class__.__name__})"
+            self.problem = _tr("No sound output available ({0})", exc.__class__.__name__)
             return False
         self._buf = buf
         self._pos = max(0, min(len(buf) - 1, int(at * RATE)))
@@ -249,7 +250,7 @@ class Player:
             return True
         except Exception as exc:
             self._stream = None
-            self.problem = f"Could not open the sound device ({exc.__class__.__name__})"
+            self.problem = _tr("Could not open the sound device ({0})", exc.__class__.__name__)
             return False
 
     def stop(self):

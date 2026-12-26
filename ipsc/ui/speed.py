@@ -7,6 +7,8 @@ import math
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import QHBoxLayout, QLabel, QSlider, QWidget
 
+from ..i18n import tr as _tr
+
 LO, HI = 0.05, 2.0
 STEPS = (0.05, 0.075, 0.1, 0.15, 0.2, 0.25, 0.33, 0.5, 0.75, 1.0, 1.25, 1.5, 2.0)   # [ / ] keys
 TICKS = 1000
@@ -33,13 +35,13 @@ class SpeedControl(QWidget):
         self.slider.setPageStep(TICKS // 20)
         self.label = _Label()
         self.label.setMinimumWidth(48)
-        self.label.setToolTip("Double-click: back to normal speed")
-        lay.addWidget(QLabel("Speed"))
+        self.label.setToolTip(_tr("Double-click: back to normal speed"))
+        lay.addWidget(QLabel(_tr("Speed")))
         lay.addWidget(self.slider)
         lay.addWidget(self.label)
-        tip = ("Playback speed, 5 % – 200 %. Slow motion keeps the sound (slower and deeper), so shots close\n"
+        tip = (_tr("Playback speed, 5 % – 200 %. Slow motion keeps the sound (slower and deeper), so shots close\n"
                "together are easy to hear apart. Keys: − slower, + faster, 0 normal (also [ ] \\).\n"
-               "Double-click the value for 100 %.")
+               "Double-click the value for 100 %."))
         self.setToolTip(tip)
         self.slider.setToolTip(tip)
         self._speed = 1.0

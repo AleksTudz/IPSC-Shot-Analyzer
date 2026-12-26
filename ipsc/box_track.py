@@ -24,6 +24,7 @@ from typing import List, Optional, Tuple
 import cv2
 import numpy as np
 
+from .i18n import tr as _tr
 from . import applog, faultlines
 from .media import iter_frames, probe
 
@@ -444,7 +445,7 @@ def track_box(path: str, t_start: float, t_end: float,
             out.append((t, float(np.clip(cx / W, 0, 1)), float(np.clip(cy / H, 0, 1))))
             done[0] += 1
             if progress and done[0] % 10 == 0:
-                progress(0.1 + 0.9 * done[0] / total, "Following the shooter")
+                progress(0.1 + 0.9 * done[0] / total, _tr("Following the shooter"))
         return out
 
     fwd = run(list(range(k0, len(frames))))

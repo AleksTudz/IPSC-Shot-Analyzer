@@ -4,6 +4,8 @@ from PySide6.QtCore import QPointF, QRectF, Qt, Signal
 from PySide6.QtGui import QColor, QImage, QPainter, QPen
 from PySide6.QtWidgets import QWidget
 
+from ..i18n import tr as _tr
+
 
 class VideoView(QWidget):
     """Shows the preview image; in box mode the user drags a rectangle around the shooter."""
@@ -24,7 +26,7 @@ class VideoView(QWidget):
         self.people: list = []        # boxes to choose between, normalised (x, y, w, h)
         self._hot = -1
         self.setMouseTracking(True)
-        self.message = "File ▸ New stage… to start"
+        self.message = _tr("File ▸ New stage… to start")
 
     def set_image(self, img: QImage):
         self.img = img

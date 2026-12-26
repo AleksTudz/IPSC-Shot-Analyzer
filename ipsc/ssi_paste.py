@@ -21,6 +21,8 @@ import re
 from dataclasses import dataclass
 from typing import List, Optional
 
+from .i18n import tr as _tr
+
 # label, then its value - the order the page lays them out in
 LABELS = ("HF", "TIME", "PTS", "A", "C", "D", "M", "PROC", "NS")
 
@@ -80,7 +82,7 @@ class PastedRow:
         if self.time is not None:
             tail += f" · {self.time:.2f} s"
         if self.hit_factor is not None:
-            tail += f" · HF {self.hit_factor:.4f}"
+            tail += _tr(" · HF {0:.4f}", self.hit_factor)
         return " ".join(b for b in bits if b) + "  —  " + tail
 
 

@@ -12,6 +12,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import List, Optional
 
+from .i18n import tr as _tr
+
 MODE_QUALITY = "quality"
 MODE_SIZE = "size"
 
@@ -34,36 +36,36 @@ class Preset:
 
 
 PRESETS: List[Preset] = [
-    Preset("source", "Original size, best quality", "No downscaling. For archiving or editing further.",
+    Preset("source", _tr("Original size, best quality"), _tr("No downscaling. For archiving or editing further."),
            height=0, mode=MODE_QUALITY, crf=15),
-    Preset("youtube4k", "YouTube / Vimeo – 4K", "2160p. Use only if the source really is 4K.",
+    Preset("youtube4k", _tr("YouTube / Vimeo – 4K"), _tr("2160p. Use only if the source really is 4K."),
            height=2160, mode=MODE_QUALITY, crf=18),
-    Preset("youtube", "YouTube / Vimeo – 1080p", "1080p at high quality. The usual choice for uploading.",
+    Preset("youtube", _tr("YouTube / Vimeo – 1080p"), _tr("1080p at high quality. The usual choice for uploading."),
            height=1080, mode=MODE_QUALITY, crf=18),
-    Preset("web", "Web page / embedding", "1080p, noticeably smaller file. Fine for a club site.",
+    Preset("web", _tr("Web page / embedding"), _tr("1080p, noticeably smaller file. Fine for a club site."),
            height=1080, mode=MODE_QUALITY, crf=23),
-    Preset("messaging", "Messaging / chat apps", "720p, aims at about 24 MB so it sends without complaint.",
+    Preset("messaging", _tr("Messaging / chat apps"), _tr("720p, aims at about 24 MB so it sends without complaint."),
            height=720, mode=MODE_SIZE, target_mb=24.0),
-    Preset("small", "Small file – email, slow upload", "720p at 30 fps, aims at about 9 MB.",
+    Preset("small", _tr("Small file – email, slow upload"), _tr("720p at 30 fps, aims at about 9 MB."),
            height=720, mode=MODE_SIZE, target_mb=9.0, max_fps=30),
     # Instagram publishes: aspect 1.91:1 to 9:16, minimum 720 px, at least 30 fps. 1080x1920 is the
     # recommended size for Reels and Stories; H.264 in MP4 with AAC. Reels run to 20 minutes but are
     # not pushed to new viewers past 3, so the dialog warns beyond that rather than refusing.
-    Preset("instagram", "Instagram – Reels / Stories", "1080x1920 vertical (9:16) at 30 fps. The clip is "
-           "fitted across the full width over a blurred backdrop, so nothing is cropped away.",
+    Preset("instagram", _tr("Instagram – Reels / Stories"), _tr("1080x1920 vertical (9:16) at 30 fps. The clip is "
+           "fitted across the full width over a blurred backdrop, so nothing is cropped away."),
            height=1920, mode=MODE_QUALITY, crf=20, max_fps=30, aspect="9:16"),
-    Preset("custom", "Custom", "Your own settings below.", height=1080, mode=MODE_QUALITY, crf=18),
+    Preset("custom", _tr("Custom"), _tr("Your own settings below."), height=1080, mode=MODE_QUALITY, crf=18),
 ]
 
 CUSTOM = "custom"
 
 # Heights offered in the dropdown; 0 means "same as the source video".
-HEIGHTS = [(0, "Same as source"), (2160, "2160p (4K)"), (1440, "1440p"), (1080, "1080p (Full HD)"),
-           (720, "720p (HD)"), (480, "480p")]
+HEIGHTS = [(0, _tr("Same as source")), (2160, "2160p (4K)"), (1440, "1440p"), (1080, _tr("1080p (Full HD)")),
+           (720, _tr("720p (HD)")), (480, "480p")]
 
-QUALITIES = [(14, "Best – large files"), (18, "High"), (23, "Good"), (28, "Small files")]
+QUALITIES = [(14, _tr("Best – large files")), (18, _tr("High")), (23, _tr("Good")), (28, _tr("Small files"))]
 
-FPS_CHOICES = [(0, "Same as source"), (60, "60 fps"), (30, "30 fps")]
+FPS_CHOICES = [(0, _tr("Same as source")), (60, _tr("60 fps")), (30, _tr("30 fps"))]
 
 
 def by_key(key: str) -> Preset:
@@ -91,12 +93,12 @@ def match(height: int, mode: str, crf: int, target_mb: float, max_fps: int) -> s
 # Quality is x264's CRF, which is a number nobody should have to know. These are the steps the UI
 # offers, with what each one actually costs and looks like.
 QUALITY_STEPS = [
-    (16, "Maximum", "Keeps everything, including the grain. Files roughly twice the size of High."),
-    (18, "Very high", "Visually lossless on most footage. For archiving a run you care about."),
-    (20, "High", "The default. No visible loss on a stage video, and a sensible size."),
-    (23, "Good", "A little softer in fast movement. Hard to fault on a phone screen."),
-    (26, "Smaller", "Visible softening when the camera whips. Fine for a quick share."),
-    (29, "Smallest", "Clearly soft. Only when the file size really matters."),
+    (16, _tr("Maximum"), _tr("Keeps everything, including the grain. Files roughly twice the size of High.")),
+    (18, _tr("Very high"), _tr("Visually lossless on most footage. For archiving a run you care about.")),
+    (20, _tr("High"), _tr("The default. No visible loss on a stage video, and a sensible size.")),
+    (23, _tr("Good"), _tr("A little softer in fast movement. Hard to fault on a phone screen.")),
+    (26, _tr("Smaller"), _tr("Visible softening when the camera whips. Fine for a quick share.")),
+    (29, _tr("Smallest"), _tr("Clearly soft. Only when the file size really matters.")),
 ]
 
 
@@ -240,7 +242,7 @@ def describe_size(mode: str, low, high) -> str:
     if low is None:
         return "–"
     if mode == MODE_SIZE:
-        return f"about {human_size(high)} or just under"
+        return _tr("about {0} or just under", human_size(high))
     return f"{human_size(low)} – {human_size(high)}"
 
 
@@ -249,7 +251,7 @@ def human_size(n_bytes: Optional[float]) -> str:
         return "–"
     mb = n_bytes / MIB
     if mb >= 1024:
-        return f"{mb / 1024:.2f} GB"
+        return _tr("{0:.2f} GB", mb / 1024)
     if mb >= 10:
-        return f"{mb:.0f} MB"
-    return f"{mb:.1f} MB"
+        return _tr("{0:.0f} MB", mb)
+    return _tr("{0:.1f} MB", mb)

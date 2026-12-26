@@ -11,6 +11,7 @@ from typing import Callable, Optional
 
 import numpy as np
 
+from .i18n import tr as _tr
 from . import outputs, retro, vertical
 from . import applog
 from .media import FrameReader, _popen_kwargs, ffmpeg_exe, probe
@@ -94,7 +95,7 @@ def playable(path: str) -> None:
     """Make sure what we just wrote actually opens. Better to say so than to hand over a dead file."""
     import cv2
     if not os.path.exists(path) or os.path.getsize(path) < 1024:
-        raise UnplayableFile("The export produced no usable file.")
+        raise UnplayableFile(_tr("The export produced no usable file."))
     cap = cv2.VideoCapture(path)
     try:
         ok = cap.isOpened() and cap.read()[0]
@@ -102,9 +103,9 @@ def playable(path: str) -> None:
         cap.release()
     if not ok:
         raise UnplayableFile(
-            "The exported file could not be opened after writing, so it would not play. "
+            _tr("The exported file could not be opened after writing, so it would not play. "
             "This usually means the encoder was interrupted. Please try again, and if it keeps "
-            "happening send the stage file so I can reproduce it.")
+            "happening send the stage file so I can reproduce it."))
 
 
 def export_video(project: Project, out_path: str, progress: Optional[Callable[[float, str], None]] = None,
@@ -134,7 +135,7 @@ def export_video(project: Project, out_path: str, progress: Optional[Callable[[f
     tracks = project.tracks[:n]
     for t in tracks:
         if t.beep_time is None:
-            raise ValueError(f"{t.shooter.name()}: start beep is not set")
+            raise ValueError(_tr("{0}: start beep is not set", t.shooter.name()))
     infos = [probe(t.video_path) for t in tracks]
     if project.mode == "sbs" and n == 2 and (project.layout == "ghost" or (
             any(e.enabled and e.kind in COMPARE_KINDS for e in project.theme.elements)
@@ -216,7 +217,7 @@ def export_video(project: Project, out_path: str, progress: Optional[Callable[[f
     if extra:
         os.unlink(extra)
     if progress:
-        progress(1.0, "Done")
+        progress(1.0, _tr("Done"))
     return out_path
 
 
@@ -286,7 +287,7 @@ def _render(cmd, comp, tracks, start, end_action, fps, total, vert, out_path, pr
                         rgb = vertical.to_vertical(rgb)
                     proc.stdin.write(memoryview(np.ascontiguousarray(rgb)))
             except OSError:
-                trouble.append(EncoderFailed("ffmpeg stopped"))
+                trouble.append(EncoderFailed(_tr("ffmpeg stopped")))
                 stop.set()
             except Exception as e:  # noqa: BLE001
                 trouble.append(e)
@@ -299,7 +300,7 @@ def _render(cmd, comp, tracks, start, end_action, fps, total, vert, out_path, pr
                 th.start()
             while not stop.is_set():
                 if cancel and cancel():
-                    raise RuntimeError("Export cancelled")
+                    raise RuntimeError(_tr("Export cancelled"))
                 try:
                     item = todo.get(timeout=0.1)
                 except queue.Empty:
@@ -311,7 +312,7 @@ def _render(cmd, comp, tracks, start, end_action, fps, total, vert, out_path, pr
                 k, tau, frames = item
                 put(drawn, comp.compose(tau, frames))
                 if progress and k % 10 == 0:
-                    progress(k / max(1, total), f"Rendering frame {k}/{total}")
+                    progress(k / max(1, total), _tr("Rendering frame {0}/{1}", k, total))
             if trouble and not isinstance(trouble[0], EncoderFailed):
                 raise trouble[0]
             try:
@@ -320,7 +321,7 @@ def _render(cmd, comp, tracks, start, end_action, fps, total, vert, out_path, pr
                 pass
             if proc.wait() != 0 or trouble:
                 said.seek(0)
-                raise EncoderFailed("ffmpeg failed:\n" + said.read().decode("utf8", "ignore")[-2000:])
+                raise EncoderFailed(_tr("ffmpeg failed:\n") + said.read().decode("utf8", "ignore")[-2000:])
             finished = True
         finally:
             stop.set()

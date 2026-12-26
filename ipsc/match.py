@@ -24,6 +24,7 @@ import os
 from dataclasses import asdict, dataclass, field
 from typing import Dict, List, Optional
 
+from .i18n import tr as _tr
 from .autosave import atomic_write
 from .models import ExportSettings, export_settings
 
@@ -83,7 +84,7 @@ class Entry:
         # listed in, and the name alone does not say which stage is which.
         if self.kind == KIND_STAGE and self.number and not name.startswith(self.number):
             name = f"{self.number}. {name}"
-        return name if (not base_dir or self.exists(base_dir)) else f"{name}  [missing]"
+        return name if (not base_dir or self.exists(base_dir)) else _tr("{0}  [missing]", name)
 
 
 @dataclass

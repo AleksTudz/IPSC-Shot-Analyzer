@@ -14,6 +14,7 @@ from typing import Dict, List, Optional, Sequence, Tuple
 
 import numpy as np
 
+from .i18n import N_, lower_first, named, tr as _tr
 from . import autofind, review, scoring
 
 STEP = 0.02
@@ -142,7 +143,7 @@ class Comparison:
             A.end, B.end = ra[pairs[-1][0]][0], rb[pairs[-1][1]][0]
         # Where they start is a position of its own only if somebody shot from there.
         n = int(any(s.shots and s.shots[0] <= w for s, w in zip(self.sides, wait)))
-        cuts = [("start", "Position 1, the start" if n else "Start", min(wait[0], A.end), min(wait[1], B.end))] \
+        cuts = [("start", N_("Position 1, the start") if n else N_("Start"), min(wait[0], A.end), min(wait[1], B.end))] \
             if max(wait) > 0 else []
         at = [-1, -1]
         for i, j in pairs:
@@ -154,7 +155,7 @@ class Comparison:
         if both:
             only = (len(ra) - at[0] - 1, len(rb) - at[1] - 1)
             if any(only):                          # someone went on to places of their own
-                cuts.append(("move", "After that", A.end, B.end, only))
+                cuts.append(("move", N_("After that"), A.end, B.end, only))
             else:                                  # it ends with the last shot, wherever they went then
                 cuts[-1] = (*cuts[-1][:2], A.end, B.end)
         else:
@@ -165,14 +166,14 @@ class Comparison:
     def _by_shots(self):
         A, B = self.sides
         pa, pb = self.places
-        cuts = [("start", "First shot", A.shots[0], B.shots[0])]
+        cuts = [("start", N_("First shot"), A.shots[0], B.shots[0])]
         if len(pa) == len(pb):
             for k, (p, q) in enumerate(zip(pa, pb)):
                 if k:
                     cuts.append(("move", f"To position {k + 1}", A.shots[p.first], B.shots[q.first]))
                 cuts.append(("place", f"Position {k + 1}", A.shots[p.last - 1], B.shots[q.last - 1]))
         else:
-            cuts.append(("move", "The rest", A.end, B.end, (len(pa), len(pb))))
+            cuts.append(("move", N_("The rest"), A.end, B.end, (len(pa), len(pb))))
         self.by = "shots"
         self._cut(cuts)
 
@@ -356,31 +357,33 @@ def sentence(c: Comparison) -> str:
     names = [t.shooter.name() for t in c.tracks]
     lead = c.total
     if abs(lead) < 0.05:
-        out = "They are even on time."
+        out = _tr("They are even on time.")
     else:
         w = 0 if lead > 0 else 1
         sign = 1 if w == 0 else -1
         ends = all(s.shots for s in c.sides)
-        out = f"{names[w]} is {abs(lead):.2f} s faster" + ("." if ends else ", as far as the film can tell.")
+        out = _tr("{0} is {1:.2f} s faster", names[w], abs(lead)) + ("." if ends else _tr(", as far as the film can tell."))
         big = max(c.parts, key=lambda p: p.gain * sign)
         if big.gain * sign > 0.05 and len(c.parts) > 1:
-            out += f" Most is gained here: {big.name.lower()}, {big.gain * sign:.2f} s."
+            out += _tr(" Most is gained here: {0}, {1:.2f} s.", lower_first(named(big.name, _tr)), big.gain * sign)
     w = c.why()
     if w and abs(w["gain"]) > 0.005:
         k = 0 if w["gain"] > 0 else 1
         s = 1 if k == 0 else -1
-        out += (f" {names[k]} wins by {abs(w['gain']):.2f} in hit factor: "
-                f"{w['time'] * s:+.2f} from time and {w['points'] * s:+.2f} from points.").replace("-", "−")
+        out += (_tr(" {0} wins by {1:.2f} in hit factor: {2:+.2f} from time and {3:+.2f} from points.", names[k],
+                    abs(w['gain']), w['time'] * s, w['points'] * s)).replace("-", "−")
     return out
 
 
-FIELDS = {"shots": "Shots", "extra": "Extra shots", "first": "Arriving to first shot", "split": "Average split",
-          "transition": "Average transition", "average": "Average between shots", "shooting": "First to last shot",
-          "leave": "Last shot to leaving", "reload": "Reload"}
-WHOLE = {"cmp_first": "First shot", "cmp_split": "Time in splits", "cmp_transition": "Time in transitions",
-         "cmp_move": "Time between positions", "cmp_reload": "Average reload", "cmp_reloads": "Reloads", "cmp_standing": "Time standing", "cmp_running": "Time moving",
-         "cmp_avg_split": "Average split", "cmp_avg_transition": "Average transition", "cmp_extra": "Extra shots",
-         "cmp_places": "Positions", "cmp_hf": "Hit factor so far", "cmp_pct": "Stage %"}
+FIELDS = {"shots": N_("Shots"), "extra": N_("Extra shots"), "first": N_("Arriving to first shot"), "split": N_("Average split"),
+          "transition": N_("Average transition"), "average": N_("Average between shots"), "shooting": N_("First to last shot"),
+          "leave": N_("Last shot to leaving"), "reload": N_("Reload")}
+WHOLE = {"cmp_first": N_("First shot"), "cmp_split": N_("Time in splits"), "cmp_transition": N_("Time in transitions"),
+         "cmp_move": N_("Time between positions"), "cmp_reload": N_("Average reload"), "cmp_reloads": N_("Reloads"), "cmp_standing": N_("Time standing"), "cmp_running": N_("Time moving"),
+         "cmp_avg_split": N_("Average split"), "cmp_avg_transition": N_("Average transition"), "cmp_extra": N_("Extra shots"),
+         "cmp_places": N_("Positions"), "cmp_hf": N_("Hit factor so far"), "cmp_pct": N_("Stage %")}
+
+N_("Position {0}"), N_("To position {0}")        # the parts named with a number, put together by i18n.named
 MORE_IS_BETTER = {"hit_factor", "points", "points_pct", "alpha", "alpha_pct", "hits", "cmp_hf", "cmp_pct", "shots",
                   "shots_per_sec", "dmr_final", "dmr_points", "dmr_hits", "dmr_time_bonus", "dmr_left", "idpa_zeros"}
 NO_WINNER = {"shots", "shots_fired", "shots_of_total", "shots_of_min", "min_shots", "max_points",

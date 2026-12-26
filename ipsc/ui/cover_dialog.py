@@ -17,6 +17,7 @@ from PySide6.QtGui import QColor, QFont, QImage, QPainter, QPen
 from PySide6.QtWidgets import (QComboBox, QDialog, QDialogButtonBox, QFormLayout, QHBoxLayout,
                                QLabel, QSlider, QVBoxLayout, QWidget)
 
+from ..i18n import tr as _tr
 from ..intro_card import IMAGE_FITS, place
 
 # Every shape a match can come out as, so the choice is made against all of them at once.
@@ -85,12 +86,12 @@ class CoverFitDialog(QDialog):
 
     def __init__(self, path: str, fit="cover", scale=1.0, ax=0.5, ay=0.5, parent=None):
         super().__init__(parent)
-        self.setWindowTitle("Fit the cover image")
+        self.setWindowTitle(_tr("Fit the cover image"))
         self.src = QImage(path) if path and os.path.exists(path) else None
         self.panes = [Pane(lbl, w, h) for lbl, w, h in FORMATS]
 
-        why = QLabel("This picture is not the shape of the film. Choose what happens to it — "
-                     "each format is shown as it will come out.")
+        why = QLabel(_tr("This picture is not the shape of the film. Choose what happens to it — "
+                     "each format is shown as it will come out."))
         why.setWordWrap(True)
 
         self.fit = QComboBox()
@@ -102,10 +103,10 @@ class CoverFitDialog(QDialog):
         self.py = self._slider(0, 100, int(ay * 100))
 
         form = QFormLayout()
-        form.addRow("Fit", self.fit)
-        form.addRow("Zoom", self.zoom)
-        form.addRow("Left ↔ right", self.px)
-        form.addRow("Top ↕ bottom", self.py)
+        form.addRow(_tr("Fit"), self.fit)
+        form.addRow(_tr("Zoom"), self.zoom)
+        form.addRow(_tr("Left ↔ right"), self.px)
+        form.addRow(_tr("Top ↕ bottom"), self.py)
 
         row = QHBoxLayout()
         for pane in self.panes:

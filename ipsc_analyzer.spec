@@ -18,7 +18,7 @@ APP = "IPSC Shot Analyzer"
 ONEFILE = os.environ.get("ONEFILE", "") not in ("", "0", "false", "False")
 WIN, MAC = sys.platform.startswith("win"), sys.platform == "darwin"
 
-datas = [("ipsc/fonts", "ipsc/fonts"), ("ipsc/ai_models", "ipsc/ai_models"), ("ipsc/retro_data", "ipsc/retro_data"), ("assets", "assets")]
+datas = [("ipsc/fonts", "ipsc/fonts"), ("ipsc/lang", "ipsc/lang"), ("ipsc/ai_models", "ipsc/ai_models"), ("ipsc/retro_data", "ipsc/retro_data"), ("assets", "assets")]
 binaries = []
 hiddenimports = ["ipsc.ui.main_window"]
 

@@ -11,6 +11,8 @@ from PySide6.QtCore import QRectF, Qt, Signal
 from PySide6.QtGui import QColor, QFont, QPainter, QPen
 from PySide6.QtWidgets import QWidget
 
+from ..i18n import tr as _tr
+
 HANDLE = 9.0
 
 
@@ -136,7 +138,7 @@ class TrimBar(QWidget):
             p.setFont(f)
             p.setPen(QColor(222, 198, 150))
             if er.width() > 70:
-                p.drawText(er, Qt.AlignCenter, f"result screen {self.end_screen:.1f} s")
+                p.drawText(er, Qt.AlignCenter, _tr("result screen {0:.1f} s", self.end_screen))
 
         # beep and shots
         for s in self.shots:
@@ -162,11 +164,11 @@ class TrimBar(QWidget):
         p.setFont(f)
         p.setPen(QColor(170, 180, 195))
         p.drawText(QRectF(0, self.height() - 16, self.width(), 14), Qt.AlignLeft,
-                   f"start {self.start:+.2f} s")
+                   _tr("start {0:+.2f} s", self.start))
         p.drawText(QRectF(0, self.height() - 16, self.width(), 14), Qt.AlignHCenter,
-                   f"kept {self.end - self.start:.2f} s of video")
+                   _tr("kept {0:.2f} s of video", self.end - self.start))
         p.drawText(QRectF(0, self.height() - 16, self.width(), 14), Qt.AlignRight,
-                   f"action ends {self.end:+.2f} s")
+                   _tr("action ends {0:+.2f} s", self.end))
         p.end()
 
     # ----------------------------------------------------------------- mouse

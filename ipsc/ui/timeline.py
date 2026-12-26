@@ -9,6 +9,8 @@ from PySide6.QtCore import QPointF, QRectF, Qt, Signal
 from PySide6.QtGui import QPolygonF, QColor, QFont, QPainter, QPen, QPixmap
 from PySide6.QtWidgets import QWidget
 
+from ..i18n import tr as _tr
+
 BEEP_C = QColor("#2ecc71")
 SHOT_C = QColor("#ff4040")
 WEAK_C = QColor("#ff9f1c")
@@ -174,14 +176,14 @@ class Timeline(QWidget):
             p.fillRect(QRectF(x, wr.top(), W - x, wr.height()), QColor(0, 0, 0, 120))
             p.setPen(QPen(STOP_C, 2, Qt.DashLine))
             p.drawLine(QPointF(x, 0), QPointF(x, self.height()))
-            p.drawText(QPointF(x + 3, 12), "LAST SHOT CUT-OFF")
+            p.drawText(QPointF(x + 3, 12), _tr("LAST SHOT CUT-OFF"))
 
         # beep
         if self.beep is not None:
             x = self.t2x(self.beep)
             p.setPen(QPen(BEEP_C, 3))
             p.drawLine(QPointF(x, 0), QPointF(x, self.height()))
-            p.drawText(QPointF(x + 4, 12), "BEEP")
+            p.drawText(QPointF(x + 4, 12), _tr("BEEP"))
 
         # bangs ignored because the gun didn't recoil
         labels = self.rejected_label if isinstance(getattr(self, "rejected_label", None), list) else None
@@ -195,7 +197,7 @@ class Timeline(QWidget):
                 p.setPen(QColor(235, 238, 245))
                 p.drawText(QPointF(x + 4, 46), labels[k] if labels and k < len(labels) else
                            (self.rejected_label if isinstance(getattr(self, "rejected_label", None), str)
-                            else "✕ ignored"))
+                            else _tr("✕ ignored")))
 
         # shots
         valid = [i for i, s in enumerate(self.shots)

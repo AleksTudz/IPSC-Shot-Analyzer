@@ -12,6 +12,7 @@ from PySide6.QtWidgets import (QApplication, QComboBox, QDialog, QFormLayout, QF
                                QHeaderView, QInputDialog, QLabel, QPushButton, QScrollArea, QSizePolicy, QSlider,
                                QSpinBox, QTableWidget, QTableWidgetItem, QTabWidget, QVBoxLayout, QWidget)
 
+from ..i18n import N_, lower_first, named, tr as _tr
 from .. import compare, overlay, review, scoring
 from ..review import Bench, WhatIf
 from .journal_tab import JournalTab
@@ -109,10 +110,10 @@ class ShotStrip(QWidget):
         head.setBold(True)
         for k, (q, y) in enumerate(zip(self.places, self.heads)):
             n = sum(i not in self.never for i in range(q.first, q.last))
-            text = f"Position {k + 1}:  {n} shot{'s' if n != 1 else ''}"
+            text = _tr("Position {0}:  {1} {1|shot|shots}", k + 1, n)
             if q.needed:
                 more = n - q.needed
-                text += f", {q.needed} needed" + (f", {more} extra" if more > 0 else f", {-more} short" if more < 0 else "")
+                text += _tr(", {0} needed", q.needed) + (_tr(", {0} extra", more) if more > 0 else _tr(", {0} short", -more) if more < 0 else "")
             p.setFont(head)
             p.setPen(QColor("#d8dbe2"))
             p.drawText(QRectF(0, y, self.width(), self.HEAD - 4), Qt.AlignLeft | Qt.AlignVCenter, text)
@@ -174,7 +175,7 @@ class TimeBar(QWidget):
             if p.fontMetrics().horizontalAdvance(text) < r.width() - 4:
                 p.drawText(r, Qt.AlignCenter, text)
             p.setPen(QColor("#d8dbe2"))
-            name = review.TIMES[k]
+            name = _tr(review.TIMES[k])
             if p.fontMetrics().horizontalAdvance(name) < r.width() - 2:
                 p.drawText(QRectF(x, 26, r.width(), 22), Qt.AlignHCenter | Qt.AlignTop, name)
             x += v * w
@@ -228,10 +229,11 @@ class Curve(QWidget):
             p.drawPath(path)
             p.restore()
         p.setPen(QColor(DIM))
-        p.drawText(QRectF(0, Y(0) - 9, 40, 18), Qt.AlignRight | Qt.AlignVCenter, "even")
+        p.drawText(QRectF(0, Y(0) - 9, 40, 18), Qt.AlignRight | Qt.AlignVCenter, _tr("even"))
         for q in ([max(v)] if max(v) > 0.3 else []) + ([min(v)] if min(v) < -0.3 else []):
             p.drawText(QRectF(0, Y(q) - 9, 40, 18), Qt.AlignRight | Qt.AlignVCenter, f"{abs(q):.1f} s")
-        p.drawText(QRectF(a.left(), a.bottom() + 6, a.width(), 18), Qt.AlignRight, f"{end:.1f} s from the beep")
+        p.drawText(QRectF(a.left(), a.bottom() + 6, a.width(), 18), Qt.AlignRight, _tr("{0:.1f} s from the beep",
+                                                                                       end))
 
 
 def table(heads, wide=-1) -> QTableWidget:
@@ -282,10 +284,10 @@ class Kinds(QWidget):
         h = QHBoxLayout(self)
         h.setContentsMargins(0, 0, 0, 0)
         self.b = {}
-        tips = {"M": "A miss that was never made up for", "N": "Hit a no-shoot and nothing else",
-                "X": "Brought no points: a make-up shot, or the miss it made up for"}
+        tips = {"M": _tr("A miss that was never made up for"), "N": _tr("Hit a no-shoot and nothing else"),
+                "X": _tr("Brought no points: a make-up shot, or the miss it made up for")}
         for k, name in review.KINDS.items():
-            b = QPushButton(f"{name} ({k})")
+            b = QPushButton(f"{_tr(name)} ({k})")
             b.setCheckable(True)
             b.setAutoDefault(False)
             b.setToolTip(tips.get(k, ""))
@@ -293,7 +295,7 @@ class Kinds(QWidget):
             self.b[k] = b
             h.addWidget(b)
         if clear:
-            b = QPushButton("Clear")
+            b = QPushButton(_tr("Clear"))
             b.setAutoDefault(False)
             b.clicked.connect(lambda: self.picked.emit(""))
             h.addWidget(b)
@@ -308,7 +310,7 @@ class AnalysisWindow(QDialog):
     def __init__(self, main):
         super().__init__(main)
         self.main = main
-        self.setWindowTitle("Analysis")
+        self.setWindowTitle(_tr("Analysis"))
         self.setWindowFlag(Qt.WindowMaximizeButtonHint, True)
         self.resize(900, 820)
         self.setStyleSheet("QPushButton:checked { background:#d6b25e; color:#12110e; }")
@@ -324,11 +326,11 @@ class AnalysisWindow(QDialog):
         top.addWidget(self.head, 1)
         v.addLayout(top)
         self.tabs = QTabWidget()
-        self.tabs.addTab(self._review_tab(), "Review")
-        self.tabs.addTab(self._what_tab(), "What if")
-        self.tabs.addTab(self._compare_tab(), "Compare")
+        self.tabs.addTab(self._review_tab(), _tr("Review"))
+        self.tabs.addTab(self._what_tab(), _tr("What if"))
+        self.tabs.addTab(self._compare_tab(), _tr("Compare"))
         self.over_time = JournalTab(main)
-        self.tabs.addTab(scrolled(self.over_time), "Over time")
+        self.tabs.addTab(scrolled(self.over_time), _tr("Over time"))
         self.tabs.currentChanged.connect(lambda i: i == 3 and self.over_time.reload())
         v.addWidget(self.tabs, 1)
         self.reload()
@@ -363,8 +365,8 @@ class AnalysisWindow(QDialog):
             self._shown, self.w, self.sel = (t.video_path, self.idx), WhatIf(), 0
         hf = scoring.is_hit_factor(pr.sport)
         self.head.setText("   ".join(x for x in (
-            pr.stage_name or "", f"{t.shooter.score:g} points" if hf else "", f"{t.result_time():.2f} s" if t.result_time() else "",
-            f"hit factor {t.hit_factor():.4f}" if hf and t.hit_factor() else "") if x))
+            pr.stage_name or "", _tr("{0:g} points", t.shooter.score) if hf else "", f"{t.result_time():.2f} s" if t.result_time() else "",
+            _tr("hit factor {0:.4f}", t.hit_factor()) if hf and t.hit_factor() else "") if x))
         self.tabs.setTabVisible(1, hf)
         self.tabs.setTabVisible(2, n > 1)
         shots = len(t.sorted_shots()) if t.beep_time is not None else 0
@@ -414,8 +416,8 @@ class AnalysisWindow(QDialog):
     def _review_tab(self):
         w = QWidget()
         v = QVBoxLayout(w)
-        v.addWidget(dim("Click a shot to see it in the main window, and say what it was. The letters work as keys, and "
-                        "the arrows move between shots. A dashed box hasn't been marked: it shows a guess."))
+        v.addWidget(dim(_tr("Click a shot to see it in the main window, and say what it was. The letters work as keys, and "
+                        "the arrows move between shots. A dashed box hasn't been marked: it shows a guess.")))
         self.strip = ShotStrip()
         self.strip.clicked.connect(self._pick)
         v.addWidget(self.strip)
@@ -425,12 +427,12 @@ class AnalysisWindow(QDialog):
         self.kinds.picked.connect(self._kind)
         v.addWidget(self.kinds)
         row = QHBoxLayout()
-        self.pause_lbl = QLabel("The time before this shot:")
+        self.pause_lbl = QLabel(_tr("The time before this shot:"))
         row.addWidget(self.pause_lbl)
         self.b_pause = {}
-        for k, name, tip in (("R", "Reload (R)", "A new magazine went in before this shot"),
-                             ("J", "Malfunction (J)", "Something went wrong with the gun before this shot"),
-                             ("-", "Neither", "Don't suggest a reload here")):
+        for k, name, tip in (("R", _tr("Reload (R)"), _tr("A new magazine went in before this shot")),
+                             ("J", _tr("Malfunction (J)"), _tr("Something went wrong with the gun before this shot")),
+                             ("-", _tr("Neither"), _tr("Don't suggest a reload here"))):
             b = QPushButton(name)
             b.setCheckable(True)
             b.setAutoDefault(False)
@@ -439,22 +441,22 @@ class AnalysisWindow(QDialog):
             row.addWidget(b)
             self.b_pause[k] = b
         row.addStretch(1)
-        self.rounds_lbl = QLabel("Rounds in the gun")
+        self.rounds_lbl = QLabel(_tr("Rounds in the gun"))
         self.rounds = QSpinBox()
         self.rounds.setRange(0, 200)
         self.rounds.setSpecialValueText("–")
         self.rounds.setKeyboardTracking(False)
-        self.rounds.setToolTip("How many rounds the gun holds from the start. It helps the app to see where a reload must have "
-                               "been.")
+        self.rounds.setToolTip(_tr("How many rounds the gun holds from the start. It helps the app to see where a reload must have "
+                               "been."))
         self.rounds.valueChanged.connect(lambda n: self._loading or self._change(
-            "rounds in the gun", lambda t: setattr(t, "rounds_in_gun", n)))
+            N_("rounds in the gun"), lambda t: setattr(t, "rounds_in_gun", n)))
         row.addWidget(self.rounds_lbl)
         row.addWidget(self.rounds)
         v.addLayout(row)
         row = QHBoxLayout()
         self.maybe_lbl = QLabel()
         self.maybe_lbl.setWordWrap(True)
-        self.b_next = QPushButton("Show the next one")
+        self.b_next = QPushButton(_tr("Show the next one"))
         self.b_next.setAutoDefault(False)
         self.b_next.clicked.connect(self._next_maybe)
         row.addWidget(self.maybe_lbl, 1)
@@ -462,32 +464,32 @@ class AnalysisWindow(QDialog):
         v.addLayout(row)
         row = QHBoxLayout()
         self.b_split, self.b_join, self.b_auto = (QPushButton(q) for q in (
-            "Position starts at this shot", "Join with the position before", "Find positions again"))
+            _tr("Position starts at this shot"), _tr("Join with the position before"), _tr("Find positions again")))
         for b, fn in ((self.b_split, lambda t: review.split_at(t, self.sel)),
                       (self.b_join, lambda t: review.join_at(t, self._start_of(self.sel))), (self.b_auto, self._auto)):
             b.setAutoDefault(False)
-            b.clicked.connect(lambda _=False, fn=fn: self._change("positions", fn))
+            b.clicked.connect(lambda _=False, fn=fn: self._change(N_("positions"), fn))
             row.addWidget(b)
         row.addStretch(1)
         v.addLayout(row)
         self.agree = QLabel()
         self.agree.setWordWrap(True)
-        self.b_use = QPushButton("Use the marked hits as the result")
+        self.b_use = QPushButton(_tr("Use the marked hits as the result"))
         self.b_use.setAutoDefault(False)
-        self.b_use.clicked.connect(lambda: self._change("hits from the review", review.use_as_result))
+        self.b_use.clicked.connect(lambda: self._change(N_("hits from the review"), review.use_as_result))
         row = QHBoxLayout()
         row.addWidget(self.agree, 1)
         row.addWidget(self.b_use)
         v.addLayout(row)
-        self.place_table = table(["Position", "Shots", "Needed", "Extra", "To first shot", "Average split", "Transitions",
-                                  "Shooting", "To leaving", "Hits"])
+        self.place_table = table([_tr("Position"), _tr("Shots"), _tr("Needed"), _tr("Extra"), _tr("To first shot"), _tr("Average split"), _tr("Transitions"),
+                                  _tr("Shooting"), _tr("To leaving"), _tr("Hits")])
         v.addWidget(self.place_table)
-        v.addWidget(QLabel("<b>Where the time went</b>"))
+        v.addWidget(QLabel(_tr("<b>Where the time went</b>")))
         self.bar = TimeBar()
         v.addWidget(self.bar)
         self.bar_note = dim()
         v.addWidget(self.bar_note)
-        self.none = dim("There are no shots to go through yet. Set the beep and find or add the shots first.")
+        self.none = dim(_tr("There are no shots to go through yet. Set the beep and find or add the shots first."))
         v.addWidget(self.none)
         v.addStretch(1)
         return scrolled(w)
@@ -505,7 +507,7 @@ class AnalysisWindow(QDialog):
             return
         if k and i + 1 < n:
             self.sel = i + 1                 # on to the next one, so a run can be typed straight through
-        self._change("what a shot was", lambda t: review.mark(t, i, k))
+        self._change(N_("what a shot was"), lambda t: review.mark(t, i, k))
         if self.sel != i and hasattr(self.main, "show_shot"):
             self.main.show_shot(self.idx, self.track.sorted_shots()[self.sel])
 
@@ -513,7 +515,7 @@ class AnalysisWindow(QDialog):
         i = self.sel
         now = review.pauses(self.track).get(i, "")
         if i:
-            self._change("a reload", lambda t: review.set_pause(t, i, "" if toggle and now == k else k))
+            self._change(N_("a reload"), lambda t: review.set_pause(t, i, "" if toggle and now == k else k))
 
     def _next_maybe(self):
         may = review.maybe_reloads(self.track)
@@ -527,7 +529,7 @@ class AnalysisWindow(QDialog):
 
     def _needed(self, k, n):
         # after the box is done with its own click: the table it sits in is filled anew
-        QTimer.singleShot(0, lambda: self._change("shots needed", lambda t: review.need(t, k, n)))
+        QTimer.singleShot(0, lambda: self._change(N_("shots needed"), lambda t: review.need(t, k, n)))
 
     def _load_review(self):
         t = self.track
@@ -556,16 +558,16 @@ class AnalysisWindow(QDialog):
         done = review.reloads(t, now)
         text = []
         if done:
-            text.append("Reloads: " + ", ".join(f"{num(r['time'])} s{' on the move' if r['moving'] else ''}" for r in done) + ".")
+            text.append(_tr("Reloads: ") + ", ".join(_tr("{0} s on the move", num(r["time"])) if r["moving"] else f"{num(r['time'])} s" for r in done) + ".")
         if may:
             n = len(may)
-            text.append(f"<span style='color:{TIME_COLORS['reload']}'>{n} pause{'s' if n > 1 else ''} could be a reload, marked "
-                        "with a question mark.</span>")
+            text.append(_tr("<span style='color:{0}'>{1} {1|pause|pauses} could be a reload, marked with a question "
+                            "mark.</span>", TIME_COLORS['reload'], n))
         self.maybe_lbl.setText(" ".join(text))
         self.maybe_lbl.setVisible(bool(text))
         self.b_next.setVisible(bool(may))
-        self.shot_lbl.setText(f"<b>Shot {i + 1}</b> at {num(rel[i], 3)} s, {num(g[i], 3)} s after "
-                              f"{'the beep' if i == 0 else 'the one before'}")
+        self.shot_lbl.setText(_tr("<b>Shot {0}</b> at {1} s, {2} s after {3}", i + 1, num(rel[i], 3), num(g[i], 3),
+                                  _tr('the beep') if i == 0 else _tr('the one before')))
         self.kinds.setVisible(hf)
         self.kinds.show_kind(said[i])
         start = self._start_of(i)
@@ -576,20 +578,22 @@ class AnalysisWindow(QDialog):
         self.agree.setVisible(hf)
         self.b_use.setVisible(hf and not left and bool(off))
         if left:
-            self.agree.setText(f"{len(said) - left} of {len(said)} shots marked.")
+            self.agree.setText(_tr("{0} of {1} shots marked.", len(said) - left, len(said)))
         elif off:
-            names = ", ".join(f"{abs(v)} {review.KINDS[k].lower()}{'s' if abs(v) != 1 else ''} too "
-                              f"{'many' if v > 0 else 'few'}" for k, v in off.items())
-            self.agree.setText(f"<span style='color:{COLORS['C']}'>All shots marked, but they don't match the entered result: "
-                               f"{names}.</span>")
+            names = ", ".join(_tr("{0} too many: {1}", _tr(review.KINDS[k]), v) if v > 0 else
+                              _tr("{0} too few: {1}", _tr(review.KINDS[k]), -v) for k, v in off.items())
+            self.agree.setText(_tr("<span style='color:{0}'>All shots marked, but they don't match the "
+                                   "entered result: {1}.</span>", COLORS['C'],
+                                   names))
         else:
-            self.agree.setText(f"<span style='color:{GOOD}'>All shots marked, and they match the result.</span>")
+            self.agree.setText(_tr("<span style='color:{0}'>All shots marked, and they match the "
+                                   "result.</span>", GOOD))
 
         at = review.limit(review.inner(t, now))
         rows, cols = [], {}
         for k, p in enumerate(now):
             f = review.place_facts(t, p, at)
-            hits = "  ".join(f"{n} {'extra' if q == 'X' else q}" for q, n in f["kinds"].items())
+            hits = "  ".join(f"{n} {_tr('extra') if q == 'X' else q}" for q, n in f["kinds"].items())
             rows.append([k + 1, f["shots"], "", num(f["extra"], 0), num(f["first"]), num(f["split"]), num(f["transition"]),
                          num(f["shooting"]), num(f["leave"]), hits])
             if f["extra"]:
@@ -604,17 +608,17 @@ class AnalysisWindow(QDialog):
                 s.setRange(0, 99)
                 s.setSpecialValueText("–")
                 s.setKeyboardTracking(False)
-                s.setToolTip("How many shots this position takes. Shots over that are extra.")
+                s.setToolTip(_tr("How many shots this position takes. Shots over that are extra."))
                 s.valueChanged.connect(lambda n, k=k: self._needed(k, n))
                 self.place_table.setCellWidget(k, 2, s)
             s.blockSignals(True)
             s.setValue(p.needed)
             s.blockSignals(False)
         self.bar.set(review.totals(t, now, at))
-        self.bar_note.setText(f"Up to {num(at)} s between two shots in the same position counts as a split, more than that as "
-                              "a transition. " + ("The positions come from the film." if any(p.arrive is not None for p in now)
-                                                  else "You divided the positions." if t.place_by_hand else
-                                                  "The positions are found from the long pauses. Correct them above if needed."))
+        self.bar_note.setText(_tr("Up to {0} s between two shots in the same position counts as a split, "
+                                  "more than that as a transition. ", num(at)) + (_tr("The positions come from the film.") if any(p.arrive is not None for p in now)
+                                                  else _tr("You divided the positions.") if t.place_by_hand else
+                                                  _tr("The positions are found from the long pauses. Correct them above if needed.")))
 
     # ------------------------------------------------------------------ what if
     def _what_tab(self):
@@ -624,8 +628,8 @@ class AnalysisWindow(QDialog):
         self.hf_real, self.hf_new = QLabel(), QLabel()
         self.hf_real.setStyleSheet("font-size:26px; font-weight:bold; color:#9aa1ad")
         self.hf_new.setStyleSheet("font-size:44px; font-weight:bold; color:#d6b25e")
-        g.addWidget(dim("Real run"), 0, 0)
-        g.addWidget(dim("What if"), 0, 1)
+        g.addWidget(dim(_tr("Real run")), 0, 0)
+        g.addWidget(dim(_tr("What if")), 0, 1)
         g.addWidget(self.hf_real, 1, 0, Qt.AlignBottom)
         g.addWidget(self.hf_new, 1, 1, Qt.AlignBottom)
         self.what_say = QLabel()
@@ -640,7 +644,7 @@ class AnalysisWindow(QDialog):
         row = QHBoxLayout()
         self.what_kinds = Kinds(clear=False)
         self.what_kinds.picked.connect(self._what_kind)
-        self.b_never = QPushButton("Never fired it")
+        self.b_never = QPushButton(_tr("Never fired it"))
         self.b_never.setCheckable(True)
         self.b_never.setAutoDefault(False)
         self.b_never.clicked.connect(self._what_never)
@@ -654,13 +658,13 @@ class AnalysisWindow(QDialog):
         left = QWidget()
         f = QFormLayout(left)
         f.setContentsMargins(0, 0, 12, 0)
-        f.addRow(QLabel("<b>Change the whole run</b>"))
+        f.addRow(QLabel(_tr("<b>Change the whole run</b>")))
         self.sl = {}
-        for key, name, hi, k, unit in (("split_pct", "Splits faster by", 30, 1.0, " %"),
-                                       ("transition_pct", "Transitions faster by", 30, 1.0, " %"),
-                                       ("move_s", "Each change of position faster by", 20, 0.1, " s"),
-                                       ("first_s", "First shot faster by", 20, 0.05, " s"),
-                                       ("reload_s", "Each reload standing faster by", 20, 0.1, " s")):
+        for key, name, hi, k, unit in (("split_pct", _tr("Splits faster by"), 30, 1.0, " %"),
+                                       ("transition_pct", _tr("Transitions faster by"), 30, 1.0, " %"),
+                                       ("move_s", _tr("Each change of position faster by"), 20, 0.1, " s"),
+                                       ("first_s", _tr("First shot faster by"), 20, 0.05, " s"),
+                                       ("reload_s", _tr("Each reload standing faster by"), 20, 0.1, " s")):
             s, lab = QSlider(Qt.Horizontal), QLabel()
             s.setRange(0, hi)
             lab.setMinimumWidth(52)
@@ -671,7 +675,7 @@ class AnalysisWindow(QDialog):
             s.valueChanged.connect(lambda n, key=key, k=k: self._what_set(key, n * k))
             self.sl[key] = (s, lab, k, unit)
         self.sp = {}
-        for key, name in (("no_shoot", "No-shoots, more or fewer"), ("procedurals", "Procedurals, more or fewer")):
+        for key, name in (("no_shoot", _tr("No-shoots, more or fewer")), ("procedurals", _tr("Procedurals, more or fewer"))):
             s = QSpinBox()
             s.setRange(-20, 20)
             s.valueChanged.connect(lambda n, key=key: self._what_set(key, n))
@@ -681,8 +685,8 @@ class AnalysisWindow(QDialog):
         right = QWidget()
         rv = QVBoxLayout(right)
         rv.setContentsMargins(0, 0, 0, 0)
-        rv.addWidget(QLabel("<b>What gives the most</b>"))
-        rv.addWidget(dim("Each change on its own. Click to try it."))
+        rv.addWidget(QLabel(_tr("<b>What gives the most</b>")))
+        rv.addWidget(dim(_tr("Each change on its own. Click to try it.")))
         self.ideas = []
         for n in range(7):
             q = QPushButton()
@@ -700,19 +704,19 @@ class AnalysisWindow(QDialog):
         row = QHBoxLayout()
         self.saved = QComboBox()
         self.saved.activated.connect(self._what_open)
-        for name, fn in (("Back to the real run", self._what_reset), ("Save…", self._what_save), ("Delete", self._what_delete)):
+        for name, fn in ((_tr("Back to the real run"), self._what_reset), (_tr("Save…"), self._what_save), (_tr("Delete"), self._what_delete)):
             b = QPushButton(name)
             b.setAutoDefault(False)
             b.clicked.connect(fn)
             row.addWidget(b)
-            if name == "Delete":
+            if fn == self._what_delete:
                 self.b_delete = b
         row.addStretch(1)
-        row.addWidget(QLabel("Saved"))
+        row.addWidget(QLabel(_tr("Saved")))
         row.addWidget(self.saved)
         v.addLayout(row)
-        v.addWidget(dim("Everything here is an estimate. Without a shot, the next one comes that much sooner; the rest of the run "
-                        "is taken to go the same. Your real result is never changed."))
+        v.addWidget(dim(_tr("Everything here is an estimate. Without a shot, the next one comes that much sooner; the rest of the run "
+                        "is taken to go the same. Your real result is never changed.")))
         v.addStretch(1)
         return scrolled(w)
 
@@ -747,17 +751,17 @@ class AnalysisWindow(QDialog):
         self._load_what()
 
     def _what_save(self):
-        name, ok = QInputDialog.getText(self, "Save what-if run", "Name:", text=self.w.name or "What if")
+        name, ok = QInputDialog.getText(self, _tr("Save what-if run"), _tr("Name:"), text=self.w.name or _tr("What if"))
         name = name.strip()
         if ok and name:
             self.w.name = name
             row = self.w.to_dict()
-            self._change("save a what-if run", lambda t: setattr(
+            self._change(N_("save a what-if run"), lambda t: setattr(
                 t, "what_ifs", [q for q in t.what_ifs if q.get("name") != name] + [row]))
 
     def _what_delete(self):
         name = self.saved.currentText()
-        self._change("delete a what-if run", lambda t: setattr(t, "what_ifs", [q for q in t.what_ifs if q.get("name") != name]))
+        self._change(N_("delete a what-if run"), lambda t: setattr(t, "what_ifs", [q for q in t.what_ifs if q.get("name") != name]))
 
     def _what_open(self, i):
         row = self.saved.itemData(i)
@@ -777,18 +781,19 @@ class AnalysisWindow(QDialog):
         self.hf_real.setText(num(h0))
         self.hf_new.setText(num(h1))
         if h0 <= 0 and h1 <= 0:
-            say = "Enter the hits and find the shots first: the hit factor is needed to compare with."
+            say = _tr("Enter the hits and find the shots first: the hit factor is needed to compare with.")
         elif abs(h1 - h0) < 5e-5 and abs(t1 - t0) < 5e-4:
-            say = f"{p0:g} points in {num(t0)} s. Change a shot below, or the whole run."
+            say = _tr("{0:g} points in {1} s. Change a shot below, or the whole run.", p0, num(t0))
         else:
             col = GOOD if h1 >= h0 else BAD
             pct = f" ({num((h1 / h0 - 1) * 100, 1, ' %', True)})" if h0 > 0 else ""
-            say = (f"<b style='color:{col}'>{num(h1 - h0, 2, '', True)} hit factor{pct}</b><br>{p1:g} points in {num(t1)} s, "
-                   f"against {p0:g} in {num(t0)} s.")
+            say = (_tr("<b style='color:{0}'>{1} hit factor{2}</b><br>{3:g} points in {4} s, against {5:g} "
+                       "in {6} s.", col, num(h1 - h0, 2, '', True), pct, p1, num(t1), p0,
+                       num(t0)))
             (c0, r0, of), (c1, r1, _) = b.standing(h0), b.standing(h1)
             if c1 is not None:
-                say += f"<br>Stage result {num(c1, 1)} % instead of {num(c0, 1)} %"
-                say += f", place {r1} instead of {r0} of {of} in the division." if of else "."
+                say += _tr("<br>Stage result {0} % instead of {1} %", num(c1, 1), num(c0, 1))
+                say += _tr(", place {0} instead of {1} of {2} in the division.", r1, r0, of) if of else "."
         self.what_say.setText(say)
         now = {i for i, (a, c) in enumerate(zip(kinds, b.kinds)) if a != c}
         self.what_strip.show_run(kinds, b.gaps, b.places, [bool(k) for k in kinds], w.never, now, self.sel)
@@ -798,8 +803,8 @@ class AnalysisWindow(QDialog):
         self.what_kinds.setEnabled(any(kinds))
         self.b_never.setEnabled(bool(kinds))
         self.what_guess.setVisible(b.guessed)
-        self.what_guess.setText("You haven't marked all shots under Review, so which shot was what is partly a guess here. "
-                                "That matters most for the extra shots.")
+        self.what_guess.setText(_tr("You haven't marked all shots under Review, so which shot was what is partly a guess here. "
+                                "That matters most for the extra shots."))
         for key, (s, lab, k, unit) in self.sl.items():
             v = getattr(w, key)
             s.setValue(round(v / k))
@@ -812,12 +817,13 @@ class AnalysisWindow(QDialog):
             if n < len(self.idea_rows):
                 q.setText(f"{num(self.idea_rows[n][2], 2, '', True)}    {self.idea_rows[n][0]}")
         c = b.worth()
-        self.worth.setText(f"At this hit factor an alpha instead of a charlie is worth {num(c['C'])} s, and instead of a delta "
-                           f"{num(c['D'])} s. A miss costs {num(c['M'], 1)} s and a no-shoot {num(c['N'], 1)} s." if c else "")
+        self.worth.setText(_tr("At this hit factor an alpha instead of a charlie is worth {0} s, and instead "
+                               "of a delta {1} s. A miss costs {2} s and a no-shoot {3} s.",
+                               num(c['C']), num(c['D']), num(c['M'], 1), num(c['N'], 1)) if c else "")
         self.saved.clear()
-        self.saved.addItem("Real run", None)
+        self.saved.addItem(_tr("Real run"), None)
         for row in t.what_ifs:
-            self.saved.addItem(row.get("name", "What if"), row)
+            self.saved.addItem(row.get("name", _tr("What if")), row)
         self.saved.setCurrentIndex(max(0, self.saved.findText(w.name)) if w.name else 0)
         self.b_delete.setEnabled(self.saved.currentIndex() > 0)
         self._loading = False
@@ -832,24 +838,24 @@ class AnalysisWindow(QDialog):
         v.addWidget(self.verdict)
         self.cmp_note = dim()
         v.addWidget(self.cmp_note)
-        self.parts = table(["", "", "", "Gain"], 0)
+        self.parts = table(["", "", "", _tr("Gain")], 0)
         v.addWidget(self.parts)
-        self.curve_lbl = QLabel("<b>Lead through the stage</b>")
+        self.curve_lbl = QLabel(_tr("<b>Lead through the stage</b>"))
         v.addWidget(self.curve_lbl)
         self.curve = Curve()
         v.addWidget(self.curve)
-        self.fig_lbl = QLabel("<b>Side by side</b>")
+        self.fig_lbl = QLabel(_tr("<b>Side by side</b>"))
         v.addWidget(self.fig_lbl)
-        self.figures = table(["", "", "", "Difference"], 0)
+        self.figures = table(["", "", "", _tr("Difference")], 0)
         v.addWidget(self.figures)
-        self.why_lbl = QLabel("<b>Why the hit factors differ</b>")
+        self.why_lbl = QLabel(_tr("<b>Why the hit factors differ</b>"))
         v.addWidget(self.why_lbl)
-        self.why = table(["", "Hit factor"], 0)
+        self.why = table(["", _tr("Hit factor")], 0)
         v.addWidget(self.why)
         self.best = QLabel()
         self.best.setWordWrap(True)
         v.addWidget(self.best)
-        self.b_copy = QPushButton("Copy as a table")
+        self.b_copy = QPushButton(_tr("Copy as a table"))
         self.b_copy.setAutoDefault(False)
         self.b_copy.clicked.connect(self._copy)
         v.addWidget(self.b_copy, 0, Qt.AlignLeft)
@@ -865,24 +871,24 @@ class AnalysisWindow(QDialog):
                   self.b_copy):
             q.setVisible(c is not None)
         if c is None:
-            self.verdict.setText("There isn't enough to compare yet.")
-            self.cmp_note.setText("Both shooters need a beep, and either shots or a trace from above. Follow both shooters, or "
-                                  "find the shots in both videos.")
+            self.verdict.setText(_tr("There isn't enough to compare yet."))
+            self.cmp_note.setText(_tr("Both shooters need a beep, and either shots or a trace from above. Follow both shooters, or "
+                                  "find the shots in both videos."))
             return
         names = [t.shooter.name() for t in c.tracks]
         self.verdict.setText(compare.sentence(c))
-        note = ("Divided where both of them stood. A stop only one of them made is counted in the part where it happened."
-                if c.by == "film" else "There is no trace to go by for both, so the run is divided by the shots.")
+        note = (_tr("Divided where both of them stood. A stop only one of them made is counted in the part where it happened.")
+                if c.by == "film" else _tr("There is no trace to go by for both, so the run is divided by the shots."))
         if c.by == "film" and not all(s.shots for s in c.sides):
-            note += " Shots aren't known for both, so it is compared up to the last place both arrived at."
+            note += _tr(" Shots aren't known for both, so it is compared up to the last place both arrived at.")
         if self.main.aligning():
-            note = "The two bays are being lined up. This will be updated when that is done. " + note
+            note = _tr("The two bays are being lined up. This will be updated when that is done. ") + note
         self.cmp_note.setText(note)
         rows, cols = [], {}
         for k, p in enumerate(c.parts):
-            name = p.name
+            name = named(p.name, _tr)
             if any(p.only) and c.by == "film":
-                name += "  (" + ", ".join(f"{n} stop{'s' if n > 1 else ''} more: {names[i]}" for i, n in enumerate(p.only) if n) + ")"
+                name += "  (" + ", ".join(_tr("{0} {0|stop|stops} more: {1}", n, names[i]) for i, n in enumerate(p.only) if n) + ")"
             cols[(len(rows), 3)] = GOOD if p.gain > 0.005 else BAD if p.gain < -0.005 else DIM
             rows.append([name, f"{num(p.time(0))} s", f"{num(p.time(1))} s", num(p.gain, 2, " s", True)])
             if p.kind != "place" or not any(c.shots_in(k, i) for i in (0, 1)):
@@ -894,11 +900,11 @@ class AnalysisWindow(QDialog):
                 d, unit = (0, "") if key in ("shots", "extra") else (2, " s")
                 for q in range(4):
                     cols[(len(rows), q)] = DIM
-                rows.append([f"      {compare.FIELDS[key].lower()}", num(a, d, unit if a is not None else ""),
+                rows.append([f"      {lower_first(_tr(compare.FIELDS[key]))}", num(a, d, unit if a is not None else ""),
                              num(b, d, unit if b is not None else ""), ""])
         cols[(len(rows), 3)] = GOOD if c.total > 0.005 else BAD if c.total < -0.005 else DIM
-        rows.append(["Together", f"{num(c.parts[-1].a[1])} s", f"{num(c.parts[-1].b[1])} s", num(c.total, 2, " s", True)])
-        self.parts.setHorizontalHeaderLabels(["", names[0], names[1], f"{names[0]} gains"])
+        rows.append([_tr("Together"), f"{num(c.parts[-1].a[1])} s", f"{num(c.parts[-1].b[1])} s", num(c.total, 2, " s", True)])
+        self.parts.setHorizontalHeaderLabels(["", names[0], names[1], _tr("{0} gains", names[0])])
         fill(self.parts, rows, cols)
         self.curve.set(c)
 
@@ -913,34 +919,36 @@ class AnalysisWindow(QDialog):
             d = "–" if a is None or b is None else num(a - b, 0 if key in ("cmp_extra", "cmp_places", "cmp_reloads") else 2, "", True)
             if g and abs(g) > 0.004:
                 cols[(len(rows), 1 if g > 0 else 2)] = GOOD
-            rows.append([name, ta, tb, d])
+            rows.append([_tr(name), ta, tb, d])
         if scoring.is_hit_factor(self.main.project.sport):
-            for name, fn, d in (("Hits  A / C / D / M", lambda s: f"{s.alpha} / {s.charlie} / {s.delta} / {s.mike}", None),
-                                ("No-shoots and procedurals", lambda s: s.no_shoot + s.procedurals, 0),
-                                ("Points", lambda s: s.score, 0)):
+            for name, fn, d in ((_tr("Hits  A / C / D / M"), lambda s: f"{s.alpha} / {s.charlie} / {s.delta} / {s.mike}", None),
+                                (_tr("No-shoots and procedurals"), lambda s: s.no_shoot + s.procedurals, 0),
+                                (_tr("Points"), lambda s: s.score, 0)):
                 a, b = (fn(t.shooter) for t in c.tracks)
                 if any(t.shooter.scored_rounds or t.shooter.score for t in c.tracks):
                     rows.append([name, a if d is None else f"{a:g}", b if d is None else f"{b:g}",
                                  "" if d is None else num(a - b, 0, "", True)])
-        self.figures.setHorizontalHeaderLabels(["", names[0], names[1], "Difference"])
+        self.figures.setHorizontalHeaderLabels(["", names[0], names[1], _tr("Difference")])
         fill(self.figures, rows, cols)
 
         y = c.why() if scoring.is_hit_factor(self.main.project.sport) else None
         self.why_lbl.setVisible(True)
         self.why.setVisible(y is not None)
         if y is None:
-            self.why_lbl.setText("Enter both shooters' hits to see how much is time and how much is points.")
+            self.why_lbl.setText(_tr("Enter both shooters' hits to see how much is time and how much is points."))
         else:
-            self.why_lbl.setText(f"<b>Why the hit factors differ</b>: {names[0]} {num(y['hf'][0])}, {names[1]} {num(y['hf'][1])}")
-            rows = [["Time", num(y["time"], 2, "", True)]]
-            label = {**review.TIMES, "timer": "The shot timer against the film"}
-            rows += [[f"      {label[k].lower()}", num(v, 2, "", True)] for k, v in y["rows"].items()]
-            rows += [["Points", num(y["points"], 2, "", True)], [f"Together, in favour of {names[0]}", num(y["gain"], 2, "", True)]]
+            self.why_lbl.setText(_tr("<b>Why the hit factors differ</b>: {0} {1}, {2} {3}", names[0],
+                                     num(y['hf'][0]), names[1], num(y['hf'][1])))
+            rows = [[_tr("Time"), num(y["time"], 2, "", True)]]
+            label = {**review.TIMES, "timer": _tr("The shot timer against the film")}
+            rows += [[f"      {lower_first(_tr(label[k]))}", num(v, 2, "", True)] for k, v in y["rows"].items()]
+            rows += [[_tr("Points"), num(y["points"], 2, "", True)], [_tr("Together, in favour of {0}", names[0]), num(y["gain"], 2, "", True)]]
             col = {(r, 1): GOOD if not q[1].startswith("−") else BAD for r, q in enumerate(rows)}
             fill(self.why, rows, col)
         fastest = min(c.parts[-1].a[1], c.parts[-1].b[1])
-        self.best.setText(f"<b>Best of both:</b> the faster of the two in every part gives {num(c.best())} s, "
-                          f"{num(fastest - c.best())} s faster than the quicker of them.")
+        self.best.setText(_tr("<b>Best of both:</b> the faster of the two in every part gives {0} s, {1} s "
+                              "faster than the quicker of them.", num(c.best()),
+                              num(fastest - c.best())))
 
     def _copy(self):
         out = [self.verdict.text(), ""]
@@ -950,4 +958,4 @@ class AnalysisWindow(QDialog):
                 out += ["\t".join(t.item(r, c).text().strip() for c in range(t.columnCount())) for r in range(t.rowCount())]
                 out.append("")
         QApplication.clipboard().setText("\n".join(out))
-        self.b_copy.setText("Copied")
+        self.b_copy.setText(_tr("Copied"))

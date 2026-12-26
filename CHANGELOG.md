@@ -13,6 +13,18 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ---
 
+## [1.45.0] - 2026-12-26 - Public beta
+
+### Added
+- **Swedish, German, Italian, French and Spanish**, beside English: every window, menu, message and help text. The app
+  follows the computer's language until you choose one under *Settings ▸ General*.
+- **The text on the video has a language of its own**, also under *Settings ▸ General*. It is English until you change
+  it, so videos look the same as before.
+- The translations are a first version. Please say if something sounds wrong in your language.
+
+### Fixed
+- In lists of figures for the overlay, *A / C / D / M* was written *A / c / d / m*.
+
 ## [1.44.1] - 2026-12-26 - Public beta
 
 ### Added

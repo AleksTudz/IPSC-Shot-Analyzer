@@ -19,6 +19,7 @@ from pathlib import Path
 from statistics import mean, median
 from typing import Dict, Iterable, List, Optional, Sequence, Tuple
 
+from .i18n import tr as _tr
 from . import review, scoring
 from .models import MODE_SBS, Project, Shooter, Track
 from .review import Bench, WhatIf
@@ -55,7 +56,7 @@ class Entry:
     @property
     def title(self) -> str:
         no = self.stage_no.strip()
-        name = self.stage.strip() or (f"Stage {no}" if no else "Stage")
+        name = self.stage.strip() or (_tr("Stage {0}", no) if no else _tr("Stage"))
         return f"{no}. {name}" if no and self.stage.strip() and no not in name else name
 
     def track(self) -> Track:
@@ -250,16 +251,16 @@ class Figure:
 
 
 FIGURES = {
-    "hf_pct": Figure("Share of the stage winner's hit factor", " %", 1, False, True),
-    "alpha_pct": Figure("Alphas", " %", 0, False, True),
-    "extra": Figure("Extra shots", "", 0, True, True),
-    "penalties": Figure("Misses, no-shoots and procedurals", "", 0, True, True),
-    "first": Figure("First shot", " s", 2, True, False),
-    "split": Figure("Average split", " s", 2, True, False),
-    "transition": Figure("Average transition", " s", 2, True, False),
-    "move": Figure("Average time between positions", " s", 2, True, False),
-    "reload": Figure("Average reload", " s", 2, True, True),
-    "hf": Figure("Hit factor", "", 2, False, False),
+    "hf_pct": Figure(_tr("Share of the stage winner's hit factor"), " %", 1, False, True),
+    "alpha_pct": Figure(_tr("Alphas"), " %", 0, False, True),
+    "extra": Figure(_tr("Extra shots"), "", 0, True, True),
+    "penalties": Figure(_tr("Misses, no-shoots and procedurals"), "", 0, True, True),
+    "first": Figure(_tr("First shot"), " s", 2, True, False),
+    "split": Figure(_tr("Average split"), " s", 2, True, False),
+    "transition": Figure(_tr("Average transition"), " s", 2, True, False),
+    "move": Figure(_tr("Average time between positions"), " s", 2, True, False),
+    "reload": Figure(_tr("Average reload"), " s", 2, True, True),
+    "hf": Figure(_tr("Hit factor"), "", 2, False, False),
 }
 
 
@@ -304,10 +305,10 @@ def _var(v):
     return sum((x - m) ** 2 for x in v) / max(1, len(v) - 1)
 
 
-TRAIN = {"alpha": "More alphas", "penalties": "Fewer misses and penalties", "extra": "Fewer extra shots",
-         "split": "10 % faster splits", "transition": "10 % faster transitions",
-         "move": "0.3 s faster each time you change position", "reload": "0.3 s faster reloads, standing still",
-         "first": "0.2 s faster first shot", "jam": "No malfunctions"}
+TRAIN = {"alpha": _tr("More alphas"), "penalties": _tr("Fewer misses and penalties"), "extra": _tr("Fewer extra shots"),
+         "split": _tr("10 % faster splits"), "transition": _tr("10 % faster transitions"),
+         "move": _tr("0.3 s faster each time you change position"), "reload": _tr("0.3 s faster reloads, standing still"),
+         "first": _tr("0.2 s faster first shot"), "jam": _tr("No malfunctions")}
 
 
 def to_train(entries: Sequence[Entry]) -> List[dict]:
@@ -381,15 +382,15 @@ def _rows(entries):
 HABITS = (
     # key, what is counted, among whom, the group, against, how it reads
     ("move", "poor", lambda r: r["before"] == "move", lambda r: r["before"] in ("split", "transition"),
-     "the first shot in a new position", "the other shots"),
+     _tr("the first shot in a new position"), _tr("the other shots")),
     ("transition", "poor", lambda r: r["before"] == "transition", lambda r: r["before"] == "split",
-     "the first shot on a new target", "the shot after it"),
-    ("late", "poor", lambda r: r["late"], lambda r: not r["late"], "the last third of the run", "the rest of it"),
-    ("first", "poor", lambda r: r["before"] == "first", lambda r: r["before"] != "first", "the very first shot", "the others"),
-    ("reload", "poor", lambda r: r["after_reload"], lambda r: not r["after_reload"], "the first shot after a reload", "the others"),
-    ("extra_late", "extra", lambda r: r["late"], lambda r: not r["late"], "the last third of the run", "the rest of it"),
+     _tr("the first shot on a new target"), _tr("the shot after it")),
+    ("late", "poor", lambda r: r["late"], lambda r: not r["late"], _tr("the last third of the run"), _tr("the rest of it")),
+    ("first", "poor", lambda r: r["before"] == "first", lambda r: r["before"] != "first", _tr("the very first shot"), _tr("the others")),
+    ("reload", "poor", lambda r: r["after_reload"], lambda r: not r["after_reload"], _tr("the first shot after a reload"), _tr("the others")),
+    ("extra_late", "extra", lambda r: r["late"], lambda r: not r["late"], _tr("the last third of the run"), _tr("the rest of it")),
     ("extra_move", "extra", lambda r: r["before"] == "move" or r["place"] > 1, lambda r: r["place"] == 1,
-     "later positions", "the first position"),
+     _tr("later positions"), _tr("the first position")),
 )
 
 
@@ -423,7 +424,8 @@ def habits(entries: Sequence[Entry]) -> dict:
 
 def say(h: dict) -> str:
     name = h["name"][0].upper() + h["name"][1:]
-    what = "not an alpha" if h["what"] == "poor" else "an extra shot"
-    more = "more" if h["share"] > h["other"] else "less"
-    return (f"{name}: {h['share']:.0f} % of the time {what}, against {h['other']:.0f} % for {h['against']}. "
-            f"Clearly {more} often ({h['n']} and {h['m']} shots).")
+    what = _tr("not an alpha") if h["what"] == "poor" else _tr("an extra shot")
+    text = (_tr("{0}: {1:.0f} % of the time {2}, against {3:.0f} % for {4}. Clearly more often ({5} and {6} shots).")
+            if h["share"] > h["other"] else
+            _tr("{0}: {1:.0f} % of the time {2}, against {3:.0f} % for {4}. Clearly less often ({5} and {6} shots)."))
+    return text.format(name, h["share"], what, h["other"], h["against"], h["n"], h["m"])

@@ -11,36 +11,38 @@ import uuid
 from dataclasses import asdict, dataclass, field
 from typing import Dict, List, Optional
 
-SHAPES = {"clipped": "Clipped corners", "slanted": "Slanted", "rounded": "Rounded", "square": "Square",
-          "pill": "Pill"}
-TARGETS = {"auto": "Match the sport", "ipsc": "IPSC", "ipsc_mini": "IPSC Mini", "uspsa": "USPSA (metric)",
-           "idpa": "IDPA", "sra": "SRA (IPSC outline)", "steel": "Steel (popper + plate)",
-           "custom": "Custom image…", "none": "No target"}
+from .i18n import N_, tr as _tr
+
+SHAPES = {"clipped": _tr("Clipped corners"), "slanted": _tr("Slanted"), "rounded": _tr("Rounded"), "square": _tr("Square"),
+          "pill": _tr("Pill")}
+TARGETS = {"auto": _tr("Match the sport"), "ipsc": "IPSC", "ipsc_mini": _tr("IPSC Mini"), "uspsa": _tr("USPSA (metric)"),
+           "idpa": "IDPA", "sra": _tr("SRA (IPSC outline)"), "steel": _tr("Steel (popper + plate)"),
+           "custom": _tr("Custom image…"), "none": _tr("No target")}
 ELEMENT_KINDS = {
-    "name_plate": "Name plate (name, division, club, logo)",
-    "clock": "Run timer",
-    "shot_timeline": "Shot timeline",
-    "splits_list": "Splits list",
-    "stats_bar": "Stats bar (3 metrics)",
-    "match_name": "Match name",
-    "stage_name": "Stage number and name",
-    "placement": "Stage placing (from Shoot'n Score It)",
-    "metric": "Single metric tile",
-    "text": "Text",
-    "logo": "Logo / image",
-    "sponsors": "Sponsor spots",
-    "shape": "Shape / bar",
-    "gap": "Gap between shooters (side-by-side)",
-    "hf_gauge": "Hit factor gauge",
-    "cmp_shots": "Shots by position",
-    "reload": "Reload time",
-    "cmp_lead": "Comparison: who leads",
-    "cmp_parts": "Comparison: where the time goes",
-    "cmp_fields": "Comparison: figures you choose",
-    "cmp_curve": "Comparison: lead through the stage",
+    "name_plate": _tr("Name plate (name, division, club, logo)"),
+    "clock": _tr("Run timer"),
+    "shot_timeline": _tr("Shot timeline"),
+    "splits_list": _tr("Splits list"),
+    "stats_bar": _tr("Stats bar (3 metrics)"),
+    "match_name": _tr("Match name"),
+    "stage_name": _tr("Stage number and name"),
+    "placement": _tr("Stage placing (from Shoot'n Score It)"),
+    "metric": _tr("Single metric tile"),
+    "text": _tr("Text"),
+    "logo": _tr("Logo / image"),
+    "sponsors": _tr("Sponsor spots"),
+    "shape": _tr("Shape / bar"),
+    "gap": _tr("Gap between shooters (side-by-side)"),
+    "hf_gauge": _tr("Hit factor gauge"),
+    "cmp_shots": _tr("Shots by position"),
+    "reload": _tr("Reload time"),
+    "cmp_lead": _tr("Comparison: who leads"),
+    "cmp_parts": _tr("Comparison: where the time goes"),
+    "cmp_fields": _tr("Comparison: figures you choose"),
+    "cmp_curve": _tr("Comparison: lead through the stage"),
 }
-GAUGE_STYLES = {"speedometer": "Speedometer", "ring": "Ring", "bar": "Bar", "graph": "Graph over the run",
-                "number": "Number only"}
+GAUGE_STYLES = {"speedometer": _tr("Speedometer"), "ring": _tr("Ring"), "bar": _tr("Bar"), "graph": _tr("Graph over the run"),
+                "number": _tr("Number only")}
 COMPARE_KINDS = ("cmp_lead", "cmp_parts", "cmp_fields", "cmp_curve")
 PART_FIELDS = ["shots"]                       # under each position, as standard
 CMP_FIELDS = ["cmp_first", "cmp_avg_split", "cmp_avg_transition", "cmp_standing", "cmp_running", "cmp_hf"]
@@ -57,7 +59,7 @@ def comparison_elements() -> List["Element"]:
     ]
 
 
-GAUGE_SHOWS = {"average": "Average so far", "pace": "Pace now"}
+GAUGE_SHOWS = {"average": _tr("Average so far"), "pace": _tr("Pace now")}
 
 LAYOUT_VERSION = 3       # bump when default_elements gains something old files should get
 
@@ -92,11 +94,12 @@ class Element:
         base = ELEMENT_KINDS.get(self.kind, self.kind)
         if self.kind == "metric":
             from .scoring import label
-            return f"Metric: {label(self.params.get('metric', ''))}"
+            return _tr("Metric: {0}", _tr(label(self.params.get('metric', ''))))
         if self.kind == "text":
-            return f"Text: {self.params.get('text', '')[:24]}"
+            return _tr("Text: {0}", self.params.get('text', '')[:24])
         if self.kind == "shape":
-            return f"Shape: {self.params.get('name', 'bar')}"
+            name = self.params.get("name", "bar")
+            return _tr("Shape: {0}", _tr(name) if name in (N_("bar"), N_("header bar")) else name)
         return base
 
 
@@ -204,8 +207,8 @@ def default_elements() -> List[Element]:
         Element("shot_timeline", 0.014, 0.105, params={"w": 0.972, "caption": "SHOTS"}),
         Element("splits_list", 0.023, 0.16, params={"rows": 10}),
         Element("sponsors", 0.986, 0.16, align="right", params={"source": "shooter", "layout": "column",
-                                                                 "height": 70, "title": "SPONSORS", "cycle": 0}),
-        Element("match_name", 0.023, 0.838, params={"background": True, "size": 24, "label": "MATCH"}),
+                                                                 "height": 70, "title": N_("SPONSORS"), "cycle": 0}),
+        Element("match_name", 0.023, 0.838, params={"background": True, "size": 24, "label": N_("MATCH")}),
         Element("stage_name", 0.023, 0.893, params={"background": True, "size": 24}),
         Element("placement", 0.977, 0.838, align="right",
                 params={"background": True, "size": 46}),

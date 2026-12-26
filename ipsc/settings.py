@@ -18,6 +18,9 @@ FILE_NAME = "settings.json"
 
 @dataclass
 class AppSettings:
+    # language: "" = the computer's; the video's stays English until it is chosen, "app" = as the app
+    language: str = ""
+    video_language: str = "en"
     # detection
     sensitivity: int = 50                # 0..100
     min_split_ms: int = 100              # shortest split

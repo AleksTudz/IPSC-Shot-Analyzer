@@ -10,6 +10,7 @@ from dataclasses import dataclass
 from typing import Optional
 
 
+from .i18n import tr as _tr
 from . import applog
 import cv2
 import numpy as np
@@ -78,7 +79,7 @@ class VideoInfo:
 def probe(path: str) -> VideoInfo:
     cap = cv2.VideoCapture(path)
     if not cap.isOpened():
-        raise IOError(f"Cannot open video: {path}")
+        raise IOError(_tr("Cannot open video: {0}", path))
     fps = cap.get(cv2.CAP_PROP_FPS) or 30.0
     if fps <= 1 or fps > 1000:
         fps = 30.0
@@ -137,7 +138,7 @@ class FrameReader:
         self.path = path
         self.cap = cv2.VideoCapture(path)
         if not self.cap.isOpened():
-            raise IOError(f"Cannot open video: {path}")
+            raise IOError(_tr("Cannot open video: {0}", path))
         self.info = probe(path)
         self._cur = None      # (time, frame) currently shown
         self._nxt = None      # (time, frame) read ahead

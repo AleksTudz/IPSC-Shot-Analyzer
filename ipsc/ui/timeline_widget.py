@@ -19,6 +19,7 @@ from PySide6.QtCore import QPointF, QRectF, Qt, Signal
 from PySide6.QtGui import QColor, QFont, QLinearGradient, QPainter, QPen
 from PySide6.QtWidgets import QWidget
 
+from ..i18n import tr as _tr
 from .. import waveform
 from ..match import KIND_CLIP, KIND_STAGE, Match
 from ..match_preview import Timeline, entry_length, source_length
@@ -136,7 +137,7 @@ class TimelineWidget(QWidget):
         if not self.tl or not self.tl.slots:
             p.setPen(QColor(130, 145, 160))
             p.drawText(self.rect(), Qt.AlignCenter,
-                       "Nothing in the match yet — add a stage or a clip")
+                       _tr("Nothing in the match yet — add a stage or a clip"))
             return
         r = self._track_rect()
         self._ruler(p, r)
@@ -206,8 +207,8 @@ class TimelineWidget(QWidget):
         if length <= 0.0:
             p.setPen(QColor(110, 126, 136))
             p.drawText(r, Qt.AlignCenter,
-                       "No music — choose a track in the Audio tab" if not (a and a.path)
-                       else "That track has no sound in it")
+                       _tr("No music — choose a track in the Audio tab") if not (a and a.path)
+                       else _tr("That track has no sound in it"))
             return
 
         x0, x1 = self._x(start), self._x(start + length)
@@ -263,7 +264,7 @@ class TimelineWidget(QWidget):
         if box.width() > 60:
             p.setPen(QColor(190, 236, 214))
             name = a.path.replace("\\", "/").rsplit("/", 1)[-1]
-            cut = " · cut" if (a.trim_in > 0.05 or a.trim_out > 0.05) else ""
+            cut = _tr(" · cut") if (a.trim_in > 0.05 or a.trim_out > 0.05) else ""
             p.drawText(box.adjusted(7, 2, -7, -box.height() + 14), Qt.AlignLeft | Qt.AlignVCenter,
                        p.fontMetrics().elidedText(f"{name}  {length:.1f} s{cut}",
                                                   Qt.ElideRight, int(box.width()) - 14))

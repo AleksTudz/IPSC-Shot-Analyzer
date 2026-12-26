@@ -6,6 +6,7 @@ import math
 from PySide6.QtCore import QPointF, QRectF, Qt
 from PySide6.QtGui import QBrush, QColor, QLinearGradient, QPainterPath, QPen, QPolygonF
 
+from .i18n import vt as _vt
 from . import hitfactor, scoring
 
 RED, YELLOW, GREEN = QColor("#E2473B"), QColor("#F0B429"), QColor("#3DBB6C")
@@ -40,7 +41,7 @@ class _Draw:
         self.color = heat(self.pos, self.ref)
         self.pace = isinstance(run, hitfactor.Pace)
         style = el.params.get("style")
-        self.cap = el.params.get("label") or ("PACE NOW" if self.pace and style == "number" else "HIT FACTOR")
+        self.cap = _vt(el.params.get("label") or "") or (_vt("PACE NOW") if self.pace and style == "number" else _vt("HIT FACTOR"))
         self.show_points = el.params.get("points", True)
         self.zones = [(0.0, hitfactor.LOW * self.ref / self.top, RED),
                       (hitfactor.LOW * self.ref / self.top, hitfactor.HIGH * self.ref / self.top, YELLOW),

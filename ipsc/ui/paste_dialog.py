@@ -14,11 +14,12 @@ from PySide6.QtGui import QGuiApplication
 from PySide6.QtWidgets import (QCheckBox, QDialog, QDialogButtonBox, QHBoxLayout, QLabel, QLineEdit,
                                QListWidget, QListWidgetItem, QPlainTextEdit, QPushButton, QVBoxLayout)
 
+from ..i18n import tr as _tr
 from .. import ssi_paste
 
-HELP = ("Open the stage page on shootnscoreit.com, select the Scores table and copy it, then paste it "
+HELP = (_tr("Open the stage page on shootnscoreit.com, select the Scores table and copy it, then paste it "
         "below. The app doesn't read that page itself - the site asks automated clients to stay off it - "
-        "so this is your copy, pasted in by hand.")
+        "so this is your copy, pasted in by hand."))
 
 
 class PasteScoresDialog(QDialog):
@@ -26,7 +27,7 @@ class PasteScoresDialog(QDialog):
 
     def __init__(self, parent=None, first: str = "", last: str = "", stage_url: str = ""):
         super().__init__(parent)
-        self.setWindowTitle("Paste stage scores")
+        self.setWindowTitle(_tr("Paste stage scores"))
         self.setMinimumWidth(680)
         self.first, self.last = first, last
         self.rows: List[ssi_paste.PastedRow] = []
@@ -42,10 +43,10 @@ class PasteScoresDialog(QDialog):
         top = QHBoxLayout()
         self.url = QLineEdit(stage_url)
         self.url.setPlaceholderText("https://shootnscoreit.com/event/stage/24/105194/")
-        self.url.setToolTip("The stage page. Opens in your own browser - the app never fetches it.")
-        openb = QPushButton("Open in browser")
+        self.url.setToolTip(_tr("The stage page. Opens in your own browser - the app never fetches it."))
+        openb = QPushButton(_tr("Open in browser"))
         openb.clicked.connect(self._open)
-        pasteb = QPushButton("Paste from clipboard")
+        pasteb = QPushButton(_tr("Paste from clipboard"))
         pasteb.clicked.connect(self._from_clipboard)
         top.addWidget(self.url, 1)
         top.addWidget(openb)
@@ -53,7 +54,7 @@ class PasteScoresDialog(QDialog):
         lay.addLayout(top)
 
         self.text = QPlainTextEdit()
-        self.text.setPlaceholderText("Paste the Scores table here…")
+        self.text.setPlaceholderText(_tr("Paste the Scores table here…"))
         self.text.setMinimumHeight(150)
         self.text.textChanged.connect(self._reparse)
         lay.addWidget(self.text, 1)
@@ -67,7 +68,7 @@ class PasteScoresDialog(QDialog):
         self.list.currentRowChanged.connect(self._chose)
         lay.addWidget(self.list, 1)
 
-        self.set_rounds = QCheckBox("Also set the stage minimum from this page")
+        self.set_rounds = QCheckBox(_tr("Also set the stage minimum from this page"))
         self.set_rounds.setVisible(False)
         lay.addWidget(self.set_rounds)
 
@@ -84,7 +85,7 @@ class PasteScoresDialog(QDialog):
             webbrowser.open(u)
         else:
             self.note.setStyleSheet("color:#e96")
-            self.note.setText("That doesn't look like a web address.")
+            self.note.setText(_tr("That doesn't look like a web address."))
 
     def _from_clipboard(self):
         cb = QGuiApplication.clipboard()
@@ -100,24 +101,24 @@ class PasteScoresDialog(QDialog):
             QListWidgetItem(r.label(), self.list)
         if not raw.strip():
             self.note.setStyleSheet("color:#9ab")
-            self.note.setText("Nothing pasted yet.")
+            self.note.setText(_tr("Nothing pasted yet."))
         elif not self.rows:
             self.note.setStyleSheet("color:#e96")
-            self.note.setText("No score rows found in that text. Copy the whole Scores table, including "
-                              "the A / C / D columns, and paste it again.")
+            self.note.setText(_tr("No score rows found in that text. Copy the whole Scores table, including "
+                              "the A / C / D columns, and paste it again."))
         else:
             self.note.setStyleSheet("color:#7c7")
             who = ssi_paste.pick(self.rows, self.first, self.last)
             n = len(self.rows)
-            msg = f"Found {n} shooter{'s' if n != 1 else ''}."
+            msg = _tr("Found {0} {0|shooter|shooters}.", n)
             if who is not None:
-                msg += f" Picked {who.name} by name — change it below if that's wrong."
+                msg += _tr(" Picked {0} by name — change it below if that's wrong.", who.name)
             else:
-                msg += " Choose the right row below."
+                msg += _tr(" Choose the right row below.")
             self.note.setText(msg)
             self.list.setCurrentRow(self.rows.index(who) if who is not None else 0)
         if self.rounds:
-            self.set_rounds.setText(f"Also set the stage minimum to {self.rounds} rounds")
+            self.set_rounds.setText(_tr("Also set the stage minimum to {0} rounds", self.rounds))
             self.set_rounds.setChecked(True)
         self.set_rounds.setVisible(bool(self.rounds))
         self._chose(self.list.currentRow())

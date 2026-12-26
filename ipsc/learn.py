@@ -19,6 +19,7 @@ from typing import Dict, List, Optional, Sequence, Tuple
 import numpy as np
 from scipy import signal
 
+from .i18n import tr as _tr
 from . import detect
 from .media import AUDIO_SR
 
@@ -262,21 +263,21 @@ class Brain:
 
     def status(self, fam, shooter: str = "") -> str:
         n, pos, neg, ok = self.ready_counts(fam)
-        kind = "HUD" if fam == "hud" else "top-down / side-by-side"
+        kind = _tr("HUD") if fam == "hud" else _tr("top-down / side-by-side")
         if ok:
-            msg = f"AI active for {kind}: learned from {n} stage(s), {pos} shots, {neg} non-shots."
+            msg = _tr("AI active for {0}: learned from {1} stage(s), {2} shots, {3} non-shots.", kind, n, pos, neg)
             k = self.shooter_stages(fam, shooter)
             if k:
-                msg += f" Personal model for this shooter: {k} of their stage(s)."
+                msg += _tr(" Personal model for this shooter: {0} of their stage(s).", k)
             return msg
         need = []
         if n < MIN_STAGES:
-            need.append(f"{MIN_STAGES - n} more stage(s)")
+            need.append(_tr("{0} more stage(s)", MIN_STAGES - n))
         if neg < MIN_NEG:
-            need.append(f"{MIN_NEG - neg} more non-shot bang(s)")
+            need.append(_tr("{0} more non-shot bang(s)", MIN_NEG - neg))
         if pos < MIN_POS:
-            need.append(f"{MIN_POS - pos} more shots")
-        return f"AI learning for {kind}: {n} stage(s) so far – needs {', '.join(need)}."
+            need.append(_tr("{0} more shots", MIN_POS - pos))
+        return _tr("AI learning for {0}: {1} stage(s) so far – needs {2}.", kind, n, ', '.join(need))
 
     def model(self, fam, shooter: str = "") -> Optional[Model]:
         """The shooter's personal model when they have corrected stages of their own, else the general one."""

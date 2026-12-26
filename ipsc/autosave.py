@@ -24,6 +24,7 @@ import time
 from dataclasses import dataclass
 from typing import Callable, List, Optional
 
+from .i18n import tr as _tr
 from .learn import data_dir
 
 RECOVERY_DIRNAME = "recovery"
@@ -86,7 +87,7 @@ def list_recoveries() -> List[Recovery]:
         try:
             with open(f, encoding="utf-8") as fh:
                 d = json.load(fh)
-            out.append(Recovery(str(f), d.get("name", "") or "Untitled stage",
+            out.append(Recovery(str(f), d.get("name", "") or _tr("Untitled stage"),
                                 d.get("origin", ""), float(d.get("when", 0.0))))
         except (OSError, ValueError, KeyError):
             continue
@@ -167,7 +168,7 @@ class AutoSaver:
         try:
             body = self.body()
         except Exception as e:                       # a broken document must not kill the timer
-            self.last_error = f"could not prepare the project: {e}"
+            self.last_error = _tr("could not prepare the project: {0}", e)
             return False
         try:
             if self.path:
@@ -191,13 +192,13 @@ class AutoSaver:
 
     def status(self) -> str:
         if not self.enabled:
-            return "Autosave off"
+            return _tr("Autosave off")
         if self.last_error:
-            return f"Autosave failed: {self.last_error}"
+            return _tr("Autosave failed: {0}", self.last_error)
         if self.saved_at is None:
-            return "Not saved yet" if self._dirty else ""
-        where = "" if self.path else " (recovery copy)"
-        return f"Saved {time.strftime('%H:%M:%S', time.localtime(self.saved_at))}{where}"
+            return _tr("Not saved yet") if self._dirty else ""
+        where = "" if self.path else _tr(" (recovery copy)")
+        return _tr("Saved {0}{1}", time.strftime('%H:%M:%S', time.localtime(self.saved_at)), where)
 
     def revert_path(self) -> Optional[str]:
         """The .bak of this file as it was opened, if there is one to go back to."""

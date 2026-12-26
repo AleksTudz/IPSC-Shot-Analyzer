@@ -19,6 +19,7 @@ import cv2
 import numpy as np
 from scipy import ndimage
 
+from .i18n import tr as _tr
 from . import applog
 from .media import iter_frames, probe
 
@@ -263,7 +264,7 @@ def track_topdown(path: str, t_start: float, t_end: float, seed: Box, seed_t: Op
         frames.append(f)
         times.append(t)
         if progress and len(frames) % 20 == 0:
-            progress(0.35 * (t - t_start) / max(1e-6, t_end - t_start), "Reading video (top-down)")
+            progress(0.35 * (t - t_start) / max(1e-6, t_end - t_start), _tr("Reading video (top-down)"))
     if not frames:
         return []
     H, W = frames[0].shape[:2]
@@ -471,7 +472,7 @@ def track_topdown(path: str, t_start: float, t_end: float, seed: Box, seed_t: Op
                         float(np.clip((cy + sdy) / H, 0, 1))))
             done[0] += 1
             if progress and done[0] % 10 == 0:
-                progress(0.35 + 0.65 * done[0] / total, "Tracking shooter (top-down)")
+                progress(0.35 + 0.65 * done[0] / total, _tr("Tracking shooter (top-down)"))
         return out
 
     heights: List[float] = []

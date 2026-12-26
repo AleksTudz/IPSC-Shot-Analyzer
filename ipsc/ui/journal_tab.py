@@ -9,11 +9,12 @@ from PySide6.QtGui import QColor, QPainter, QPainterPath, QPen
 from PySide6.QtWidgets import (QCheckBox, QComboBox, QFileDialog, QGridLayout, QHBoxLayout, QHeaderView, QInputDialog, QLabel,
                                QMessageBox, QProgressDialog, QPushButton, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget)
 
+from ..i18n import tr as _tr
 from .. import journal, scoring
 from .. import settings as app_settings
 
 GOOD, BAD, DIM, LINE = "#6cc78a", "#ec5f52", "#9aa1ad", "#d6b25e"
-PERIODS = (("All of it", 0), ("The last month", 31), ("The last 3 months", 92), ("The last year", 366))
+PERIODS = ((_tr("All of it"), 0), (_tr("The last month"), 31), (_tr("The last 3 months"), 92), (_tr("The last year"), 366))
 
 
 def num(v, d=2, unit="", sign=False) -> str:
@@ -52,7 +53,7 @@ class Bars(QWidget):
             p.drawText(QRectF(10, y, w * 0.6, self.H - 1), Qt.AlignLeft | Qt.AlignVCenter, r["name"])
             p.setPen(QColor(DIM))
             p.drawText(QRectF(w * 0.5, y, w * 0.5 - 90, self.H - 1), Qt.AlignRight | Qt.AlignVCenter,
-                       f"on {r['on']} of {r['of']} stages")
+                       _tr("on {0} of {1} stages", r['on'], r['of']))
             p.setPen(QColor(LINE))
             p.drawText(QRectF(w - 84, y, 74, self.H - 1), Qt.AlignRight | Qt.AlignVCenter, num(r["gain"], 1, " %", True))
 
@@ -89,7 +90,7 @@ class Trend(QWidget):
         a = self._area()
         if not known:
             p.setPen(QColor(DIM))
-            p.drawText(self.rect(), Qt.AlignCenter, "None of these stages has this figure.")
+            p.drawText(self.rect(), Qt.AlignCenter, _tr("None of these stages has this figure."))
             return
         lo, hi = min(known), max(known)
         room = (hi - lo) * 0.15 or max(abs(hi) * 0.1, 0.5)
@@ -125,8 +126,8 @@ class Trend(QWidget):
             for part, v in ((have[:half], self.t["before"]), (have[half:], self.t["after"])):
                 p.drawLine(QPointF(self._x(part[0]) - 6, y(v)), QPointF(self._x(part[-1]) + 6, y(v)))
         p.setPen(QColor(DIM))
-        p.drawText(QRectF(a.left(), a.bottom() + 5, a.width(), 18), Qt.AlignLeft, "oldest")
-        p.drawText(QRectF(a.left(), a.bottom() + 5, a.width(), 18), Qt.AlignRight, "latest")
+        p.drawText(QRectF(a.left(), a.bottom() + 5, a.width(), 18), Qt.AlignLeft, _tr("oldest"))
+        p.drawText(QRectF(a.left(), a.bottom() + 5, a.width(), 18), Qt.AlignRight, _tr("latest"))
 
 
 class JournalTab(QWidget):
@@ -152,8 +153,8 @@ class JournalTab(QWidget):
         self.who, self.match, self.division, self.period = QComboBox(), QComboBox(), QComboBox(), QComboBox()
         for text, days in PERIODS:
             self.period.addItem(text, days)
-        for c, (name, q) in enumerate((("Shooter", self.who), ("Match", self.match), ("Division", self.division),
-                                       ("Period", self.period))):
+        for c, (name, q) in enumerate(((_tr("Shooter"), self.who), (_tr("Match"), self.match), (_tr("Division"), self.division),
+                                       (_tr("Period"), self.period))):
             g.addWidget(note(name), 0, c)
             g.addWidget(q, 1, c)
             q.currentIndexChanged.connect(self._chosen)
@@ -163,22 +164,22 @@ class JournalTab(QWidget):
         self.head.setStyleSheet("font-size:15px; font-weight:bold")
         v.addWidget(self.head)
 
-        self.l_train = QLabel("<b>What to train</b>")
+        self.l_train = QLabel(_tr("<b>What to train</b>"))
         v.addWidget(self.l_train)
-        self.n_train = note("How much more hit factor each change would have given on average, one at a time. An estimate, worked "
-                            "out the same way as under What if.")
+        self.n_train = note(_tr("How much more hit factor each change would have given on average, one at a time. An estimate, "
+                                "worked out the same way as under What if."))
         v.addWidget(self.n_train)
         self.bars = Bars()
         v.addWidget(self.bars)
 
-        self.l_habits = QLabel("<b>Habits</b>")
+        self.l_habits = QLabel(_tr("<b>Habits</b>"))
         v.addWidget(self.l_habits)
         self.habits = QLabel()
         self.habits.setWordWrap(True)
         v.addWidget(self.habits)
 
         row = QHBoxLayout()
-        self.l_trend = QLabel("<b>Over time</b>")
+        self.l_trend = QLabel(_tr("<b>Over time</b>"))
         self.figure = QComboBox()
         for k, f in journal.FIGURES.items():
             self.figure.addItem(f.name, k)
@@ -192,9 +193,9 @@ class JournalTab(QWidget):
         self.n_trend = note()
         v.addWidget(self.n_trend)
 
-        v.addWidget(QLabel("<b>Stages in the log</b>"))
+        v.addWidget(QLabel(_tr("<b>Stages in the log</b>")))
         self.table = QTableWidget(0, 8)
-        self.table.setHorizontalHeaderLabels(["Date", "Match", "Stage", "Hit factor", "Of winner", "Alphas", "Shots", "Marked"])
+        self.table.setHorizontalHeaderLabels([_tr("Date"), _tr("Match"), _tr("Stage"), _tr("Hit factor"), _tr("Of winner"), _tr("Alphas"), _tr("Shots"), _tr("Marked")])
         self.table.verticalHeader().hide()
         self.table.setSelectionBehavior(QTableWidget.SelectRows)
         self.table.setAlternatingRowColors(True)
@@ -204,22 +205,22 @@ class JournalTab(QWidget):
         self.table.itemDoubleClicked.connect(self._double)
         self.table.itemChanged.connect(self._date_typed)
         v.addWidget(self.table)
-        v.addWidget(note("Double-click a stage to open it, or its date to change it. A date is taken from the film when the stage is "
-                         "first added."))
+        v.addWidget(note(_tr("Double-click a stage to open it, or its date to change it. A date is taken from the film when the stage is "
+                             "first added.")))
         row = QHBoxLayout()
-        row.addWidget(button("Add this stage", self._add_this, "The stage that is open now"))
-        row.addWidget(button("Read saved stages…", self._read, "Every saved stage in a folder, and in the folders inside it"))
-        row.addWidget(button("Remove", self._remove, "Takes the chosen stages out of the log. The stages themselves are not "
-                                                     "touched"))
-        self.b_join = button("Same person as…", self._join, "For a shooter whose name has been written in two ways")
+        row.addWidget(button(_tr("Add this stage"), self._add_this, _tr("The stage that is open now")))
+        row.addWidget(button(_tr("Read saved stages…"), self._read, _tr("Every saved stage in a folder, and in the folders inside it")))
+        row.addWidget(button(_tr("Remove"), self._remove, _tr("Takes the chosen stages out of the log. The stages themselves are not "
+                                                     "touched")))
+        self.b_join = button(_tr("Same person as…"), self._join, _tr("For a shooter whose name has been written in two ways"))
         row.addWidget(self.b_join)
         row.addStretch(1)
         v.addLayout(row)
-        self.auto = QCheckBox("Add stages by themselves when I save or export them")
+        self.auto = QCheckBox(_tr("Add stages by themselves when I save or export them"))
         self.auto.setChecked(app_settings.get().log_stages)
         self.auto.toggled.connect(self._auto)
         v.addWidget(self.auto)
-        v.addWidget(note("The log is a file on this computer and is sent nowhere. It holds the figures, not the films."))
+        v.addWidget(note(_tr("The log is a file on this computer and is sent nowhere. It holds the figures, not the films.")))
         v.addStretch(1)
 
     # ------------------------------------------------------------------ choosing
@@ -238,8 +239,8 @@ class JournalTab(QWidget):
 
     def _fill_choices(self):
         mine = self.log.of(self.who.currentData() or "")
-        for box, all_, values in ((self.match, "All matches", {e.match for e in mine if e.match}),
-                                  (self.division, "All divisions", {e.division for e in mine if e.division})):
+        for box, all_, values in ((self.match, _tr("All matches"), {e.match for e in mine if e.match}),
+                                  (self.division, _tr("All divisions"), {e.division for e in mine if e.division})):
             was = box.currentData()
             box.clear()
             box.addItem(all_, "")
@@ -270,20 +271,20 @@ class JournalTab(QWidget):
                   self.n_trend):
             q.setVisible(n > 0)
         if not n:
-            self.head.setText("The log is empty. Read the stages you have already saved, or add the one that is open."
-                              if not self.log.entries else "No stages with these choices.")
+            self.head.setText(_tr("The log is empty. Read the stages you have already saved, or add the one that is open.")
+                              if not self.log.entries else _tr("No stages with these choices."))
         else:
             matches = len({e.match for e in es if e.match})
             shots = sum(len(e.shots) for e in es)
-            self.head.setText(f"{n} stage{'s' if n > 1 else ''}, {matches} match{'es' if matches != 1 else ''}, {shots} shots")
+            self.head.setText(_tr("{0} {0|stage|stages}, {1} {1|match|matches}, {2} shots", n, matches, shots))
         rows = journal.to_train(es)
         self.bars.set(rows[:7])
         if n and not rows:
-            self.n_train.setText("Enter the hits for some stages, and this shows what would have given the most.")
+            self.n_train.setText(_tr("Enter the hits for some stages, and this shows what would have given the most."))
         elif n:
-            few = " So far it rests on few stages, so take it as a hint." if rows[0]["of"] < 5 else ""
-            self.n_train.setText("How much more hit factor each change would have given on average, one at a time. An estimate, "
-                                 "worked out the same way as under What if." + few)
+            few = _tr(" So far it rests on few stages, so take it as a hint.") if rows[0]["of"] < 5 else ""
+            self.n_train.setText(_tr("How much more hit factor each change would have given on average, one at a time. An estimate, "
+                                 "worked out the same way as under What if.") + few)
         self._habits(es)
         self._table(es)
         self._figure()
@@ -292,18 +293,21 @@ class JournalTab(QWidget):
         h = journal.habits(es)
         if not h["enough"]:
             self.habits.setText(
-                f"<span style='color:{DIM}'>Mark what every shot was under Review, on more stages, and the habits show here. "
-                f"It takes at least {journal.MIN_STAGES} stages and {journal.MIN_SHOTS} shots; so far there are {h['stages']} and "
-                f"{h['shots']}.</span>")
+                _tr("<span style='color:{0}'>Mark what every shot was under Review, on more stages, and the "
+                    "habits show here. It takes at least {1} stages and {2} shots; so far there are {3} and "
+                    "{4}.</span>", DIM, journal.MIN_STAGES, journal.MIN_SHOTS, h['stages'],
+                    h['shots']))
             return
         out = [f"• {journal.say(r)}" for r in h["found"]]
         if not out:
-            out = ["Nothing stands out so far."]
+            out = [_tr("Nothing stands out so far.")]
         if h["even"]:
-            out.append(f"<span style='color:{DIM}'>No clear difference: " + "; ".join(
-                f"{r['name']}{', extra shots' if r['what'] == 'extra' else ''} ({r['share']:.0f} % against {r['other']:.0f} %)"
+            out.append(_tr("<span style='color:{0}'>No clear difference: ", DIM) + "; ".join(
+                (_tr("{0}, extra shots", r["name"]) if r["what"] == "extra" else r["name"])
+                + _tr(" ({0:.0f} % against {1:.0f} %)", r["share"], r["other"])
                 for r in h["even"]) + ".</span>")
-        out.append(f"<span style='color:{DIM}'>From {h['stages']} stages where every shot has been marked, {h['shots']} shots.</span>")
+        out.append(_tr("<span style='color:{0}'>From {1} stages where every shot has been marked, {2} "
+                       "shots.</span>", DIM, h['stages'], h['shots']))
         self.habits.setText("<br>".join(out))
 
     def _figure(self, _=0):
@@ -315,13 +319,13 @@ class JournalTab(QWidget):
         t = journal.trend(values, key)
         self.trend.set(values, [f"{e.date}  {e.match}  {e.title}" for e in es], f, t)
         if t is None:
-            text = "With at least six stages, the later half is compared with the earlier one."
+            text = _tr("With at least six stages, the later half is compared with the earlier one.")
         else:
             u = lambda v: num(v, max(1, f.digits), f.unit)                     # noqa: E731
-            text = f"Earlier half {u(t['before'])}, later half {u(t['after'])}. "
-            text += ("Clearly better." if t["better"] else "Clearly worse.") if t["sure"] else "No clear change."
+            text = _tr("Earlier half {0}, later half {1}. ", u(t['before']), u(t['after']))
+            text += (_tr("Clearly better.") if t["better"] else _tr("Clearly worse.")) if t["sure"] else _tr("No clear change.")
         if not f.alike:
-            text += " This depends a lot on the stage, so read it over many stages."
+            text += _tr(" This depends a lot on the stage, so read it over many stages.")
         self.n_trend.setText(text)
 
     def _table(self, es):
@@ -331,7 +335,8 @@ class JournalTab(QWidget):
             f = journal.figures(e)
             done = sum(bool(k) for k in e.marks)
             row = [e.date, e.match, e.title, num(f["hf"]), num(f["hf_pct"], 1, " %"), num(f["alpha_pct"], 0, " %"),
-                   str(len(e.shots)), "all" if done == len(e.marks) and done else f"{done} of {len(e.marks)}" if done else "–"]
+                   str(len(e.shots)), _tr("all") if done == len(e.marks) and done else _tr("{0} of {1}", done,
+                                                                                      len(e.marks)) if done else "–"]
             for c, v in enumerate(row):
                 it = QTableWidgetItem(v)
                 it.setData(Qt.UserRole, e.id)
@@ -345,7 +350,7 @@ class JournalTab(QWidget):
         try:
             self.log.save()
         except OSError as e:
-            QMessageBox.warning(self, "Training log", f"The log could not be saved:\n{e}")
+            QMessageBox.warning(self, _tr("Training log"), _tr("The log could not be saved:\n{0}", e))
         self.reload(who)
 
     def _add_this(self):
@@ -353,18 +358,18 @@ class JournalTab(QWidget):
         if not pr:
             return
         if not any(journal.entry_of(pr, t) for t in pr.tracks[:self.main.n_tracks()]):
-            why = "" if scoring.is_hit_factor(pr.sport) else " It is for sports scored by hit factor."
-            QMessageBox.information(self, "Training log", "This stage can't go in the log yet. It needs the shooter's name, the "
-                                                          "beep, and at least three shots." + why)
+            why = "" if scoring.is_hit_factor(pr.sport) else _tr(" It is for sports scored by hit factor.")
+            QMessageBox.information(self, _tr("Training log"), _tr("This stage can't go in the log yet. It needs the shooter's name, the "
+                                                          "beep, and at least three shots.") + why)
             return
         self.log.add_project(pr, getattr(self.main, "project_path", "") or "", by_hand=True)
         self._save(self.log.person(journal.who_is(pr.tracks[0].shooter)))
 
     def _read(self):
-        folder = QFileDialog.getExistingDirectory(self, "Folder with saved stages")
+        folder = QFileDialog.getExistingDirectory(self, _tr("Folder with saved stages"))
         if not folder:
             return
-        box = QProgressDialog("Reading stages…", "Cancel", 0, 1000, self)
+        box = QProgressDialog(_tr("Reading stages…"), _tr("Cancel"), 0, 1000, self)
         box.setWindowModality(Qt.WindowModal)
         box.setMinimumDuration(300)
 
@@ -374,17 +379,18 @@ class JournalTab(QWidget):
         changed, seen = self.log.read_folder(folder, step, box.wasCanceled)
         box.close()
         self._save()
-        QMessageBox.information(self, "Training log",
-                                f"{seen} saved stage{'s' if seen != 1 else ''} found, {changed} run{'s' if changed != 1 else ''} "
-                                "added or brought up to date.\n\nStages without a name, a beep or at least three shots are left out.")
+        QMessageBox.information(self, _tr("Training log"),
+                                _tr("{0} saved {0|stage|stages} found, {1} {1|run|runs} added or brought up to date.\n\n"
+                                    "Stages without a name, a beep or at least three shots are left out.",
+                                    seen, changed))
 
     def _ids(self):
         return {self.table.item(i.row(), 0).data(Qt.UserRole) for i in self.table.selectionModel().selectedRows()}
 
     def _remove(self):
         ids = self._ids()
-        if ids and QMessageBox.question(self, "Training log", f"Take {len(ids)} stage{'s' if len(ids) != 1 else ''} out of the "
-                                        "log? The saved stages are not touched.") == QMessageBox.Yes:
+        if ids and QMessageBox.question(self, _tr("Training log"), _tr(
+                "Take {0} {0|stage|stages} out of the log? The saved stages are not touched.", len(ids))) == QMessageBox.Yes:
             self.log.remove(ids)
             self._save()
 
@@ -393,7 +399,7 @@ class JournalTab(QWidget):
         others = [(w, name) for w, name, _ in self.log.people() if w != me]
         if not me or not others:
             return
-        name, ok = QInputDialog.getItem(self, "Same person as", "This is the same person as:", [n for _, n in others], 0, False)
+        name, ok = QInputDialog.getItem(self, _tr("Same person as"), _tr("This is the same person as:"), [n for _, n in others], 0, False)
         if ok:
             into = next(w for w, n in others if n == name)
             self.log.join(me, into)
@@ -406,8 +412,8 @@ class JournalTab(QWidget):
         if e is None:
             return
         if not e.path or not os.path.isfile(e.path):
-            QMessageBox.information(self, "Training log", "The saved stage isn't where it was, or was never saved. Its figures are "
-                                                          "still in the log.")
+            QMessageBox.information(self, _tr("Training log"), _tr("The saved stage isn't where it was, or was never saved. Its figures are "
+                                                          "still in the log."))
             return
         self.main.open_stage_file(e.path)
 

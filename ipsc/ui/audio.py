@@ -21,6 +21,7 @@ from typing import List, Optional, Tuple
 
 import numpy as np
 
+from ..i18n import tr as _tr
 from ..media import AUDIO_SR
 
 LEAD = 0.08          # Qt engine: seconds of sound queued ahead of the clock
@@ -211,7 +212,7 @@ class PortAudioEngine:
         if device:                          # chosen in Settings ▸ Sound: try each driver for it
             choices = _pa_indices(sd, device)
             if not choices:                 # -> the Qt engine opens it by its system name
-                raise RuntimeError(f"PortAudio has no output called {device!r}")
+                raise RuntimeError(_tr("PortAudio has no output called {0!r}", device))
         else:
             choices = [None]                # the system default
         err = None
@@ -228,7 +229,7 @@ class PortAudioEngine:
     def _open(self, sd, index):
         dev = sd.query_devices(index) if index is not None else sd.query_devices(kind="output")
         if not dev or dev.get("max_output_channels", 0) < 1:
-            raise RuntimeError("no sound output device")
+            raise RuntimeError(_tr("no sound output device"))
         self.device = f"{dev['name']} ({sd.query_hostapis(dev['hostapi'])['name']})"
         self.rate = float(dev.get("default_samplerate") or 48000)
         self.channels = min(2, int(dev["max_output_channels"]))
@@ -278,7 +279,7 @@ class QtEngine:
                     device = d
                     break
         if device.isNull():
-            raise RuntimeError("no sound output device")
+            raise RuntimeError(_tr("no sound output device"))
         self.device = device.description()
         fmt = device.preferredFormat()
         if fmt.sampleFormat() not in (QAudioFormat.Int16, QAudioFormat.Float):
@@ -295,7 +296,7 @@ class QtEngine:
         self.sink.setBufferSize(int(DEVICE_BUFFER * self.rate) * self.bpf)
         self.dev = self.sink.start()
         if self.dev is None:
-            raise RuntimeError(f"QAudioSink didn't start (error {int(self.sink.error().value)})")
+            raise RuntimeError(_tr("QAudioSink didn't start (error {0})", int(self.sink.error().value)))
         self._t0 = time.perf_counter()
         self._written = 0
         self.timer = QTimer(parent)
@@ -374,7 +375,7 @@ class AudioPlayback:
             except Exception as e:  # noqa: BLE001
                 self.tried.append(f"{type(e).__name__}: {e}")
                 _log("sound engine failed: " + "".join(traceback.format_exception_only(type(e), e)))
-        self.error = "No sound output could be opened (" + "; ".join(self.tried) + ")"
+        self.error = _tr("No sound output could be opened (") + "; ".join(self.tried) + ")"
         return False
 
     def start(self, sources, limit: Optional[float] = None, speed: float = 1.0):
@@ -408,8 +409,9 @@ class AudioPlayback:
 
     def describe(self) -> str:
         if self.engine is None:
-            return self.error or "not opened yet"
-        return f"{self.engine.name} → {self.engine.device} ({self.engine.rate:g} Hz, {self.engine.channels} ch)"
+            return self.error or _tr("not opened yet")
+        return _tr("{0} → {1} ({2:g} Hz, {3} ch)", self.engine.name, self.engine.device, self.engine.rate,
+                   self.engine.channels)
 
     def test_tone(self, wait) -> Tuple[bool, str]:
         """Play 0.8 s of 660 Hz; `wait(seconds)` keeps the UI alive. Returns (ok, report)."""
@@ -424,7 +426,7 @@ class AudioPlayback:
         self.stop()
         ok = self.engine.ok()
         extra = getattr(self.engine, "status_flags", "")
-        report = self.describe() + ("" if ok else " – but the device isn't taking any sound") + \
+        report = self.describe() + ("" if ok else _tr(" – but the device isn't taking any sound")) + \
             (f" [{extra}]" if extra else "")
         _log("test tone: " + ("OK " if ok else "FAILED ") + report)
         return ok, report

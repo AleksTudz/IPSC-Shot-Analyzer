@@ -17,6 +17,7 @@ from typing import List, Optional, Tuple
 import cv2
 import numpy as np
 
+from .i18n import tr as _tr
 from . import applog, faultlines, people
 from .media import iter_frames, probe
 
@@ -237,7 +238,7 @@ def fastest(path: str, lo: float, hi: float, progress=None, area=None, walk=None
                 at, job = busy.popleft()
                 links.add(at, job.result())
             if progress:
-                progress(min(0.99, (t - lo) / max(0.1, hi - lo)), "Looking for the fastest-moving person")
+                progress(min(0.99, (t - lo) / max(0.1, hi - lo)), _tr("Looking for the fastest-moving person"))
         for at, job in busy:
             links.add(at, job.result())
     tracks = links.all()

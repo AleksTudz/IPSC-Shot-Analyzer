@@ -10,14 +10,15 @@ from PySide6.QtWidgets import (QCheckBox, QComboBox, QDialog, QDialogButtonBox, 
                                QListWidget, QListWidgetItem, QMessageBox, QPushButton, QScrollArea, QSpinBox,
                                QVBoxLayout, QWidget)
 
+from ..i18n import tr as _tr
 from .. import scoring, ssi_public
 from ..media import is_file
 from ..models import LAYOUT_GHOST, LAYOUT_PANELS, MODE_SBS, MODES, Project, Shooter, Track
 from ..roster import Profile, Roster, profile_from_shooter
 from ..theme import Asset
 
-VIDEO_FILTER = "Video (*.mp4 *.mov *.m4v *.avi *.mkv *.MP4 *.MOV);;All files (*)"
-IMAGE_FILTER = "Images (*.png *.jpg *.jpeg *.svg *.webp *.bmp)"
+VIDEO_FILTER = _tr("Video (*.mp4 *.mov *.m4v *.avi *.mkv *.MP4 *.MOV);;All files (*)")
+IMAGE_FILTER = _tr("Images (*.png *.jpg *.jpeg *.svg *.webp *.bmp)")
 
 
 def _icon(a: Asset) -> QIcon:
@@ -37,25 +38,25 @@ class ShooterForm(QGroupBox):
         # saved shooters
         row = QHBoxLayout()
         self.saved = QComboBox()
-        self.saved.setToolTip("Fills in name, club, division, class, power factor, logos and sponsors.\n"
-                              "Hits and points are always per stage.")
+        self.saved.setToolTip(_tr("Fills in name, club, division, class, power factor, logos and sponsors.\n"
+                              "Hits and points are always per stage."))
         self.saved.activated.connect(self._pick_saved)
-        self.del_saved = QPushButton("Delete")
-        self.del_saved.setToolTip("Remove the chosen shooter from the saved list")
+        self.del_saved = QPushButton(_tr("Delete"))
+        self.del_saved.setToolTip(_tr("Remove the chosen shooter from the saved list"))
         self.del_saved.clicked.connect(self._delete_saved)
         row.addWidget(self.saved, 1)
         row.addWidget(self.del_saved)
-        lay.addRow("Saved shooter", row)
-        ssi_btn = QPushButton("Fetch results from Shoot'n Score It…")
-        ssi_btn.setToolTip("Paste the match link, pick the shooter and stage: hits, points, time and DQ "
-                           "are filled in for you.")
+        lay.addRow(_tr("Saved shooter"), row)
+        ssi_btn = QPushButton(_tr("Fetch results from Shoot'n Score It…"))
+        ssi_btn.setToolTip(_tr("Paste the match link, pick the shooter and stage: hits, points, time and DQ "
+                           "are filled in for you."))
         ssi_btn.clicked.connect(self._fetch_ssi)
-        lay.addRow("Match results", ssi_btn)
-        paste_btn = QPushButton("Paste scores from the stage page…")
-        paste_btn.setToolTip("Open the stage page in your own browser, copy the Scores table and paste it "
+        lay.addRow(_tr("Match results"), ssi_btn)
+        paste_btn = QPushButton(_tr("Paste scores from the stage page…"))
+        paste_btn.setToolTip(_tr("Open the stage page in your own browser, copy the Scores table and paste it "
                              "in: A/C/D/M, no-shoots, procedurals, time and points are read from your copy.\n"
                              "The app never fetches that page itself - the site asks automated clients to "
-                             "stay off it.")
+                             "stay off it."))
         paste_btn.clicked.connect(self._paste_scores)
         lay.addRow("", paste_btn)
         self.ssi_note = QLabel("")
@@ -63,63 +64,63 @@ class ShooterForm(QGroupBox):
         self.ssi_note.setWordWrap(True)
         self.ssi_note.setVisible(False)
         lay.addRow("", self.ssi_note)
-        self.remember = QCheckBox("Remember this shooter for later stages (name, club, division, class, "
-                                  "logos, sponsors)")
+        self.remember = QCheckBox(_tr("Remember this shooter for later stages (name, club, division, class, "
+                                  "logos, sponsors)"))
         self.remember.setChecked(True)
         lay.addRow(self.remember)
 
         row = QHBoxLayout()
         self.video = QLineEdit(track.video_path)
-        btn = QPushButton("Browse…")
+        btn = QPushButton(_tr("Browse…"))
         btn.clicked.connect(self._browse)
         row.addWidget(self.video, 1)
         row.addWidget(btn)
-        lay.addRow("Video file", row)
+        lay.addRow(_tr("Video file"), row)
 
         self.camera = QComboBox()
         from ..models import CAMERAS, camera_of
         for k_, lab in CAMERAS:
             self.camera.addItem(lab, k_)
-        self.camera.setToolTip("What this shooter's camera is looking at. It decides what the detector and "
+        self.camera.setToolTip(_tr("What this shooter's camera is looking at. It decides what the detector and "
                                "the AI\nlook for: gun recoil and muzzle flash on a head-cam, movement across "
-                               "the bay from above.\nSide by side can mix the two.")
+                               "the bay from above.\nSide by side can mix the two."))
         self.camera.setCurrentIndex(max(0, self.camera.findData(
             track.camera or camera_of(dlg.project, track))))
-        lay.addRow("Camera", self.camera)
+        lay.addRow(_tr("Camera"), self.camera)
         self.camera_label = lay.labelForField(self.camera)
 
         self.first = QLineEdit(sh.first_name)
         self.last = QLineEdit(sh.last_name)
         self.display = QLineEdit(sh.display_name or sh.auto_display_name())
-        self.display.setPlaceholderText("Shown on screen, e.g. J. Andersson")
+        self.display.setPlaceholderText(_tr("Shown on screen, e.g. J. Andersson"))
         self._display_touched = bool(sh.display_name) and sh.display_name != sh.auto_display_name()
         self.display.textEdited.connect(lambda _: setattr(self, "_display_touched", True))
         self.first.textChanged.connect(self._auto_name)
         self.last.textChanged.connect(self._auto_name)
-        lay.addRow("First name", self.first)
-        lay.addRow("Last name", self.last)
-        lay.addRow("Name on screen", self.display)
+        lay.addRow(_tr("First name"), self.first)
+        lay.addRow(_tr("Last name"), self.last)
+        lay.addRow(_tr("Name on screen"), self.display)
         self.club = QLineEdit(sh.club)
-        lay.addRow("Club", self.club)
+        lay.addRow(_tr("Club"), self.club)
         self.disc = QComboBox()
         self.disc.setEditable(True)
-        lay.addRow("Division", self.disc)
+        lay.addRow(_tr("Division"), self.disc)
         self.cls = QComboBox()
         self.cls.setEditable(True)
-        lay.addRow("Classification", self.cls)
+        lay.addRow(_tr("Classification"), self.cls)
         self.cat = QComboBox()
         self.cat.setEditable(True)
-        self.cat.setToolTip("How the shooter is entered, rather than how well they shoot:\n"
-                            "Lady, Junior, Senior, Super Senior. Results print it as L / J / S / SS.")
-        lay.addRow("Category", self.cat)
+        self.cat.setToolTip(_tr("How the shooter is entered, rather than how well they shoot:\n"
+                            "Lady, Junior, Senior, Super Senior. Results print it as L / J / S / SS."))
+        lay.addRow(_tr("Category"), self.cat)
 
         # hit-factor scoring (IPSC / USPSA / SRA)
         self.hf_box = QWidget()
         g = QGridLayout(self.hf_box)
         g.setContentsMargins(0, 0, 0, 0)
         self.spins = {}
-        for col, (lab, attr) in enumerate([("Alpha", "alpha"), ("Charlie", "charlie"), ("Delta", "delta"),
-                                           ("Mike", "mike"), ("No-shoot", "no_shoot"), ("Procedural", "procedurals")]):
+        for col, (lab, attr) in enumerate([(_tr("Alpha"), "alpha"), (_tr("Charlie"), "charlie"), (_tr("Delta"), "delta"),
+                                           (_tr("Mike"), "mike"), (_tr("No-shoot"), "no_shoot"), (_tr("Procedural"), "procedurals")]):
             g.addWidget(QLabel(lab), 0, col)
             sp = QSpinBox()
             sp.setRange(0, 999)
@@ -131,22 +132,22 @@ class ShooterForm(QGroupBox):
         self.pf.addItems(["Minor", "Major"])
         self.pf.setCurrentText(sh.power_factor or "Minor")
         self.pf.currentIndexChanged.connect(self._auto_points)
-        g.addWidget(QLabel("Power factor"), 2, 0, 1, 2)
+        g.addWidget(QLabel(_tr("Power factor")), 2, 0, 1, 2)
         g.addWidget(self.pf, 2, 2, 1, 2)
-        lay.addRow("Hits", self.hf_box)
+        lay.addRow(_tr("Hits"), self.hf_box)
         prow = QHBoxLayout()
         self.score = QDoubleSpinBox()
         self.score.setRange(-999, 9999)
         self.score.setDecimals(1)
         self.score.setValue(sh.score)
-        self.auto = QCheckBox("Calculate from hits")
+        self.auto = QCheckBox(_tr("Calculate from hits"))
         self.auto.setChecked(sh.score == 0 or abs(sh.score - scoring.ipsc_points(sh)) < 1e-6)
         self.auto.toggled.connect(self._auto_points)
         prow.addWidget(self.score)
         prow.addWidget(self.auto)
         self.points_row = QWidget()
         self.points_row.setLayout(prow)
-        lay.addRow("Points", self.points_row)
+        lay.addRow(_tr("Points"), self.points_row)
         self.points_label = lay.labelForField(self.points_row)
         self.hf_label = lay.labelForField(self.hf_box)
 
@@ -156,15 +157,15 @@ class ShooterForm(QGroupBox):
         g.setContentsMargins(0, 0, 0, 0)
         self.idpa = {}
         for col, (lab, attr) in enumerate([("−0", "idpa_down0"), ("−1", "idpa_down1"), ("−3", "idpa_down3"),
-                                           ("Miss", "idpa_miss"), ("PE", "idpa_pe"), ("HNT", "idpa_hnt"),
-                                           ("FTDR", "idpa_ftdr")]):
+                                           (_tr("Miss"), "idpa_miss"), (_tr("PE"), "idpa_pe"), (_tr("HNT"), "idpa_hnt"),
+                                           (_tr("FTDR"), "idpa_ftdr")]):
             g.addWidget(QLabel(lab), 0, col)
             sp = QSpinBox()
             sp.setRange(0, 999)
             sp.setValue(getattr(sh, attr))
             g.addWidget(sp, 1, col)
             self.idpa[attr] = sp
-        lay.addRow("IDPA hits / penalties", self.idpa_box)
+        lay.addRow(_tr("IDPA hits / penalties"), self.idpa_box)
         self.idpa_label = lay.labelForField(self.idpa_box)
         # result from the RO's shot timer: the app then only looks between the beep and that
         # time, and picks exactly this many shots (neighbouring bays can't add any)
@@ -173,39 +174,39 @@ class ShooterForm(QGroupBox):
         self.otime.setRange(0, 999.99)
         self.otime.setDecimals(2)
         self.otime.setSuffix(" s")
-        self.otime.setSpecialValueText("not entered")
+        self.otime.setSpecialValueText(_tr("not entered"))
         self.otime.setValue(sh.official_time)
         self.rounds = QSpinBox()
         self.rounds.setRange(0, 999)
-        self.rounds.setSpecialValueText("not entered")
+        self.rounds.setSpecialValueText(_tr("not entered"))
         self.rounds.setValue(sh.rounds_fired)
-        trow.addWidget(QLabel("Time"))
+        trow.addWidget(QLabel(_tr("Time")))
         trow.addWidget(self.otime)
-        trow.addWidget(QLabel("Rounds fired"))
+        trow.addWidget(QLabel(_tr("Rounds fired")))
         trow.addWidget(self.rounds)
         trow.addStretch(1)
         tw = QWidget()
         tw.setLayout(trow)
-        tw.setToolTip("From the RO's shot timer / score sheet. Strongly recommended at busy ranges:\n"
+        tw.setToolTip(_tr("From the RO's shot timer / score sheet. Strongly recommended at busy ranges:\n"
                       "bangs after the official time are ignored, and the app picks exactly\n"
-                      "this many shots - so shots from neighbouring bays can't be counted.")
-        lay.addRow("Shot timer", tw)
-        self.dq = QCheckBox("Disqualified (DQ)")
+                      "this many shots - so shots from neighbouring bays can't be counted."))
+        lay.addRow(_tr("Shot timer"), tw)
+        self.dq = QCheckBox(_tr("Disqualified (DQ)"))
         self.dq.setChecked(sh.dq)
         lay.addRow(self.dq)
-        self.win = QCheckBox("Stage win")
+        self.win = QCheckBox(_tr("Stage win"))
         self.win.setChecked(bool(getattr(sh, "stage_win", False)))
-        self.win.setToolTip("Mark that this shooter won the stage. The result card gets range rings and a radar\n"
-                            "sweep behind it, lock-on corner brackets, sight ticks and a STAGE WIN badge.")
+        self.win.setToolTip(_tr("Mark that this shooter won the stage. The result card gets range rings and a radar\n"
+                            "sweep behind it, lock-on corner brackets, sight ticks and a STAGE WIN badge."))
         lay.addRow(self.win)
 
         # logos + sponsors
         self.logo_cb, self.club_logo_cb = QComboBox(), QComboBox()
-        for cb, attr, lab in ((self.logo_cb, "logo_id", "Own / team logo"), (self.club_logo_cb, "club_logo_id",
-                                                                             "Club logo")):
+        for cb, attr, lab in ((self.logo_cb, "logo_id", _tr("Own / team logo")), (self.club_logo_cb, "club_logo_id",
+                                                                             _tr("Club logo"))):
             r = QHBoxLayout()
             r.addWidget(cb, 1)
-            b = QPushButton("Upload…")
+            b = QPushButton(_tr("Upload…"))
             b.clicked.connect(lambda _, cb=cb: self._upload_into(cb))
             r.addWidget(b)
             lay.addRow(lab, r)
@@ -214,10 +215,10 @@ class ShooterForm(QGroupBox):
         self.sponsors.setMaximumHeight(110)
         r = QVBoxLayout()
         r.addWidget(self.sponsors)
-        b = QPushButton("Upload sponsor logos…")
+        b = QPushButton(_tr("Upload sponsor logos…"))
         b.clicked.connect(self._upload_sponsors)
         r.addWidget(b)
-        lay.addRow("Sponsors", r)
+        lay.addRow(_tr("Sponsors"), r)
         self.refresh_assets()
 
     # -- saved shooters -----------------------------------------------------------
@@ -225,8 +226,8 @@ class ShooterForm(QGroupBox):
         key = self.profile.key if self.profile else Profile(first_name=self.first.text(),
                                                             last_name=self.last.text()).key
         self.saved.clear()
-        self.saved.addItem("— choose a saved shooter —" if self.dlg.roster.profiles
-                           else "(no saved shooters yet – they're saved when you press OK)", "")
+        self.saved.addItem(_tr("— choose a saved shooter —") if self.dlg.roster.profiles
+                           else _tr("(no saved shooters yet – they're saved when you press OK)"), "")
         for p in self.dlg.roster.sorted():
             self.saved.addItem(p.label, p.key)
         self.saved.setCurrentIndex(max(0, self.saved.findData(key)))
@@ -297,13 +298,13 @@ class ShooterForm(QGroupBox):
             self.score.setValue(row.points)
         if min_shots:
             self.dlg.min_shots.setValue(int(min_shots))
-        extra = f", stage minimum {min_shots}" if min_shots else ""
+        extra = _tr(", stage minimum {0}", min_shots) if min_shots else ""
         self.ssi_note.setStyleSheet("color:#7c7")
-        self.ssi_note.setText(f"\u2713 Pasted from the stage page: {row.a}A {row.c}C {row.d}D "
-                              f"{row.miss}M {row.no_shoot}NS {row.procedural}P"
+        self.ssi_note.setText(_tr("✓ Pasted from the stage page: {0}A {1}C {2}D {3}M {4}NS {5}P", row.a, row.c,
+                                  row.d, row.miss, row.no_shoot, row.procedural)
                               + (f", {row.time:.2f} s" if row.time is not None else "")
-                              + (f", {row.points} pts" if row.points is not None else "")
-                              + f"{extra}. Enter rounds fired yourself.")
+                              + (_tr(", {0} pts", row.points) if row.points is not None else "")
+                              + _tr("{0}. Enter rounds fired yourself.", extra))
         self.ssi_note.setVisible(True)
 
     def apply_ssi_public(self, match, stage, row, rows=()):
@@ -335,7 +336,7 @@ class ShooterForm(QGroupBox):
         if not self.dlg.stage_no.text().strip():
             self.dlg.stage_no.setText(str(stage.number))
         if not self.dlg.stage.text().strip():
-            self.dlg.stage.setText(stage.name or f"Stage {stage.number}")
+            self.dlg.stage.setText(stage.name or _tr("Stage {0}", stage.number))
         # where they came on the stage, which only this route can know
         if rows:
             try:
@@ -345,11 +346,12 @@ class ShooterForm(QGroupBox):
                 self._field_hf = ssi_public.field_hit_factors(list(rows), row)
             except Exception:
                 self._placings = None
-        hf = f" · HF {row.hit_factor:.4f}" if row.hit_factor else ""
-        self.ssi_note.setText(f"✓ Public results from Shoot'n Score It: stage {stage.number} – {row.points or 0:g} pts, "
-                              f"{row.time or 0:.2f} s{hf}. The public result pages carry no A/C/D breakdown, so "
-                              "type the hits in below - or re-import with \u201cUse my SSI account\u201d, which "
-                              "pulls A/C/D/M, no-shoots and procedurals automatically. Enter rounds fired yourself.")
+        hf = _tr(" · HF {0:.4f}", row.hit_factor) if row.hit_factor else ""
+        self.ssi_note.setText(_tr("✓ Public results from Shoot'n Score It: stage {0} – {1:g} pts, {2:.2f} "
+                                  "s{3}. The public result pages carry no A/C/D breakdown, so type the hits "
+                                  "in below - or re-import with “Use my SSI account”, which pulls A/C/D/M, "
+                                  "no-shoots and procedurals automatically. Enter rounds fired yourself.",
+                                  stage.number, row.points or 0, row.time or 0, hf))
         self.ssi_note.setVisible(True)
 
     def apply_ssi(self, match, stage, comp, card):
@@ -377,20 +379,20 @@ class ShooterForm(QGroupBox):
             self.otime.setValue(card.time)
         self.dq.setChecked(card.dq)
         if not self.dlg.stage.text().strip():
-            self.dlg.stage.setText(f"Stage {stage.number}" + (f" – {stage.name}" if stage.name else ""))
-        hf = f" · HF {card.hit_factor:.4f}" if card.hit_factor else ""
-        self.ssi_note.setText(f"✓ From Shoot'n Score It: {match.name}, stage {stage.number} – "
-                              f"{card.a}A {card.c}C {card.d}D {card.miss}M, {card.time or 0:.2f} s{hf}. "
-                              "Enter rounds fired yourself (SSI only has hits).")
+            self.dlg.stage.setText(_tr("Stage {0}", stage.number) + (f" – {stage.name}" if stage.name else ""))
+        hf = _tr(" · HF {0:.4f}", card.hit_factor) if card.hit_factor else ""
+        self.ssi_note.setText(_tr("✓ From Shoot'n Score It: {0}, stage {1} – {2}A {3}C {4}D {5}M, {6:.2f} "
+                                  "s{7}. Enter rounds fired yourself (SSI only has hits).",
+                                  match.name, stage.number, card.a, card.c, card.d, card.miss, card.time or 0, hf))
         self.ssi_note.setVisible(True)
 
     def _delete_saved(self):
         prof = self.dlg.roster.find(self.saved.currentData() or "")
         if not prof:
             return
-        if QMessageBox.question(self, "Delete saved shooter",
-                                f"Remove {prof.label} from the saved shooters?\n"
-                                "This stage keeps the details that are filled in now.") != QMessageBox.Yes:
+        if QMessageBox.question(self, _tr("Delete saved shooter"),
+                                _tr("Remove {0} from the saved shooters?\nThis stage keeps the details that "
+                                    "are filled in now.", prof.label)) != QMessageBox.Yes:
             return
         self.dlg.roster.remove(prof.key)
         self.dlg.save_roster()
@@ -437,7 +439,7 @@ class ShooterForm(QGroupBox):
                         (self.club_logo_cb, self.club_logo_cb.currentData() if self.club_logo_cb.count()
                          else sh.club_logo_id)):
             cb.clear()
-            cb.addItem("(none)", "")
+            cb.addItem(_tr("(none)"), "")
             for a in assets.values():
                 cb.addItem(_icon(a), a.name, a.id)
             cb.setCurrentIndex(max(0, cb.findData(cur)))
@@ -456,7 +458,7 @@ class ShooterForm(QGroupBox):
         for f in files:
             a = Asset.from_file(f)
             if QImage.fromData(a.bytes()).isNull():
-                QMessageBox.warning(self, "Image", f"Couldn't read {f} as an image.")
+                QMessageBox.warning(self, _tr("Image"), _tr("Couldn't read {0} as an image.", f))
                 continue
             self.dlg.project.assets[a.id] = a
             ids.append(a.id)
@@ -464,14 +466,14 @@ class ShooterForm(QGroupBox):
         return ids
 
     def _upload_into(self, cb):
-        f, _ = QFileDialog.getOpenFileName(self, "Choose logo", "", IMAGE_FILTER)
+        f, _ = QFileDialog.getOpenFileName(self, _tr("Choose logo"), "", IMAGE_FILTER)
         if f:
             ids = self._add_files([f])
             if ids:
                 cb.setCurrentIndex(cb.findData(ids[0]))
 
     def _upload_sponsors(self):
-        files, _ = QFileDialog.getOpenFileNames(self, "Choose sponsor logos", "", IMAGE_FILTER)
+        files, _ = QFileDialog.getOpenFileNames(self, _tr("Choose sponsor logos"), "", IMAGE_FILTER)
         ids = self._add_files(files)
         for i in range(self.sponsors.count()):
             if self.sponsors.item(i).data(Qt.UserRole) in ids:
@@ -484,7 +486,7 @@ class ShooterForm(QGroupBox):
             self.display.setText(s.auto_display_name())
 
     def _browse(self):
-        f, _ = QFileDialog.getOpenFileName(self, "Choose video", "", VIDEO_FILTER)
+        f, _ = QFileDialog.getOpenFileName(self, _tr("Choose video"), "", VIDEO_FILTER)
         if f:
             self.video.setText(f)
 
@@ -538,7 +540,7 @@ class ShooterForm(QGroupBox):
 class SetupDialog(QDialog):
     def __init__(self, project: Project | None = None, parent=None):
         super().__init__(parent)
-        self.setWindowTitle("Stage setup")
+        self.setWindowTitle(_tr("Stage setup"))
         self.setMinimumWidth(700)
         self.roster = Roster()
         new = project is None
@@ -570,73 +572,73 @@ class SetupDialog(QDialog):
         for k, v in MODES.items():
             self.mode.addItem(v, k)
         self.mode.setCurrentIndex(list(MODES).index(self.project.mode))
-        top.addRow("Video type", self.mode)
+        top.addRow(_tr("Video type"), self.mode)
         self.sport = QComboBox()
         self.sport.addItems(scoring.SPORTS)
         self.sport.setCurrentText(self.project.sport)
-        top.addRow("Sport / rules", self.sport)
+        top.addRow(_tr("Sport / rules"), self.sport)
         self.layout_box = QComboBox()
-        self.layout_box.addItem("Two panels next to each other", LAYOUT_PANELS)
-        self.layout_box.addItem("Ghost overlay – shooter 2 laid over shooter 1 (same camera position)", LAYOUT_GHOST)
+        self.layout_box.addItem(_tr("Two panels next to each other"), LAYOUT_PANELS)
+        self.layout_box.addItem(_tr("Ghost overlay – shooter 2 laid over shooter 1 (same camera position)"), LAYOUT_GHOST)
         self.layout_box.setCurrentIndex(0 if self.project.layout == LAYOUT_PANELS else 1)
-        top.addRow("Side-by-side layout", self.layout_box)
+        top.addRow(_tr("Side-by-side layout"), self.layout_box)
         self.match_name = QLineEdit(getattr(self.project, "match_name", ""))
-        self.match_name.setPlaceholderText("e.g. Smedjans X-mas 2026")
-        self.match_name.setToolTip("Shown on the overlay. Filled in for you when a match is "
-                                   "fetched from Shoot'n Score It.")
-        top.addRow("Match name", self.match_name)
+        self.match_name.setPlaceholderText(_tr("e.g. Smedjans X-mas 2026"))
+        self.match_name.setToolTip(_tr("Shown on the overlay. Filled in for you when a match is "
+                                   "fetched from Shoot'n Score It."))
+        top.addRow(_tr("Match name"), self.match_name)
         stage_row = QHBoxLayout()
         self.stage_no = QLineEdit(str(getattr(self.project, "stage_no", "") or ""))
         self.stage_no.setPlaceholderText("3")
         self.stage_no.setMaximumWidth(70)
-        self.stage_no.setToolTip("The stage's number as printed - \"3\", \"3A\" and \"12\" all work.")
+        self.stage_no.setToolTip(_tr("The stage's number as printed - \"3\", \"3A\" and \"12\" all work."))
         self.stage = QLineEdit(self.project.stage_name)
-        self.stage.setPlaceholderText("e.g. Stage 4 – Swedish Open")
+        self.stage.setPlaceholderText(_tr("e.g. Stage 4 – Swedish Open"))
         stage_row.addWidget(self.stage_no)
         stage_row.addWidget(self.stage, 1)
         sw = QWidget()
         sw.setLayout(stage_row)
-        top.addRow("Stage number and name", sw)
+        top.addRow(_tr("Stage number and name"), sw)
         self.min_shots = QSpinBox()
         self.min_shots.setRange(0, 999)
         self.min_shots.setMaximumWidth(80)
-        self.min_shots.setSpecialValueText("not set")
+        self.min_shots.setSpecialValueText(_tr("not set"))
         self.min_shots.setValue(int(getattr(self.project, "min_shots", 0) or 0))
-        self.min_shots.setToolTip("Rounds this stage requires as a minimum.\n"
+        self.min_shots.setToolTip(_tr("Rounds this stage requires as a minimum.\n"
                                   "The result screen then shows it beside the shots fired, so a run that "
-                                  "needed make-ups is obvious.")
-        top.addRow("Minimum shots (stage)", self.min_shots)
+                                  "needed make-ups is obvious."))
+        top.addRow(_tr("Minimum shots (stage)"), self.min_shots)
         dmr_row = QHBoxLayout()
         self.dmr_limit = QDoubleSpinBox()
         self.dmr_limit.setRange(0.0, 999.0)
         self.dmr_limit.setDecimals(1)
         self.dmr_limit.setSuffix(" s")
-        self.dmr_limit.setSpecialValueText("no limit")
+        self.dmr_limit.setSpecialValueText(_tr("no limit"))
         self.dmr_limit.setValue(float(getattr(self.project, "dmr_time_limit", 0.0) or 0.0))
-        self.dmr_limit.setToolTip("DMR: the stage's par time. Seconds left on the clock earn par-time "
-                                  "points, but only on a clean stage.")
+        self.dmr_limit.setToolTip(_tr("DMR: the stage's par time. Seconds left on the clock earn par-time "
+                                  "points, but only on a clean stage."))
         self.dmr_factor = QDoubleSpinBox()
         self.dmr_factor.setRange(0.01, 2.0)
         self.dmr_factor.setDecimals(2)
         self.dmr_factor.setSingleStep(0.05)
         self.dmr_factor.setValue(float(getattr(self.project, "dmr_time_factor", 1.0) or 1.0))
-        self.dmr_factor.setToolTip("DMR: par-time points per second remaining, 0.01 to 2.00, awarded in\n"
+        self.dmr_factor.setToolTip(_tr("DMR: par-time points per second remaining, 0.01 to 2.00, awarded in\n"
                                    "tenths. A 20 s par at 0.05 gives 0.2 for finishing in 15.15 s.\n"
                                    "The rulebook suggests keeping them under about a fifth of a stage's "
-                                   "score.")
-        dmr_row.addWidget(QLabel("Par time"))
+                                   "score."))
+        dmr_row.addWidget(QLabel(_tr("Par time")))
         dmr_row.addWidget(self.dmr_limit)
-        dmr_row.addWidget(QLabel("Factor"))
+        dmr_row.addWidget(QLabel(_tr("Factor")))
         dmr_row.addWidget(self.dmr_factor)
         dmr_row.addStretch(1)
         self.dmr_row_w = QWidget()
         self.dmr_row_w.setLayout(dmr_row)
-        self.dmr_label = QLabel("DMR par time")
+        self.dmr_label = QLabel(_tr("DMR par time"))
         top.addRow(self.dmr_label, self.dmr_row_w)
         lay.addLayout(top)
 
-        self.f1 = ShooterForm("Shooter 1", self.project.tracks[0], self)
-        self.f2 = ShooterForm("Shooter 2", self.project.tracks[1], self)
+        self.f1 = ShooterForm(_tr("Shooter 1"), self.project.tracks[0], self)
+        self.f2 = ShooterForm(_tr("Shooter 2"), self.project.tracks[1], self)
         lay.addWidget(self.f1)
         lay.addWidget(self.f2)
         sc = QScrollArea()
@@ -669,7 +671,7 @@ class SetupDialog(QDialog):
             self.roster.save()
             return True
         except OSError as e:
-            QMessageBox.warning(self, "Saved shooters", f"Couldn't save the shooter list:\n{e}")
+            QMessageBox.warning(self, _tr("Saved shooters"), _tr("Couldn't save the shooter list:\n{0}", e))
             return False
 
     def refresh_assets(self):
@@ -709,7 +711,7 @@ class SetupDialog(QDialog):
         n = 2 if pr.mode == MODE_SBS else 1
         for i in range(n):
             if not is_file(pr.tracks[i].video_path):
-                QMessageBox.warning(self, "Video missing", f"Choose a video file for shooter {i + 1}.")
+                QMessageBox.warning(self, _tr("Video missing"), _tr("Choose a video file for shooter {0}.", i + 1))
                 return
         if pr.mode != MODE_SBS:
             pr.tracks = pr.tracks[:1] + [t for t in pr.tracks[1:] if t.video_path]

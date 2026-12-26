@@ -10,6 +10,7 @@ from PySide6.QtGui import QImage, QPixmap
 from PySide6.QtWidgets import (QCheckBox, QComboBox, QDialog, QDialogButtonBox, QDoubleSpinBox, QFormLayout,
                                QHBoxLayout, QLabel, QPushButton, QSpinBox, QTabWidget, QVBoxLayout, QWidget)
 
+from ..i18n import tr as _tr
 from .. import outputs
 from ..media import grab_frame, iter_frames
 from ..intro import HUD_EFFECTS, MARKER_EFFECTS
@@ -63,7 +64,7 @@ class ExportDialog(QDialog):
 
     def __init__(self, project, infos, parent=None, env=None):
         super().__init__(parent)
-        self.setWindowTitle("Export video")
+        self.setWindowTitle(_tr("Export video"))
         self.pr = copy.deepcopy(project)
         self.ex = self.pr.export
         self.infos = list(infos)
@@ -75,10 +76,10 @@ class ExportDialog(QDialog):
         lay = QVBoxLayout(self)
         self.tabs = QTabWidget()
         lay.addWidget(self.tabs, 1)
-        self.tabs.addTab(self._tab_output(), "Size && quality")
-        self.tabs.addTab(self._tab_trim(), "Trim")
-        self.tabs.addTab(self._tab_intro(), "Intro")
-        self.tabs.addTab(self._tab_end(), "Result screen")
+        self.tabs.addTab(self._tab_output(), _tr("Size && quality"))
+        self.tabs.addTab(self._tab_trim(), _tr("Trim"))
+        self.tabs.addTab(self._tab_intro(), _tr("Intro"))
+        self.tabs.addTab(self._tab_end(), _tr("Result screen"))
 
         self.out_lbl = QLabel()
         self.out_lbl.setStyleSheet("font-weight:bold")
@@ -88,7 +89,7 @@ class ExportDialog(QDialog):
         lay.addWidget(self.size_lbl)
 
         bb = QDialogButtonBox(QDialogButtonBox.Cancel)
-        self.ok = bb.addButton("Choose file and export…", QDialogButtonBox.AcceptRole)
+        self.ok = bb.addButton(_tr("Choose file and export…"), QDialogButtonBox.AcceptRole)
         bb.accepted.connect(self.accept)
         bb.rejected.connect(self.reject)
         lay.addWidget(bb)
@@ -135,32 +136,32 @@ class ExportDialog(QDialog):
         self.preset = QComboBox()
         for p in outputs.PRESETS:
             self.preset.addItem(p.name, p.key)
-        f.addRow("For", self.preset)
+        f.addRow(_tr("For"), self.preset)
         self.preset_note = _note("")
         f.addRow("", self.preset_note)
         self.height = QComboBox()
         for h, lab in outputs.HEIGHTS:
             self.height.addItem(lab, h)
-        self.height.setToolTip("Videos are never enlarged: a 1080p stage video stays 1080p even if you "
-                               "pick 4K here.")
-        f.addRow("Resolution", self.height)
+        self.height.setToolTip(_tr("Videos are never enlarged: a 1080p stage video stays 1080p even if you "
+                               "pick 4K here."))
+        f.addRow(_tr("Resolution"), self.height)
         self.fps = QComboBox()
         for v, lab in outputs.FPS_CHOICES:
             self.fps.addItem(lab, v)
-        f.addRow("Frame rate", self.fps)
+        f.addRow(_tr("Frame rate"), self.fps)
         self.mode = QComboBox()
-        self.mode.addItem("Quality – the file is as big as it needs to be", outputs.MODE_QUALITY)
-        self.mode.addItem("File size – aim at a number of megabytes", outputs.MODE_SIZE)
-        f.addRow("Decide size by", self.mode)
+        self.mode.addItem(_tr("Quality – the file is as big as it needs to be"), outputs.MODE_QUALITY)
+        self.mode.addItem(_tr("File size – aim at a number of megabytes"), outputs.MODE_SIZE)
+        f.addRow(_tr("Decide size by"), self.mode)
         self.quality = QComboBox()
         for crf, lab in outputs.QUALITIES:
             self.quality.addItem(lab, crf)
-        f.addRow("Quality", self.quality)
+        f.addRow(_tr("Quality"), self.quality)
         self.target = QDoubleSpinBox()
         self.target.setRange(1.0, 4000.0)
         self.target.setDecimals(1)
-        self.target.setSuffix(" MB")
-        f.addRow("Target size", self.target)
+        self.target.setSuffix(_tr(" MB"))
+        f.addRow(_tr("Target size"), self.target)
         self.q_label = f.labelForField(self.quality)
         self.t_label = f.labelForField(self.target)
         lay.addLayout(f)
@@ -170,9 +171,9 @@ class ExportDialog(QDialog):
     def _tab_trim(self) -> QWidget:
         w = QWidget()
         lay = QVBoxLayout(w)
-        lay.addWidget(_note("Drag the handles to choose exactly what is kept. The green line is the start "
+        lay.addWidget(_note(_tr("Drag the handles to choose exactly what is kept. The green line is the start "
                             "beep and the red ticks are the shots. The result screen follows the right "
-                            "handle, so that handle is also where it starts."))
+                            "handle, so that handle is also where it starts.")))
         self.trim = TrimBar()
         lay.addWidget(self.trim)
         f = QFormLayout()
@@ -180,18 +181,18 @@ class ExportDialog(QDialog):
         self.t_start.setRange(-3600, 3600)
         self.t_start.setDecimals(2)
         self.t_start.setSuffix(" s")
-        self.t_start.setToolTip("Where the video starts, counted from the beep. Negative is before the beep.")
+        self.t_start.setToolTip(_tr("Where the video starts, counted from the beep. Negative is before the beep."))
         self.t_end = QDoubleSpinBox()
         self.t_end.setRange(-3600, 3600)
         self.t_end.setDecimals(2)
         self.t_end.setSuffix(" s")
-        self.t_end.setToolTip("Where the action stops and the result screen takes over, counted from the beep.")
-        f.addRow("Video starts at", self.t_start)
-        f.addRow("Action ends at", self.t_end)
+        self.t_end.setToolTip(_tr("Where the action stops and the result screen takes over, counted from the beep."))
+        f.addRow(_tr("Video starts at"), self.t_start)
+        f.addRow(_tr("Action ends at"), self.t_end)
         lay.addLayout(f)
         row = QHBoxLayout()
-        b = QPushButton("Back to automatic")
-        b.setToolTip("Use the lead-in and lead-out from Settings again")
+        b = QPushButton(_tr("Back to automatic"))
+        b.setToolTip(_tr("Use the lead-in and lead-out from Settings again"))
         b.clicked.connect(self._reset_trim)
         row.addWidget(b)
         row.addStretch(1)
@@ -204,31 +205,31 @@ class ExportDialog(QDialog):
     def _tab_intro(self) -> QWidget:
         w = QWidget()
         lay = QVBoxLayout(w)
-        lay.addWidget(_note("How the overlay arrives at the start of the clip. It plays over the lead-in, "
-                            "before the beep, when there is room for it."))
+        lay.addWidget(_note(_tr("How the overlay arrives at the start of the clip. It plays over the lead-in, "
+                            "before the beep, when there is room for it.")))
         f = QFormLayout()
         self.marker_eff = QComboBox()
         for k, lab in MARKER_EFFECTS:
             self.marker_eff.addItem(lab, k)
-        self.marker_eff.setToolTip("Drawn over the tracked shooter in top-down and side-by-side clips")
-        f.addRow("Over the shooter", self.marker_eff)
+        self.marker_eff.setToolTip(_tr("Drawn over the tracked shooter in top-down and side-by-side clips"))
+        f.addRow(_tr("Over the shooter"), self.marker_eff)
         self.hud_eff = QComboBox()
         for k, lab in HUD_EFFECTS:
             self.hud_eff.addItem(lab, k)
-        self.hud_eff.setToolTip("How the name, club, division and the rest of the top of the overlay arrive")
-        f.addRow("Overlay along the top", self.hud_eff)
+        self.hud_eff.setToolTip(_tr("How the name, club, division and the rest of the top of the overlay arrive"))
+        f.addRow(_tr("Overlay along the top"), self.hud_eff)
         self.intro_ms = QSpinBox()
         self.intro_ms.setRange(0, 8000)
         self.intro_ms.setSingleStep(100)
         self.intro_ms.setSuffix(" ms")
-        f.addRow("…over", self.intro_ms)
-        self.splits_anim = QCheckBox("Animate each new split as it joins the list")
-        self.splits_anim.setToolTip("Uses the same effect as the overlay above, in miniature")
+        f.addRow(_tr("…over"), self.intro_ms)
+        self.splits_anim = QCheckBox(_tr("Animate each new split as it joins the list"))
+        self.splits_anim.setToolTip(_tr("Uses the same effect as the overlay above, in miniature"))
         f.addRow(self.splits_anim)
         lay.addLayout(f)
         self.intro_note = _note("")
         lay.addWidget(self.intro_note)
-        self.intro_view = QLabel("Loading the start of the clip…")
+        self.intro_view = QLabel(_tr("Loading the start of the clip…"))
         self.intro_view.setAlignment(Qt.AlignCenter)
         self.intro_view.setMinimumHeight(300)
         self.intro_view.setStyleSheet("background:#0e1014; border:1px solid #2a2f38")
@@ -239,9 +240,9 @@ class ExportDialog(QDialog):
     def _tab_end(self) -> QWidget:
         w = QWidget()
         lay = QVBoxLayout(w)
-        self.animate = QCheckBox("Animate the result screen")
-        self.animate.setToolTip("Off: the result screen simply appears, sits there and the clip ends - "
-                                "no effects, no bullet holes")
+        self.animate = QCheckBox(_tr("Animate the result screen"))
+        self.animate.setToolTip(_tr("Off: the result screen simply appears, sits there and the clip ends - "
+                                "no effects, no bullet holes"))
         lay.addWidget(self.animate)
         f = QFormLayout()
         self.in_eff = QComboBox()
@@ -258,22 +259,22 @@ class ExportDialog(QDialog):
         self.out_ms.setSingleStep(100)
         self.out_ms.setSuffix(" ms")
         self.hold = _secs(4.5)
-        self.hold.setToolTip("How long the result screen stays fully visible")
-        f.addRow("Comes in with", self.in_eff)
-        f.addRow("…over", self.in_ms)
-        f.addRow("Stays visible", self.hold)
-        f.addRow("Leaves with", self.out_eff)
-        f.addRow("…over", self.out_ms)
-        self.holes = QCheckBox("Shoot the hits into the target as bullet holes")
-        self.holes.setToolTip("Each hit is punched through the matching zone in turn, and the counts "
-                              "climb as they land")
+        self.hold.setToolTip(_tr("How long the result screen stays fully visible"))
+        f.addRow(_tr("Comes in with"), self.in_eff)
+        f.addRow(_tr("…over"), self.in_ms)
+        f.addRow(_tr("Stays visible"), self.hold)
+        f.addRow(_tr("Leaves with"), self.out_eff)
+        f.addRow(_tr("…over"), self.out_ms)
+        self.holes = QCheckBox(_tr("Shoot the hits into the target as bullet holes"))
+        self.holes.setToolTip(_tr("Each hit is punched through the matching zone in turn, and the counts "
+                              "climb as they land"))
         f.addRow(self.holes)
         self.holes_ms = QSpinBox()
         self.holes_ms.setRange(0, 20000)
         self.holes_ms.setSingleStep(200)
         self.holes_ms.setSuffix(" ms")
-        self.holes_ms.setToolTip("How long all the hits take to land, once the screen is up")
-        f.addRow("…all landed after", self.holes_ms)
+        self.holes_ms.setToolTip(_tr("How long all the hits take to land, once the screen is up"))
+        f.addRow(_tr("…all landed after"), self.holes_ms)
         lay.addLayout(f)
         self.end_note = _note("")
         lay.addWidget(self.end_note)
@@ -424,12 +425,14 @@ class ExportDialog(QDialog):
         lead = max(0.0, -Composer(self.pr, self.infos).tau_range()[0])
         want = self.ex.intro_ms / 1000.0
         self.intro_note.setText(
-            ("The shooter intro is for top-down and side-by-side clips; this stage is a HUD clip, so only "
-             "the overlay along the top is animated.<br>" if hud_mode else "")
-            + (f"There is <b>{lead:.1f} s</b> of lead-in before the beep, so the intro finishes "
-               f"{'before' if want <= lead else 'about ' + f'{want - lead:.1f} s after'} the beep.")
-            + ("" if want <= lead else " Trim a longer lead-in, or shorten the intro, to have it done by "
-                                       "the start signal."))
+            (_tr("The shooter intro is for top-down and side-by-side clips; this stage is a HUD clip, so only "
+             "the overlay along the top is animated.<br>") if hud_mode else "")
+            + (_tr("There is <b>{0:.1f} s</b> of lead-in before the beep, so the intro finishes before the beep.", lead)
+               if want <= lead else
+               _tr("There is <b>{0:.1f} s</b> of lead-in before the beep, so the intro finishes about {1:.1f} s "
+                   "after the beep.", lead, want - lead))
+            + ("" if want <= lead else _tr(" Trim a longer lead-in, or shorten the intro, to have it done by "
+                                       "the start signal.")))
         self.preset_note.setText(outputs.by_key(self.preset.currentData()).note)
         self.trim.set_end_screen(self.ex.end_total())
         try:
@@ -447,22 +450,22 @@ class ExportDialog(QDialog):
         src_kbps = outputs.source_kbps(i0.path, max(0.1, i0.frames / max(1.0, i0.fps)))
         lo, hi = outputs.estimate_range(self.ex.size_mode, self.ex.crf, self.ex.target_mb, W, H, fps,
                                         duration, True, src_kbps, i0.width * i0.height)
-        same = "  (same as the source)" if (W, H) == (i0.width, i0.height) else ""
-        self.out_lbl.setText(f"{W} × {H} at {fps:g} fps · {duration:.1f} s"
-                             f"  ({end_action - start:.1f} s of video + {self.ex.end_total():.1f} s "
-                             f"result screen){same}")
-        tail = ("The quality is whatever fits in that size." if size_mode
-                else "Busy footage (dust, foliage, smoke) lands at the high end.")
-        self.size_lbl.setText(f"Expected file: {'' if size_mode else 'roughly '}"
-                              f"{outputs.describe_size(self.ex.size_mode, lo, hi)}. {tail}")
+        same = _tr("  (same as the source)") if (W, H) == (i0.width, i0.height) else ""
+        self.out_lbl.setText(_tr("{0} × {1} at {2:g} fps · {3:.1f} s  ({4:.1f} s of video + {5:.1f} s result "
+                                 "screen){6}", W, H, fps, duration,
+                                 end_action - start, self.ex.end_total(), same))
+        tail = (_tr("The quality is whatever fits in that size.") if size_mode
+                else _tr("Busy footage (dust, foliage, smoke) lands at the high end."))
+        self.size_lbl.setText((_tr("Expected file: {0}. {1}") if size_mode else _tr("Expected file: roughly {0}. {1}")).format(
+            outputs.describe_size(self.ex.size_mode, lo, hi), tail))
         auto_a, auto_b = comp.auto_range()
         trimmed = self.ex.trim_in is not None or self.ex.trim_out is not None
         self.trim_note.setText(
-            f"Trimmed by hand. Automatic would be {auto_a:+.2f} s to {auto_b:+.2f} s." if trimmed
-            else "Automatic: the lead-in and lead-out from Settings ▸ Export.")
-        self.end_note.setText(f"Result screen runs for <b>{self.ex.end_total():.1f} s</b> in total "
-                              f"({self.ex.end_in_ms / 1000:.1f} s in + {self.ex.end_hold:.1f} s visible + "
-                              f"{self.ex.end_out_ms / 1000:.1f} s out).")
+            _tr("Trimmed by hand. Automatic would be {0:+.2f} s to {1:+.2f} s.", auto_a, auto_b) if trimmed
+            else _tr("Automatic: the lead-in and lead-out from Settings ▸ Export."))
+        self.end_note.setText(_tr("Result screen runs for <b>{0:.1f} s</b> in total ({1:.1f} s in + {2:.1f} "
+                                  "s visible + {3:.1f} s out).", self.ex.end_total(),
+                                  self.ex.end_in_ms / 1000, self.ex.end_hold, self.ex.end_out_ms / 1000))
         if self.preview.isVisible():
             self._preview_timer.start()
         self._intro_tab()
@@ -477,7 +480,7 @@ class ExportDialog(QDialog):
             self._intro_comp = Composer(self.pr, self.infos)
             start = self._intro_comp.tau_range()[0]
         except Exception:  # noqa: BLE001
-            self.intro_view.setText("(no preview)")
+            self.intro_view.setText(_tr("(no preview)"))
             return
         need = self.ex.intro_ms / 1000.0 + 1.0
         have = len(self._opening[0]) / _Opening.FPS if self._opening and self._opening[0] else 0.0
@@ -511,7 +514,7 @@ class ExportDialog(QDialog):
                 Qt.SmoothTransformation))
         except Exception:  # noqa: BLE001 – the preview is a nicety, never a reason to fail
             self._intro_timer.stop()
-            self.intro_view.setText("(no preview)")
+            self.intro_view.setText(_tr("(no preview)"))
 
     def _stop_loading(self):
         if self._loader is not None and self._loader.isRunning():
@@ -542,4 +545,4 @@ class ExportDialog(QDialog):
                 self.preview.width() - 8, self.preview.height() - 8, Qt.KeepAspectRatio,
                 Qt.SmoothTransformation))
         except Exception:  # noqa: BLE001 – the preview is a nicety, never a reason to fail
-            self.preview.setText("(no preview)")
+            self.preview.setText(_tr("(no preview)"))

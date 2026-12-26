@@ -21,6 +21,7 @@ from PySide6.QtCore import QByteArray, QPointF, QRectF, Qt
 from PySide6.QtGui import (QColor, QFont, QFontDatabase, QFontMetricsF, QImage, QLinearGradient, QPainter,
                            QPainterPath, QPen, QPolygonF, QRadialGradient)
 
+from .i18n import N_, tr as _tr, video_language, vt as _vt
 from . import autofind, brand, follow, scoring
 from .models import (CAMERA_TOPDOWN, LAYOUT_GHOST, MODE_HUD, MODE_SBS, MODE_TOPDOWN, Project, Track,
                      camera_of)
@@ -465,7 +466,7 @@ def el_match_name(p, rc: RC, el: Element, s: float, x=None, y=None):
     sty, pr = rc.sty, el.params
     txt = (rc.match_name or pr.get("fallback", "")).upper()
     f = sty.font(pr.get("size", 26) * s, "b", spacing=1.6 * s)
-    lab = pr.get("label", "")
+    lab = _vt(pr.get("label", ""))
     fl = sty.font(15 * s, "sb", spacing=1.6 * s)
     pad = 14 * s
     w = max(text_w(f, txt), text_w(fl, lab)) + pad * 2
@@ -512,7 +513,7 @@ def el_stage_name(p, rc: RC, el: Element, s: float, x=None, y=None):
     ft = sty.font(pr.get("size", 26) * s * 0.92, "xb", spacing=1.0 * s)
     pad = 14 * s
     h = text_box_h(fn) + 16 * s
-    tab_w = (text_w(ft, f"STAGE {num}") + 20 * s) if num else 0.0
+    tab_w = (text_w(ft, _vt("STAGE {0}", num)) + 20 * s) if num else 0.0
     w = pad + tab_w + (10 * s + text_w(fn, name) if name else 0) + pad
     if x is None:
         return w, h
@@ -522,7 +523,7 @@ def el_stage_name(p, rc: RC, el: Element, s: float, x=None, y=None):
     if num:
         sty.fill(p, cx, y + 5 * s, tab_w, h - 10 * s, rc.color, (h - 10 * s) * 0.3)
         draw_text(p, cx + tab_w / 2, y + 5 * s + ((h - 10 * s) - text_box_h(ft)) / 2,
-                  f"STAGE {num}", ft, sty.col("ink"), Qt.AlignHCenter)
+                  _vt("STAGE {0}", num), ft, sty.col("ink"), Qt.AlignHCenter)
         cx += tab_w + 10 * s
     if name:
         draw_text(p, cx, y + 8 * s, name, fn, sty.col("text"))
@@ -543,15 +544,15 @@ def el_placement(p, rc: RC, el: Element, s: float, x=None, y=None):
         return 0.0, 0.0
     of = int(getattr(sh, "stage_place_of", 0) or 0)
     comb_of = int(getattr(sh, "combined_place_of", 0) or 0)
-    div = (sh.discipline or "DIVISION").upper()
+    div = (sh.discipline or _vt("DIVISION")).upper()
     big = f"{_ordinal(place)}" if place else "–"
-    sub = f"{_ordinal(comb)} COMBINED" if comb else ""
+    sub = _vt("{0} COMBINED", _ordinal(comb)) if comb else ""
     if comb and comb_of:
-        sub += f" OF {comb_of}"
+        sub += _vt(" OF {0}", comb_of)
     fl = sty.font(15 * s, "sb", spacing=1.4 * s)
     fb = sty.font(pr.get("size", 54) * s, "xb")
     fs = sty.font(18 * s, "b", spacing=0.8 * s)
-    label = div + (f" · OF {of}" if of else "")
+    label = div + (_vt(" · OF {0}", of) if of else "")
     pad = 18 * s
     w = max(text_w(fl, label), text_w(fb, big) + (10 * s), text_w(fs, sub)) + pad * 2
     h = text_box_h(fl) + 6 * s + text_box_h(fb) + (4 * s + text_box_h(fs) if sub else 0) + 18 * s
@@ -574,6 +575,10 @@ def _ordinal(n: int) -> str:
     """1st, 2nd, 3rd, 4th - including the teens, which do not follow the rule."""
     if n <= 0:
         return "–"
+    how = {"sv": ":A" if n % 10 in (1, 2) and n % 100 not in (11, 12) else ":E", "de": ".", "it": "°",
+           "fr": "ER" if n == 1 else "E", "es": ".º"}.get(video_language())
+    if how:
+        return f"{n}{how}"
     if 11 <= (n % 100) <= 13:
         return f"{n}TH"
     return f"{n}{ {1: 'ST', 2: 'ND', 3: 'RD'}.get(n % 10, 'TH') }"
@@ -595,15 +600,15 @@ def el_clock(p, rc: RC, el: Element, s: float, x=None, y=None):
     right = x + w - 14 * s
     draw_text(p, right, y + (H - 4 * s - text_box_h(fc)) / 2, f"{st.clock:.{d}f}", fc, ccol, Qt.AlignRight)
     lx = right - cw - 14 * s
-    draw_text(p, lx, y + 14 * s, pr.get("label", "RUN TIME"), sty.font(17 * s, "sb", spacing=1.3 * s),
+    draw_text(p, lx, y + 14 * s, _vt(pr.get("label", "RUN TIME")), sty.font(17 * s, "sb", spacing=1.3 * s),
               sty.col("label"), Qt.AlignRight)
     if pr.get("status", True):
         if st.tau < 0 or st.final is None:
-            stt, sc = "READY", sty.col("label")
+            stt, sc = _vt("READY"), sty.col("label")
         elif fin:
-            stt, sc = "FINAL", sty.col("final")
+            stt, sc = _vt("FINAL"), sty.col("final")
         else:
-            stt, sc = "LIVE", sty.col("shot")
+            stt, sc = _vt("LIVE"), sty.col("shot")
         draw_text(p, lx, y + 36 * s, stt, sty.font(19 * s, "xb", spacing=1.3 * s), sc, Qt.AlignRight)
     return w, H
 
@@ -615,7 +620,7 @@ def el_shot_timeline(p, rc: RC, el: Element, s: float, x=None, y=None):
     if x is None:
         return w, h
     sty.fill(p, x, y, w, h, sty.col("panel"), h * 0.5)
-    cap = pr.get("caption", "SHOTS")
+    cap = _vt(pr.get("caption", "SHOTS"))
     if pr.get("caption_name"):
         cap = rc.track.shooter.name().upper()
     fcap = sty.font(h * 0.62, "xb")
@@ -684,7 +689,7 @@ def el_splits_list(p, rc: RC, el: Element, s: float, x=None, y=None):
         return w, h
 
     items = list(enumerate(st.splits))[::-1][:rows]
-    sty.tag(p, x, y, 28 * s, "SPLITS", rc.color, sty.col("ink"), 19 * s)
+    sty.tag(p, x, y, 28 * s, _vt("SPLITS"), rc.color, sty.col("ink"), 19 * s)
     y2 = y + 34 * s
     sty.fill(p, x, y2, w, body_h, sty.col("panel"), 8 * s)
     sty.brackets(p, QRectF(x, y2, w, body_h), rc.color, 10 * s, 2 * s, 3 * s)
@@ -739,9 +744,9 @@ def _slot(p, rc: RC, key: str, x, y, w, h, s, pulse: bool):
     sty, st = rc.sty, rc.st
     v = s * (h / (BAR_H * s)) if s > 0 else s        # vertical unit: shrinks with the bar
     fl = sty.font(17 * v, "sb", spacing=1.4 * s)
-    label = scoring.label(key)
+    label = _vt(scoring.label(key))
     if key == "split" and len(st.fired) == 1:
-        label = "DRAW"
+        label = _vt("DRAW")
     draw_text(p, x, y + 14 * v, label, fl, sty.col("label"), max_w=w - 10 * s)
     k = pulse_k(st, rc.pulse_ms) if pulse else 0.0
     fv = sty.font(74 * v, "xb")
@@ -775,7 +780,7 @@ def _slot(p, rc: RC, key: str, x, y, w, h, s, pulse: bool):
     p.restore()
     if key == "split" and len(st.splits) >= 3:
         d = st.split - st.splits[-2]
-        arrow, word, dc = ("▼", "QUICKER", sty.col("fast")) if d < 0 else ("▲", "SLOWER", sty.col("shot"))
+        arrow, word, dc = ("▼", _vt("QUICKER"), sty.col("fast")) if d < 0 else ("▲", _vt("SLOWER"), sty.col("shot"))
         draw_text(p, x + vw + 10 * s, ty + 14 * v, f"{arrow}{abs(d):.2f}", sty.font(24 * v, "xb"), dc)
         draw_text(p, x + vw + 10 * s, ty + 42 * v, word, sty.font(15 * v, "sb", spacing=1.2 * s), dc)
     else:
@@ -812,7 +817,7 @@ def el_stats_bar(p, rc: RC, el: Element, s: float, x=None, y=None):
 def el_metric(p, rc: RC, el: Element, s: float, x=None, y=None):
     sty, pr = rc.sty, el.params
     key = pr.get("metric", "hit_factor")
-    lab = pr.get("label") or scoring.label(key)
+    lab = _vt(pr.get("label") or scoring.label(key))
     show = not pr.get("final_only", not scoring.METRICS.get(key, scoring.METRICS["run_time"]).live) \
         or rc.st.finished
     val = rc.value(key) if show else "–"
@@ -876,7 +881,7 @@ def el_sponsors(p, rc: RC, el: Element, s: float, x=None, y=None):
         imgs = [imgs[int(max(0.0, rc.tau) // cycle) % len(imgs)]]
     lh = pr.get("height", 70) * s
     gap = 12 * s
-    title = pr.get("title", "")
+    title = _vt(pr.get("title", ""))
     ft = sty.font(15 * s, "sb", spacing=1.5 * s)
     th = (text_box_h(ft) + 6 * s) if title else 0
     widths = [lh * im.width() / max(1, im.height()) for im in imgs] or [lh * 2]
@@ -936,7 +941,7 @@ def el_gap(p, rc: RC, el: Element, s: float, x=None, y=None):
         return w, h
     sty.fill(p, x, y, w, h, sty.col("panel"))
     sts = [HudState(t, rc.tau) for t in rc.tracks]
-    draw_text(p, x + w / 2, y + 8 * s, "GAP", sty.font(17 * s, "sb", spacing=1.3 * s), sty.col("label"),
+    draw_text(p, x + w / 2, y + 8 * s, _vt("GAP"), sty.font(17 * s, "sb", spacing=1.3 * s), sty.col("label"),
               Qt.AlignHCenter)
     f1, f2 = sts[0].final, sts[1].final
     txt, col, who = "–", sty.col("label"), ""
@@ -945,7 +950,7 @@ def el_gap(p, rc: RC, el: Element, s: float, x=None, y=None):
         fa, fb = sorted((f1, f2))
         if rc.tau >= fa:
             txt, col = f"+{min(rc.tau, fb) - fa:.2f}", sty.shooter(first)
-            who = rc.tracks[first].shooter.name().upper() + (" AHEAD" if rc.tau < fb else " FASTER")
+            who = rc.tracks[first].shooter.name().upper() + (_vt(" AHEAD") if rc.tau < fb else _vt(" FASTER"))
     draw_text(p, x + w / 2, y + 22 * s, txt, sty.font(40 * s, "xb"), col, Qt.AlignHCenter)
     if who:
         draw_text(p, x + w / 2, y + 60 * s, who, sty.font(13 * s, "sb", spacing=1 * s), col, Qt.AlignHCenter,
@@ -1222,11 +1227,11 @@ def trace_point_at(trace, t, gap: float = 0.0) -> Optional[Tuple[float, float]]:
 
 
 LABEL_WHEN = [
-    ("always", "All the time"),
-    ("start", "Only before the start signal"),
-    ("course", "Only during the course of fire"),
-    ("start_course", "From the start of the clip until the last shot"),
-    ("start_stop", "Before the start signal and after the last shot, not during"),
+    ("always", _tr("All the time")),
+    ("start", _tr("Only before the start signal")),
+    ("course", _tr("Only during the course of fire")),
+    ("start_course", _tr("From the start of the clip until the last shot")),
+    ("start_stop", _tr("Before the start signal and after the last shot, not during")),
 ]
 
 
@@ -1642,7 +1647,7 @@ def _target_kind(theme: Theme, sport: str) -> str:
 
 
 WIN_GOLD = QColor(255, 182, 48)          # tactical amber, not trophy gold
-WIN_BADGE = "STAGE WIN"
+WIN_BADGE = N_("STAGE WIN")
 
 
 def draw_win_glow(p: QPainter, r: QRectF, prog: Optional[float]):
@@ -1739,7 +1744,7 @@ def draw_win_shine(p: QPainter, r: QRectF, path: QPainterPath, s: float, prog: O
 def draw_win_badge(p: QPainter, sty: Style, cx: float, y: float, s: float):
     """An angular slab, corners cut off, chevrons either side of the word."""
     f = sty.font(38 * s, "xb", spacing=5 * s)
-    tw = text_w(f, WIN_BADGE)
+    tw = text_w(f, _vt(WIN_BADGE))
     w = tw + 140 * s
     h = 50 * s
     x, cut = cx - w / 2, 15 * s
@@ -1756,7 +1761,7 @@ def draw_win_badge(p: QPainter, sty: Style, cx: float, y: float, s: float):
             p.setPen(QPen(ink, 3.4 * s, Qt.SolidLine, Qt.FlatCap))
             p.drawLine(QPointF(ox - side * 6 * s, y + h / 2 - 9 * s), QPointF(ox, y + h / 2))
             p.drawLine(QPointF(ox, y + h / 2), QPointF(ox - side * 6 * s, y + h / 2 + 9 * s))
-    draw_text(p, cx, y + (h - text_box_h(f)) / 2, WIN_BADGE, f, ink, Qt.AlignHCenter)
+    draw_text(p, cx, y + (h - text_box_h(f)) / 2, _vt(WIN_BADGE), f, ink, Qt.AlignHCenter)
 
 
 def draw_result_card(p: QPainter, sty: Style, r: QRectF, track: Track, idx: int, sport: str, title: str,
@@ -1782,7 +1787,7 @@ def draw_result_card(p: QPainter, sty: Style, r: QRectF, track: Track, idx: int,
     sty.brackets(p, r, color, 34 * s, 5 * s, 8 * s)
     x0, x1 = r.left() + 34 * s, r.right() - 34 * s
     y = r.top() + 24 * s
-    draw_text(p, r.center().x(), y, (end.title or title or "STAGE RESULT").upper(), sty.font(38 * s, "xb"),
+    draw_text(p, r.center().x(), y, (end.title or title or _vt("STAGE RESULT")).upper(), sty.font(38 * s, "xb"),
               sty.col("text"), Qt.AlignHCenter, max_w=r.width() - 60 * s)
     y += 62 * s
     # name banner (+ logo)
@@ -1807,7 +1812,7 @@ def draw_result_card(p: QPainter, sty: Style, r: QRectF, track: Track, idx: int,
     # No cap: the club is written out in full, at its proper size. "S:T ESKIL..." is simply
     # wrong on screen for that club, and nothing else is laid out in this space to compete.
     draw_text(p, ix, y, info, sty.font(23 * s, "b", spacing=0.8 * s), sty.col("text"))
-    draw_text(p, x1, y + 3 * s, f"{sport} STAGE SCORE", sty.font(17 * s, "sb", spacing=1.3 * s), sty.col("label"),
+    draw_text(p, x1, y + 3 * s, _vt("{0} STAGE SCORE", sport), sty.font(17 * s, "sb", spacing=1.3 * s), sty.col("label"),
               Qt.AlignRight)
     y += 48 * s
 
@@ -1823,7 +1828,7 @@ def draw_result_card(p: QPainter, sty: Style, r: QRectF, track: Track, idx: int,
             p.fillRect(QRectF(xx + 14 * s, yy + 12 * s, 6 * s, hh - 24 * s), accent or sty.col("text"))
         ink = sty.col("ink") if filled else sty.col("text")
         dim = sty.col("ink") if filled else sty.col("label")
-        head = "SHOTS" if key == "shots_of_min" else scoring.label(key)
+        head = _vt("SHOTS") if key == "shots_of_min" else _vt(scoring.label(key))
         lw = draw_text(p, xx + 34 * s, yy + 12 * s, head, sty.font(17 * s, "sb", spacing=1.2 * s),
                        dim, max_w=ww - 40 * s)
         if key == "shots_of_min":
@@ -1836,7 +1841,7 @@ def draw_result_card(p: QPainter, sty: Style, r: QRectF, track: Track, idx: int,
                 fr = sty.font(36 * s, "xb")
                 draw_text(p, xx + ww - 18 * s, yy + 52 * s, f"/ {low}", fr, dim, Qt.AlignRight)
                 d = fired - low
-                tag = "ON COUNT" if d == 0 else (f"+{d} MAKE-UP" if d > 0 else f"{-d} SHORT")
+                tag = _vt("ON COUNT") if d == 0 else (_vt("+{0} MAKE-UP", d) if d > 0 else _vt("{0} SHORT", -d))
                 tc = sty.col("fast") if d == 0 else (sty.col("shot") if d > 0 else sty.col("slow"))
                 ftag = sty.font(15 * s, "sb", spacing=0.5 * s)
                 tgw = text_w(ftag, tag)
@@ -1851,8 +1856,8 @@ def draw_result_card(p: QPainter, sty: Style, r: QRectF, track: Track, idx: int,
         mk = scoring.makeups(rc.ctx) if key in ("shots_fired", "shots", "shots_of_min") else None
         if mk:
             fired, low, d = mk
-            note = f"MIN {low}"
-            note += "  ·  ON COUNT" if d == 0 else (f"  ·  +{d} MAKE-UP" if d > 0 else f"  ·  {-d} SHORT")
+            note = _vt("MIN {0}", low)
+            note += _vt("  ·  ON COUNT") if d == 0 else (_vt("  ·  +{0} MAKE-UP", d) if d > 0 else _vt("  ·  {0} SHORT", -d))
             note_col = sty.col("fast") if d == 0 else (sty.col("shot") if d > 0 else sty.col("slow"))
             fn2 = sty.font(18 * s, "sb", spacing=0.6 * s)
             note_w = text_w(fn2, note) + 16 * s
@@ -1894,7 +1899,7 @@ def draw_result_card(p: QPainter, sty: Style, r: QRectF, track: Track, idx: int,
 
     # breakdown rows
     p.fillRect(QRectF(x0, y, 14 * s, 26 * s), color)
-    draw_text(p, x0 + 24 * s, y + 1 * s, "RUN BREAKDOWN", sty.font(20 * s, "xb", spacing=1 * s), sty.col("text"))
+    draw_text(p, x0 + 24 * s, y + 1 * s, _vt("RUN BREAKDOWN"), sty.font(20 * s, "xb", spacing=1 * s), sty.col("text"))
     p.setPen(QPen(with_alpha(color, 180), 2 * s))
     p.drawLine(QPointF(x0 + 190 * s, y + 14 * s), QPointF(x1, y + 14 * s))
     y += 40 * s
@@ -1910,7 +1915,7 @@ def draw_result_card(p: QPainter, sty: Style, r: QRectF, track: Track, idx: int,
             break
         c = colors.get(key, sty.col("text"))
         p.fillRect(QRectF(x0 + 2 * s, y + 6 * s, 6 * s, rh - 12 * s), c)
-        lw = draw_text(p, x0 + 30 * s, y + 5 * s, scoring.label(key), sty.font(23 * s, "b", spacing=1 * s),
+        lw = draw_text(p, x0 + 30 * s, y + 5 * s, _vt(scoring.label(key)), sty.font(23 * s, "b", spacing=1 * s),
                        sty.col("text"))
         val = rc.value(key)
         # A shot count on its own cannot say whether the run needed make-ups. With a stage minimum
@@ -1919,7 +1924,7 @@ def draw_result_card(p: QPainter, sty: Style, r: QRectF, track: Track, idx: int,
         if mk:
             fired, low, d = mk
             val = f"{fired} / {low}"
-            tag = "ON COUNT" if d == 0 else (f"+{d} MAKE-UP" if d > 0 else f"{-d} SHORT")
+            tag = _vt("ON COUNT") if d == 0 else (_vt("+{0} MAKE-UP", d) if d > 0 else _vt("{0} SHORT", -d))
             tc = sty.col("fast") if d == 0 else (sty.col("shot") if d > 0 else sty.col("slow"))
             ftag = sty.font(18 * s, "sb", spacing=0.6 * s)
             tx = x0 + 30 * s + lw + 16 * s
@@ -1958,7 +1963,7 @@ def draw_result_card(p: QPainter, sty: Style, r: QRectF, track: Track, idx: int,
         p.rotate(-12)
         bw = r.width()
         sty.fill(p, -bw / 2, -60 * s, bw, 120 * s, with_alpha(sty.col("shot"), 240), 30 * s)
-        draw_text(p, 0, -48 * s, "DQ · DISQUALIFIED", sty.font(80 * s, "xb"), QColor(255, 255, 255), Qt.AlignHCenter)
+        draw_text(p, 0, -48 * s, _vt("DQ · DISQUALIFIED"), sty.font(80 * s, "xb"), QColor(255, 255, 255), Qt.AlignHCenter)
         p.restore()
     if win:
         draw_win_shine(p, r, path, s, win_anim, f"{track.video_path}|{idx}")
@@ -1966,17 +1971,17 @@ def draw_result_card(p: QPainter, sty: Style, r: QRectF, track: Track, idx: int,
 
 # How the result screen arrives and leaves. Each is a transform of the cards over 0..1.
 EFFECTS = [
-    ("none", "None – appears at once"),
-    ("fade", "Fade"),
-    ("zoom", "Zoom in"),
-    ("punch", "Punch in – overshoot and settle"),
-    ("bounce", "Bounce"),
-    ("explode", "Explode – flies in from huge"),
-    ("slide_up", "Slide up"),
-    ("slide_down", "Slide down"),
-    ("slide_left", "Slide in from the right"),
-    ("wipe", "Wipe across"),
-    ("spin", "Spin in"),
+    ("none", _tr("None – appears at once")),
+    ("fade", _tr("Fade")),
+    ("zoom", _tr("Zoom in")),
+    ("punch", _tr("Punch in – overshoot and settle")),
+    ("bounce", _tr("Bounce")),
+    ("explode", _tr("Explode – flies in from huge")),
+    ("slide_up", _tr("Slide up")),
+    ("slide_down", _tr("Slide down")),
+    ("slide_left", _tr("Slide in from the right")),
+    ("wipe", _tr("Wipe across")),
+    ("spin", _tr("Spin in")),
 ]
 EFFECT_KEYS = [k for k, _ in EFFECTS]
 
@@ -2088,9 +2093,9 @@ def draw_end_screen(p: QPainter, sty: Style, W: int, H: int, tracks: List[Track]
             win = 0 if scoring.better(sc[0], sc[1], sport) else 1
             lose = 1 - win
             if scoring.is_hit_factor(sport):
-                diff = f"HF −{sc[win] - sc[lose]:.4f}"
+                diff = _vt("HF −{0:.4f}", sc[win] - sc[lose])
             elif scoring.is_points(sport):
-                diff = f"−{sc[win] - sc[lose]:.2f} pts"
+                diff = _vt("−{0:.2f} pts", sc[win] - sc[lose])
             else:
                 diff = f"+{sc[lose] - sc[win]:.2f} s"
             footers = [(WIN_BADGE, None) if i == win else (diff, sty.col("label")) for i in range(2)]

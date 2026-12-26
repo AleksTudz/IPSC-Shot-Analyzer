@@ -23,6 +23,7 @@ import copy
 import gzip
 import json
 from dataclasses import dataclass, field
+from .i18n import N_
 from typing import Any, Dict, List, Optional, Tuple
 
 MAX_STEPS = 200          # tiny steps, so this is generous; still a hard stop on runaway growth

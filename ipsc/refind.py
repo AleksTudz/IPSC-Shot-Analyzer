@@ -12,6 +12,7 @@ from typing import List, Optional, Tuple
 
 import numpy as np
 
+from .i18n import tr as _tr
 from . import applog, autofind, follow, people
 
 AFTER = tuple(np.arange(2.0, 8.1, 0.5))   # where to look for them, in seconds from when they were lost
@@ -53,7 +54,7 @@ def _everybody(path, moments, crowd, progress=None, not_at=(), near=None):
     met: List[List[tuple]] = []                 # (how sure, moment, box), a list for every place somebody stood
     for k, m in enumerate(moments):
         if progress:
-            progress(0.3 * k / len(moments), "Looking for the shooter at other moments")
+            progress(0.3 * k / len(moments), _tr("Looking for the shooter at other moments"))
         for q in autofind.people_at(path, m, crowd):
             if q["person"] < 0.3 or any(_same_place(b, q["box"]) for b in not_at):
                 continue
@@ -109,7 +110,7 @@ def from_elsewhere(path: str, t: float, box, trace, lo: float, hi: float, crowd:
             break
         n += 1
         if progress:
-            progress(min(0.99, 0.3 + 0.7 * n / LOOKS), "The shooter was lost for a while. Looking for them from another moment")
+            progress(min(0.99, 0.3 + 0.7 * n / LOOKS), _tr("The shooter was lost for a while. Looking for them from another moment"))
         back, _ = follow.follow(path, max(0.0, min(m, t) - 0.3), min(duration, max(m, t) + 0.3), b, m)
         end = _at(back, t)
         if end is None or not _unbroken(back, m, t):
@@ -150,7 +151,7 @@ def who_ran(path: str, who: dict, crowd: dict, aspect: float, duration: float,
         if n >= LOOKS:
             break
         if progress:
-            progress(min(0.99, 0.3 + 0.7 * n / LOOKS), "Something was faster than anyone recognised. Checking who it belongs to")
+            progress(min(0.99, 0.3 + 0.7 * n / LOOKS), _tr("Something was faster than anyone recognised. Checking who it belongs to"))
         back, _ = follow.follow(path, max(0.0, at - 1.5), min(duration, m + 0.3), b, m)
         if not _unbroken(back, m, at - 0.8):
             continue

@@ -7,6 +7,8 @@ from typing import List, Optional, Tuple
 from PySide6.QtCore import QPointF, QRectF, Qt
 from PySide6.QtGui import QColor, QImage, QPainter, QPainterPath, QPen, QPolygonF
 
+from .i18n import vt as _vt
+
 # IPSC / USPSA metric target, traced from the official outline (width 1, height 1.271)
 IPSC_RATIO = 1.271
 _T_OUTER = [(-0.169, 0), (0.169, 0), (0.5, 0.332), (0.5, 0.668), (0.169, 1), (-0.169, 1), (-0.5, 0.668), (-0.5, 0.332)]
@@ -242,7 +244,7 @@ def draw_target(p: QPainter, sty, kind: str, cx: float, top: float, w: float, sh
         _centred_text(p, sty, cx, top + 0.695 * h, f"{cnt('C', sh.charlie)}C", 34, ink, s, w * 0.36, halo)
         _centred_text(p, sty, cx, top + 0.885 * h, f"{cnt('D', sh.delta)}D", 30, ink, s, w * 0.42, halo)
         if kind == "ipsc_mini":
-            _centred_text(p, sty, cx, top + 0.18 * h, "MINI", 13, QColor(255, 248, 236, 220), s,
+            _centred_text(p, sty, cx, top + 0.18 * h, _vt("MINI"), 13, QColor(255, 248, 236, 220), s,
                           halo=QColor(0, 0, 0, 170))
     elif kind == "idpa":
         # body: head box on top, shoulders, torso
@@ -285,7 +287,7 @@ def draw_target(p: QPainter, sty, kind: str, cx: float, top: float, w: float, sh
         p.drawRect(QRectF(plate.x() - w * 0.02, plate.y() + w * 0.2, w * 0.04, h * 0.3))
         hits = cnt("A", sh.alpha + sh.charlie + sh.delta)
         _centred_text(p, sty, plate.x(), plate.y(), f"{hits}", 40, ink, s)
-        _centred_text(p, sty, cx, top + h * 0.98, "STEEL HITS", 16, sty.col("label"), s)
+        _centred_text(p, sty, cx, top + h * 0.98, _vt("STEEL HITS"), 16, sty.col("label"), s)
     elif kind == "custom" and custom is not None and not custom.isNull():
         p.setRenderHint(QPainter.SmoothPixmapTransform)
         p.drawImage(QRectF(cx - w / 2, top, w, h), custom)
@@ -299,6 +301,6 @@ def zone_legend(sport: str, sh):
     """(label, value, colour key) chips under the target."""
     if sport == "IDPA":
         return [("−0", sh.idpa_down0, "zone_a"), ("−1", sh.idpa_down1, "zone_c"), ("−3", sh.idpa_down3, "zone_d"),
-                ("MISS", sh.idpa_miss, "shot"), ("PE", sh.idpa_pe, "shot"), ("HNT", sh.idpa_hnt, "shot")]
+                (_vt("MISS"), sh.idpa_miss, "shot"), (_vt("PE"), sh.idpa_pe, "shot"), (_vt("HNT"), sh.idpa_hnt, "shot")]
     return [("A", sh.alpha, "zone_a"), ("C", sh.charlie, "zone_c"), ("D", sh.delta, "zone_d"),
-            ("M", sh.mike, "shot"), ("NS", sh.no_shoot, "shot"), ("PROC", sh.procedurals, "shot")]
+            ("M", sh.mike, "shot"), (_vt("NS"), sh.no_shoot, "shot"), (_vt("PROC"), sh.procedurals, "shot")]

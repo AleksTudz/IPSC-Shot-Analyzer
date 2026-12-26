@@ -8,6 +8,7 @@ import cv2
 import numpy as np
 from scipy import signal
 
+from .i18n import tr as _tr
 from .media import AUDIO_SR, iter_frames, probe
 
 ProgressCb = Optional[Callable[[float, str], None]]
@@ -397,7 +398,7 @@ def compute_motion(path: str, t0: float, t1: float, roi: Optional[Tuple[float, f
             times.append(t)
         prev = g
         if n % 60 == 0:
-            _p(progress, (t - t0) / total, "Analysing gun movement / flash")
+            _p(progress, (t - t0) / total, _tr("Analysing gun movement / flash"))
     return MotionData(np.array(times), np.array(motion), np.array(flash))
 
 
@@ -496,7 +497,7 @@ def recoil_check(path: str, candidates: List[float], gun_roi: Optional[Tuple[flo
                 samples.append((t - 0.5 / info.fps, vy / h * info.fps, vx / h * info.fps, bright))
             prev = g
         done += b - a
-        _p(progress, done / max(total, 1e-6), "Checking gun movement (recoil)")
+        _p(progress, done / max(total, 1e-6), _tr("Checking gun movement (recoil)"))
     if not samples:
         return [RecoilResult(0.0, 0.0, 0.0) for _ in candidates]
     arr = np.array(samples)
@@ -556,7 +557,7 @@ def _make_tracker():
     legacy = getattr(cv2, "legacy", None)
     if legacy is not None and hasattr(legacy, "TrackerCSRT_create"):
         return legacy.TrackerCSRT_create()
-    raise RuntimeError("No OpenCV tracker available (install opencv-contrib-python)")
+    raise RuntimeError(_tr("No OpenCV tracker available (install opencv-contrib-python)"))
 
 
 TRACK_WIDTH = 640     # tracking resolution (px wide)
@@ -592,7 +593,7 @@ def track_shooter(path: str, t_start: float, t_end: float, roi: Tuple[float, flo
             if fails > int(fps):  # lost for a second -> stop, user can re-draw the box
                 break
         if n % 15 == 0:
-            _p(progress, (t - t_start) / total, "Tracking shooter")
+            _p(progress, (t - t_start) / total, _tr("Tracking shooter"))
     frames.close()
     return smooth_trace(pts, 3)
 

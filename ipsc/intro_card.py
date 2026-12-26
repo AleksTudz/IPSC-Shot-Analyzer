@@ -22,37 +22,39 @@ import numpy as np
 from PySide6.QtCore import QPointF, QRectF, Qt
 from PySide6.QtGui import QColor, QFont, QImage, QPainter, QPixmap
 
+from .i18n import tr as _tr
+
 # How the words arrive and leave. These are the ones an editor gives you by default, under the
 # names people expect from one.
 TEXT_ANIMS = [
-    ("fade", "Fade"),
-    ("slide_up", "Slide up"),
-    ("slide_down", "Slide down"),
-    ("slide_left", "Slide from left"),
-    ("slide_right", "Slide from right"),
-    ("zoom_in", "Zoom in"),
-    ("zoom_out", "Zoom out"),
-    ("pop", "Pop"),
-    ("typewriter", "Typewriter"),
-    ("blur", "Blur in"),
-    ("wipe", "Wipe"),
-    ("none", "None"),
+    ("fade", _tr("Fade")),
+    ("slide_up", _tr("Slide up")),
+    ("slide_down", _tr("Slide down")),
+    ("slide_left", _tr("Slide from left")),
+    ("slide_right", _tr("Slide from right")),
+    ("zoom_in", _tr("Zoom in")),
+    ("zoom_out", _tr("Zoom out")),
+    ("pop", _tr("Pop")),
+    ("typewriter", _tr("Typewriter")),
+    ("blur", _tr("Blur in")),
+    ("wipe", _tr("Wipe")),
+    ("none", _tr("None")),
 ]
 
 IMAGE_ANIMS = [
-    ("none", "Still"),
-    ("zoom_in", "Slow zoom in"),
-    ("zoom_out", "Slow zoom out"),
-    ("pan_left", "Pan left"),
-    ("pan_right", "Pan right"),
-    ("pan_up", "Pan up"),
-    ("pan_down", "Pan down"),
+    ("none", _tr("Still")),
+    ("zoom_in", _tr("Slow zoom in")),
+    ("zoom_out", _tr("Slow zoom out")),
+    ("pan_left", _tr("Pan left")),
+    ("pan_right", _tr("Pan right")),
+    ("pan_up", _tr("Pan up")),
+    ("pan_down", _tr("Pan down")),
 ]
 
-IMAGE_FITS = [("cover", "Crop to fill"), ("contain", "Fit inside"), ("stretch", "Stretch"),
-              ("manual", "Position by hand")]
+IMAGE_FITS = [("cover", _tr("Crop to fill")), ("contain", _tr("Fit inside")), ("stretch", _tr("Stretch")),
+              ("manual", _tr("Position by hand"))]
 
-FONTS = [("", "Theme font"), ("Barlow Condensed", "Barlow Condensed"),
+FONTS = [("", _tr("Theme font")), ("Barlow Condensed", "Barlow Condensed"),
          ("Arial", "Arial"), ("Georgia", "Georgia"), ("Courier New", "Courier New"),
          ("Impact", "Impact"), ("Verdana", "Verdana")]
 

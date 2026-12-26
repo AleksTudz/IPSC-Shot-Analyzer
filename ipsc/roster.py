@@ -11,6 +11,7 @@ from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Dict, List, Optional
 
+from .i18n import tr as _tr
 from .learn import data_dir
 from .models import Shooter
 from .theme import Asset
@@ -37,7 +38,7 @@ class Profile:
 
     @property
     def label(self) -> str:
-        name = f"{self.first_name} {self.last_name}".strip() or self.display_name or "(no name)"
+        name = f"{self.first_name} {self.last_name}".strip() or self.display_name or _tr("(no name)")
         return f"{name} – {self.club}" if self.club else name
 
     def asset_ids(self) -> List[str]:

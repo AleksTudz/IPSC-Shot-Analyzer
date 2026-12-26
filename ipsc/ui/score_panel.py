@@ -9,23 +9,24 @@ from PySide6.QtCore import Signal
 from PySide6.QtWidgets import (QCheckBox, QComboBox, QDoubleSpinBox, QGridLayout, QGroupBox, QHBoxLayout,
                                QLabel, QSpinBox, QVBoxLayout, QWidget)
 
+from ..i18n import tr as _tr
 from .. import scoring
 
-HF_FIELDS = [("A", "alpha", "Alpha – 5 points"), ("C", "charlie", "Charlie – 4 (Major) or 3 (Minor)"),
-             ("D", "delta", "Delta – 2 (Major) or 1 (Minor)"), ("M", "mike", "Miss – minus 10"),
-             ("NS", "no_shoot", "No-shoot hit – minus 10"),
-             ("Proc", "procedurals", "Procedural penalty – minus 10 each")]
+HF_FIELDS = [("A", "alpha", _tr("Alpha – 5 points")), ("C", "charlie", _tr("Charlie – 4 (Major) or 3 (Minor)")),
+             ("D", "delta", _tr("Delta – 2 (Major) or 1 (Minor)")), ("M", "mike", _tr("Miss – minus 10")),
+             (_tr("NS"), "no_shoot", _tr("No-shoot hit – minus 10")),
+             (_tr("Proc"), "procedurals", _tr("Procedural penalty – minus 10 each"))]
 
-IDPA_FIELDS = [("−0", "idpa_down0", "Down zero"), ("−1", "idpa_down1", "Down one – 1 second"),
-               ("−3", "idpa_down3", "Down three – 3 seconds"), ("Miss", "idpa_miss", "Miss – 5 seconds"),
-               ("PE", "idpa_pe", "Procedural error – 3 seconds"),
-               ("HNT", "idpa_hnt", "Hit on non-threat – 5 seconds"),
-               ("FTDR", "idpa_ftdr", "Failure to do right – 20 seconds")]
-DMR_FIELDS = [("Hits", "dmr_hits", "Hits on scoring targets – one point each"),
-              ("Deduct", "dmr_deductions", "The Deductions column in DMR results, taken off the points"),
-              ("No-shoot", "dmr_no_shoots", "Impacts on a no-shoot – minus one point each"),
-              ("Excess", "dmr_excess", "Rounds fired over the stage limit – minus one point each,\n"
-                                       "and the time factor is forfeited")]
+IDPA_FIELDS = [("−0", "idpa_down0", _tr("Down zero")), ("−1", "idpa_down1", _tr("Down one – 1 second")),
+               ("−3", "idpa_down3", _tr("Down three – 3 seconds")), (_tr("Miss"), "idpa_miss", _tr("Miss – 5 seconds")),
+               (_tr("PE"), "idpa_pe", _tr("Procedural error – 3 seconds")),
+               (_tr("HNT"), "idpa_hnt", _tr("Hit on non-threat – 5 seconds")),
+               (_tr("FTDR"), "idpa_ftdr", _tr("Failure to do right – 20 seconds"))]
+DMR_FIELDS = [(_tr("Hits"), "dmr_hits", _tr("Hits on scoring targets – one point each")),
+              (_tr("Deduct"), "dmr_deductions", _tr("The Deductions column in DMR results, taken off the points")),
+              (_tr("No-shoot"), "dmr_no_shoots", _tr("Impacts on a no-shoot – minus one point each")),
+              (_tr("Excess"), "dmr_excess", _tr("Rounds fired over the stage limit – minus one point each,\n"
+                                       "and the time factor is forfeited"))]
 
 
 def _grid(fields, spins, on_change) -> QWidget:
@@ -56,7 +57,7 @@ class ScorePanel(QGroupBox):
     editAll = Signal()
 
     def __init__(self, parent=None):
-        super().__init__("Score", parent)
+        super().__init__(_tr("Score"), parent)
         self.project = None
         self._loading = True
         self.track = None
@@ -73,8 +74,8 @@ class ScorePanel(QGroupBox):
         self.who_box = QComboBox()        # shown instead, when the stage has two shooters
         self.who_box.currentIndexChanged.connect(self._who_changed)
         top.addWidget(self.who_box)
-        link = QLabel("<a href='x' style='color:#c9a96e'>All details…</a>")
-        link.setToolTip("Name, club, division, class, logos (Ctrl+I)")
+        link = QLabel(_tr("<a href='x' style='color:#c9a96e'>All details…</a>"))
+        link.setToolTip(_tr("Name, club, division, class, logos (Ctrl+I)"))
         link.linkActivated.connect(lambda _: self.editAll.emit())
         top.addWidget(self.who, 1)
         top.addWidget(link)
@@ -87,9 +88,9 @@ class ScorePanel(QGroupBox):
         dg.setContentsMargins(0, 0, 0, 0)
         inner = _grid(DMR_FIELDS, self.spins, self._changed)
         dg.addWidget(inner)
-        self.dmr_clean = QCheckBox("All targets hit")
-        self.dmr_clean.setToolTip("Every scoring target was hit inside the par time.\n"
-                                  "Only then do the par-time points count towards the score.")
+        self.dmr_clean = QCheckBox(_tr("All targets hit"))
+        self.dmr_clean.setToolTip(_tr("Every scoring target was hit inside the par time.\n"
+                                  "Only then do the par-time points count towards the score."))
         self.dmr_clean.toggled.connect(self._changed)
         dg.addWidget(self.dmr_clean)
         dg.addStretch(1)
@@ -104,36 +105,36 @@ class ScorePanel(QGroupBox):
         self.time.setDecimals(2)
         self.time.setSuffix(" s")
         self.time.setMaximumWidth(86)
-        self.time.setToolTip("Time from the RO's shot timer. 0 = not entered, and the measured time is used.")
+        self.time.setToolTip(_tr("Time from the RO's shot timer. 0 = not entered, and the measured time is used."))
         self.time.valueChanged.connect(self._changed)
         self.rounds = QSpinBox()
         self.rounds.setRange(0, 999)
         self.rounds.setMaximumWidth(56)
-        self.rounds.setToolTip("Rounds actually fired. Helps the detector pick the right number of shots,\n"
-                               "and is what the result screen compares against the stage minimum.")
+        self.rounds.setToolTip(_tr("Rounds actually fired. Helps the detector pick the right number of shots,\n"
+                               "and is what the result screen compares against the stage minimum."))
         self.rounds.valueChanged.connect(self._changed)
         self.min_shots = QSpinBox()
         self.min_shots.setRange(0, 999)
         self.min_shots.setMaximumWidth(68)
         self.min_shots.setSpecialValueText("-")
-        self.min_shots.setToolTip("Rounds this stage requires as a minimum - a property of the stage, so it\n"
+        self.min_shots.setToolTip(_tr("Rounds this stage requires as a minimum - a property of the stage, so it\n"
                                   "is the same for both shooters. The result screen shows it beside the shots\n"
-                                  "fired, so a run that needed make-ups is obvious.")
+                                  "fired, so a run that needed make-ups is obvious."))
         self.min_shots.valueChanged.connect(self._min_changed)
         self.pf = QComboBox()
         self.pf.addItems(["Minor", "Major"])
         self.pf.setMaximumWidth(84)
-        self.pf.setToolTip("Power factor: changes what C and D hits are worth")
+        self.pf.setToolTip(_tr("Power factor: changes what C and D hits are worth"))
         self.pf.currentIndexChanged.connect(self._changed)
-        self.win = QCheckBox("Stage win")
-        self.win.setToolTip("Mark that this shooter won the stage.\n"
+        self.win = QCheckBox(_tr("Stage win"))
+        self.win.setToolTip(_tr("Mark that this shooter won the stage.\n"
                             "The result card gets the lock-on treatment: range rings and a radar sweep behind\n"
-                            "it, corner brackets closing in, sight ticks along the edges and a STAGE WIN badge.")
+                            "it, corner brackets closing in, sight ticks along the edges and a STAGE WIN badge."))
         self.win.toggled.connect(self._changed)
         self.dq = QCheckBox("DQ")
-        self.dq.setToolTip("Disqualified – shown on the result screen")
+        self.dq.setToolTip(_tr("Disqualified – shown on the result screen"))
         self.dq.toggled.connect(self._changed)
-        for lab, wdg in (("Time", self.time), ("Rounds", self.rounds), ("Min shots", self.min_shots)):
+        for lab, wdg in ((_tr("Time"), self.time), (_tr("Rounds"), self.rounds), (_tr("Min shots"), self.min_shots)):
             l = QLabel(lab)
             l.setStyleSheet("color:#9ab")
             row.addWidget(l)
@@ -149,17 +150,17 @@ class ScorePanel(QGroupBox):
 
         prow = QHBoxLayout()
         prow.setSpacing(4)
-        self.points_label = QLabel("Points")
+        self.points_label = QLabel(_tr("Points"))
         self.points_label.setStyleSheet("color:#9ab")
         self.points = QDoubleSpinBox()
         self.points.setRange(-999, 9999)
         self.points.setDecimals(1)
         self.points.setMaximumWidth(86)
-        self.points.setToolTip("Stage points. Normally worked out from the hits; untick to type the "
-                               "official number from the scoreboard.")
+        self.points.setToolTip(_tr("Stage points. Normally worked out from the hits; untick to type the "
+                               "official number from the scoreboard."))
         self.points.valueChanged.connect(self._changed)
-        self.auto = QCheckBox("from hits")
-        self.auto.setToolTip("Keep the points in step with the hits above")
+        self.auto = QCheckBox(_tr("from hits"))
+        self.auto.setToolTip(_tr("Keep the points in step with the hits above"))
         self.auto.toggled.connect(self._auto_toggled)
         prow.addWidget(self.points_label)
         prow.addWidget(self.points)
@@ -290,16 +291,16 @@ class ScorePanel(QGroupBox):
         if tr is None:
             return
         if self.dq.isChecked():
-            self.result.setText("<span style='color:#e5484d;font-weight:bold'>DQ – no result</span>")
+            self.result.setText(_tr("<span style='color:#e5484d;font-weight:bold'>DQ – no result</span>"))
             return
         t = tr.result_time()
         if scoring.is_hit_factor(self.sport):
             pts = float(sh.score)
             best = 5 * sh.scored_rounds
-            pct = f" of {best} ({100 * pts / best:.0f}%)" if best else ""
+            pct = _tr(" of {0} ({1:.0f}%)", best, 100 * pts / best) if best else ""
             hf = tr.hit_factor()
-            self.result.setText(f"<b>{pts:g}</b> points{pct} · <b>{hf:.4f}</b> hit factor"
-                                + (f" over {t:.2f} s" if t > 0 else " – no time yet"))
+            self.result.setText(_tr("<b>{0:g}</b> points{1} · <b>{2:.4f}</b> hit factor", pts, pct, hf)
+                                + (_tr(" over {0:.2f} s", t) if t > 0 else _tr(" – no time yet")))
         elif scoring.is_points(self.sport):
             pr = getattr(self, "project", None)
             lim = float(getattr(pr, "dmr_time_limit", 0.0) or 0.0)
@@ -308,15 +309,15 @@ class ScorePanel(QGroupBox):
             bonus = scoring.dmr_time_points(tr, lim, fac)
             why = ""
             if lim and not bonus:
-                why = (" – no par-time points: not all targets hit" if not sh.dmr_all_hit else
-                       (" – no par-time points: over the round limit" if sh.dmr_excess else
-                        " – no par-time points: over the par time"))
-            self.result.setText(f"<b>{hitp + bonus:.2f}</b> points · {hitp:g} from hits"
-                                + (f" + <b>{bonus:.1f}</b> par-time for {lim - t:.2f} s left" if bonus else why)
-                                + (f" · {t:.2f} s" if t > 0 else " – no time yet"))
+                why = (_tr(" – no par-time points: not all targets hit") if not sh.dmr_all_hit else
+                       (_tr(" – no par-time points: over the round limit") if sh.dmr_excess else
+                        _tr(" – no par-time points: over the par time")))
+            self.result.setText(_tr("<b>{0:.2f}</b> points · {1:g} from hits", hitp + bonus, hitp)
+                                + (_tr(" + <b>{0:.1f}</b> par-time for {1:.2f} s left", bonus, lim - t) if bonus else why)
+                                + (f" · {t:.2f} s" if t > 0 else _tr(" – no time yet")))
         else:
             pen = scoring.idpa_penalty_seconds(sh)
             total = t + pen if t > 0 else 0.0
             down = scoring.idpa_points_down(sh)
-            self.result.setText(f"<b>{total:.2f} s</b> final · {t:.2f} s raw + <b>{pen:.2f} s</b> penalties "
-                                f"({down} down)" if t > 0 else "No time yet")
+            self.result.setText(_tr("<b>{0:.2f} s</b> final · {1:.2f} s raw + <b>{2:.2f} s</b> penalties "
+                                    "({3} down)", total, t, pen, down) if t > 0 else _tr("No time yet"))

@@ -19,6 +19,7 @@ from typing import Dict, List, Optional, Tuple
 
 import numpy as np
 
+from .i18n import tr as _tr
 from .match import KIND_CLIP, KIND_STAGE, Entry, Match
 from .media import FrameReader, probe
 from .models import Project
@@ -54,7 +55,7 @@ class Timeline:
         t = 0.0
         if self.m.intro.enabled:
             n = max(0.5, float(self.m.intro.seconds or 4.0))
-            self.slots.append(Slot(None, 0.0, n, self.m.intro.title or "Title card", "intro"))
+            self.slots.append(Slot(None, 0.0, n, self.m.intro.title or _tr("Title card"), "intro"))
             t = n
         for e in self.m.ordered():
             n = entry_length(e, self.m)

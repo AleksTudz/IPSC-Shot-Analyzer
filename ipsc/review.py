@@ -9,9 +9,10 @@ from dataclasses import asdict, dataclass, field
 from statistics import median
 from typing import Dict, List, Optional, Sequence, Tuple
 
+from .i18n import N_, tr as _tr
 from . import scoring
 
-KINDS = {"A": "Alpha", "C": "Charlie", "D": "Delta", "M": "Miss", "N": "No-shoot", "X": "Extra"}
+KINDS = {"A": N_("Alpha"), "C": N_("Charlie"), "D": N_("Delta"), "M": N_("Miss"), "N": N_("No-shoot"), "X": N_("Extra")}
 SAME = 0.08                 # a shot moved less than this is still the same shot
 SPLIT_LO, SPLIT_HI = 0.25, 0.40
 
@@ -92,7 +93,7 @@ def filled(track) -> List[str]:
 
 
 # ------------------------------------------------------------------ reloads and malfunctions
-PAUSES = {"R": "Reload", "J": "Malfunction", "-": "Neither"}
+PAUSES = {"R": N_("Reload"), "J": N_("Malfunction"), "-": N_("Neither")}
 QUICKEST = 0.75             # nobody has a new magazine in and a shot away faster than this
 
 
@@ -245,8 +246,8 @@ def limit(*gaps: Sequence[float]) -> float:
     return min(SPLIT_HI, max(SPLIT_LO, 1.5 * median(all_[:max(1, (len(all_) + 1) // 2)])))
 
 
-TIMES = {"first": "First shot", "split": "Splits", "transition": "Transitions", "move": "Between positions",
-         "reload": "Reloads standing", "jam": "Malfunctions"}
+TIMES = {"first": N_("First shot"), "split": N_("Splits"), "transition": N_("Transitions"), "move": N_("Between positions"),
+         "reload": N_("Reloads standing"), "jam": N_("Malfunctions")}
 
 
 def gaps(track) -> List[float]:
@@ -379,34 +380,34 @@ class Bench:
         def add(name, **kw):
             out.append((name, WhatIf(name=name, **kw)))
         if n["C"]:
-            add(few(n["C"], "Alpha instead of the charlie", "Alpha instead of all {} charlies"),
+            add(few(n["C"], _tr("Alpha instead of the charlie"), _tr("Alpha instead of all {} charlies")),
                 kinds=["A" if q == "C" else q for q in k])
         if n["D"]:
-            add(few(n["D"], "Alpha instead of the delta", "Alpha instead of all {} deltas"),
+            add(few(n["D"], _tr("Alpha instead of the delta"), _tr("Alpha instead of all {} deltas")),
                 kinds=["A" if q == "D" else q for q in k])
         if n["M"]:
-            add(few(n["M"], "Alpha instead of the miss", "Alpha instead of all {} misses"),
+            add(few(n["M"], _tr("Alpha instead of the miss"), _tr("Alpha instead of all {} misses")),
                 kinds=["A" if q == "M" else q for q in k])
         if n["X"]:
-            add(few(n["X"], "Without the extra shot", "Without the {} extra shots"),
+            add(few(n["X"], _tr("Without the extra shot"), _tr("Without the {} extra shots")),
                 never=[i for i, q in enumerate(k) if q == "X"])
         if self.sh.no_shoot:
-            add(few(self.sh.no_shoot, "Without the no-shoot", "Without the {} no-shoots"), no_shoot=-self.sh.no_shoot)
+            add(few(self.sh.no_shoot, _tr("Without the no-shoot"), _tr("Without the {} no-shoots")), no_shoot=-self.sh.no_shoot)
         if self.sh.procedurals:
-            add(few(self.sh.procedurals, "Without the procedural", "Without the {} procedurals"),
+            add(few(self.sh.procedurals, _tr("Without the procedural"), _tr("Without the {} procedurals")),
                 procedurals=-self.sh.procedurals)
         if "split" in self.sorts:
-            add("10 % faster splits", split_pct=10)
+            add(_tr("10 % faster splits"), split_pct=10)
         if "transition" in self.sorts:
-            add("10 % faster transitions", transition_pct=10)
+            add(_tr("10 % faster transitions"), transition_pct=10)
         if "move" in self.sorts:
-            add("0.3 s faster each time you change position", move_s=0.3)
+            add(_tr("0.3 s faster each time you change position"), move_s=0.3)
         n_rel = self.sorts.count("reload")
         if n_rel:
-            add(few(n_rel, "0.3 s faster reload", "0.3 s faster on each of {} reloads"), reload_s=0.3)
+            add(few(n_rel, _tr("0.3 s faster reload"), _tr("0.3 s faster on each of {} reloads")), reload_s=0.3)
         if "jam" in self.sorts:
-            add(few(self.sorts.count("jam"), "Without the malfunction", "Without the {} malfunctions"), no_jam=True)
-        add("0.2 s faster first shot", first_s=0.2)
+            add(few(self.sorts.count("jam"), _tr("Without the malfunction"), _tr("Without the {} malfunctions")), no_jam=True)
+        add(_tr("0.2 s faster first shot"), first_s=0.2)
         was = self.real()[2]
         rows = [(name, w, self.run(w)[2] - was) for name, w in out]
         return sorted((r for r in rows if r[2] > 1e-6), key=lambda r: -r[2])
