@@ -491,6 +491,7 @@ class OverlayEditor(QDialog):
                              x=0.5, y=0.8, align="center"),
             "shape": dict(params={"name": "bar", "w": 0.3, "h": 0.06, "fill": "panel"}, x=0.35, y=0.45),
             "stats_bar": dict(params={"slots": ["shots", "shot_time", "split"]}, x=0.5, y=0.6, align="center"),
+            "reload": dict(params={"label": "RELOAD"}, x=0.986, y=0.42, align="right"),
             "hf_gauge": dict(params={"style": "speedometer"}, x=0.986, y=0.16, align="right"),
         }.get(kind, dict(x=0.4, y=0.4))
         ready = next((e for e in comparison_elements() if e.kind == kind), None)
@@ -677,6 +678,7 @@ class OverlayEditor(QDialog):
             f.addRow("Width (part of screen)", self._geo["w"])
             f.addRow("Caption", line(P.get("caption", "SHOTS"), setp("caption")))
             f.addRow(check(P.get("caption_name", False), setp("caption_name"), "Use the shooter's name as caption"))
+            f.addRow(check(P.get("reloads", True), setp("reloads"), "Show an R where a reload was marked"))
         elif k == "splits_list":
             f.addRow("Rows", ispin(P.get("rows", 10), 1, 30, setp("rows")))
         elif k == "stats_bar":
@@ -721,6 +723,15 @@ class OverlayEditor(QDialog):
                           "hits and penalties you entered are spread over the shots: an estimate on the way, and "
                           "exactly your hit factor at the last shot.<br>Shown once the stage has shots and hits, "
                           "in sports scored by hit factor.</small>")
+            note.setWordWrap(True)
+            f.addRow(note)
+        elif k == "reload":
+            f.addRow("Label", line(P.get("label", "RELOAD"), setp("label")))
+            f.addRow("Stays for (s, 0 = until the next)", dspin(P.get("stay", 2.5), 0, 30, 0.5, setp("stay"), 1))
+            f.addRow(check(P.get("count", True), setp("count"), "Which reload it is, when there are several"))
+            f.addRow(check(P.get("moving", True), setp("moving"), "Say when it was done on the move"))
+            f.addRow(check(P.get("background", True), setp("background"), "Background panel"))
+            note = QLabel("<small>Mark the reloads under Analysis (Ctrl+J). The time is from shot to shot.</small>")
             note.setWordWrap(True)
             f.addRow(note)
         elif k.startswith("cmp_"):

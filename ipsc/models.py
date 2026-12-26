@@ -149,6 +149,11 @@ class Track:
     place_by_hand: bool = False          # the user has divided it; otherwise it is worked out
     place_starts: List[float] = field(default_factory=list)   # the first shot of each position
     place_needs: List[int] = field(default_factory=list)      # shots each position takes, 0 = not said
+    # Reloads and malfunctions, as [the first shot after it, "R" or "J"], or "-" where the user said there
+    # was none. And how many rounds the gun holds from the start, 0 = not said.
+    pauses: List[list] = field(default_factory=list)
+    rounds_in_gun: int = 0
+    log_id: str = ""                     # this run in the training log (journal.py)
     what_ifs: List[dict] = field(default_factory=list)        # saved what-if runs
     rejected: List[float] = field(default_factory=list)   # loud bangs ignored: no gun recoil (HUD)
     gun_roi: Optional[Tuple[float, float, float, float]] = None   # where the gun is in a HUD frame

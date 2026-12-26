@@ -13,6 +13,26 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ---
 
+## [1.44.0] - 2026-12-26 - Public beta
+
+### Added
+- **Training log**, a new *Over time* tab in the analysis window (Ctrl+J). It gathers your stages and matches and
+  shows what would have given the most across all of them, how each figure develops, and habits, such as whether
+  the first shot in a new position is more often a charlie. Habits only come from stages where you have marked
+  every shot, and only when there is enough to go by. Read in stages you have already saved with *Read saved
+  stages…*. The log is a file on your own computer and is sent nowhere.
+- **Reloads.** Under *Review* the app marks pauses that could be a reload, and you say yes or no, with the mouse or
+  R. Malfunctions can be marked as well (J). Both get their own place in where the time went, *What if*, the
+  comparison and the training log. A reload on the way to the next position counts as part of the way. Enter how
+  many rounds the gun holds and the suggestions get better.
+- **Reload time** as an overlay element, and an R on the shot timeline where a reload was marked.
+
+### Changed
+- Saved and exported stages go into the training log by themselves. Turn it off under *Over time* if you don't
+  want that.
+
+---
+
 ## [1.43.0] - 2026-12-26 - Public beta
 
 ### Added

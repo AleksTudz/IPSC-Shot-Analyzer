@@ -14,9 +14,10 @@ from PySide6.QtWidgets import (QApplication, QComboBox, QDialog, QFormLayout, QF
 
 from .. import compare, overlay, review, scoring
 from ..review import Bench, WhatIf
+from .journal_tab import JournalTab
 
 COLORS = {"A": "#e6e2d6", "C": "#d9b85c", "D": "#e08a4a", "M": "#ec5f52", "N": "#ec5f52", "X": "#7fa3d1", "": "#777d88"}
-TIME_COLORS = {"first": "#8c939c", "split": "#7fb069", "transition": "#d6b25e", "move": "#6f8fb8"}
+TIME_COLORS = {"first": "#8c939c", "split": "#7fb069", "transition": "#d6b25e", "move": "#6f8fb8", "reload": "#b58ad0", "jam": "#ec5f52"}
 GOOD, BAD, DIM, FIRST, SECOND = "#6cc78a", "#ec5f52", "#9aa1ad", "#d6b25e", "#7fa3d1"
 KEYS = {Qt.Key_A: "A", Qt.Key_C: "C", Qt.Key_D: "D", Qt.Key_M: "M", Qt.Key_N: "N", Qt.Key_X: "X"}
 
@@ -45,13 +46,15 @@ class ShotStrip(QWidget):
         super().__init__(parent)
         self.kinds, self.gaps, self.places, self.never, self.sure, self.changed = [], [], [], set(), [], set()
         self.sel = -1
+        self.pauses, self.maybe = {}, []
         self.rects = []
         p = QSizePolicy(QSizePolicy.Expanding, QSizePolicy.Minimum)
         p.setHeightForWidth(True)
         self.setSizePolicy(p)
         self.setFocusPolicy(Qt.StrongFocus)
 
-    def show_run(self, kinds, gaps, places, sure=None, never=(), changed=(), sel=-1):
+    def show_run(self, kinds, gaps, places, sure=None, never=(), changed=(), sel=-1, pauses=None, maybe=()):
+        self.pauses, self.maybe = dict(pauses or {}), list(maybe)
         self.kinds, self.gaps, self.places = list(kinds), list(gaps), list(places)
         self.sure = list(sure) if sure is not None else [True] * len(self.kinds)
         self.never, self.changed, self.sel = set(never), set(changed), sel
@@ -128,6 +131,16 @@ class ShotStrip(QWidget):
             p.setFont(small)
             p.setPen(QColor(DIM))
             p.drawText(r.adjusted(0, 30, 0, -4), Qt.AlignCenter, num(self.gaps[i]))
+            said = self.pauses.get(i, "")
+            if said in ("R", "J") or i in self.maybe:               # a corner that says what the pause was
+                tag = QRectF(r.right() - 19, r.top() + 3, 16, 16)
+                tone = QColor(TIME_COLORS["jam" if said == "J" else "reload"])
+                p.setPen(QPen(tone, 1.2))
+                p.setBrush(tone if said else Qt.NoBrush)
+                p.drawEllipse(tag)
+                p.setFont(small)
+                p.setPen(QColor("#12110e") if said else tone)
+                p.drawText(tag, Qt.AlignCenter, {"R": "R", "J": "!"}.get(said, "?"))
             if off:
                 p.setPen(QPen(QColor("#ffffff"), 1.6))
                 p.drawLine(r.bottomLeft() + QPointF(8, -8), r.topRight() + QPointF(-8, 8))
@@ -298,6 +311,7 @@ class AnalysisWindow(QDialog):
         self.setWindowTitle("Analysis")
         self.setWindowFlag(Qt.WindowMaximizeButtonHint, True)
         self.resize(900, 820)
+        self.setStyleSheet("QPushButton:checked { background:#d6b25e; color:#12110e; }")
         self.sel, self.idx, self.w = 0, 0, WhatIf()
         self._loading = False
         v = QVBoxLayout(self)
@@ -313,6 +327,9 @@ class AnalysisWindow(QDialog):
         self.tabs.addTab(self._review_tab(), "Review")
         self.tabs.addTab(self._what_tab(), "What if")
         self.tabs.addTab(self._compare_tab(), "Compare")
+        self.over_time = JournalTab(main)
+        self.tabs.addTab(scrolled(self.over_time), "Over time")
+        self.tabs.currentChanged.connect(lambda i: i == 3 and self.over_time.reload())
         v.addWidget(self.tabs, 1)
         self.reload()
 
@@ -371,6 +388,9 @@ class AnalysisWindow(QDialog):
             if k:
                 self._kind(k) if tab == 0 else self._what_kind(k)
                 return
+            if tab == 0 and e.key() in (Qt.Key_R, Qt.Key_J):
+                self._pause("R" if e.key() == Qt.Key_R else "J", toggle=True)
+                return
             if e.key() in (Qt.Key_Left, Qt.Key_Right):
                 self._pick(self.sel + (1 if e.key() == Qt.Key_Right else -1))
                 return
@@ -404,6 +424,42 @@ class AnalysisWindow(QDialog):
         self.kinds = Kinds()
         self.kinds.picked.connect(self._kind)
         v.addWidget(self.kinds)
+        row = QHBoxLayout()
+        self.pause_lbl = QLabel("The time before this shot:")
+        row.addWidget(self.pause_lbl)
+        self.b_pause = {}
+        for k, name, tip in (("R", "Reload (R)", "A new magazine went in before this shot"),
+                             ("J", "Malfunction (J)", "Something went wrong with the gun before this shot"),
+                             ("-", "Neither", "Don't suggest a reload here")):
+            b = QPushButton(name)
+            b.setCheckable(True)
+            b.setAutoDefault(False)
+            b.setToolTip(tip)
+            b.clicked.connect(lambda _=False, k=k: self._pause(k, toggle=True))
+            row.addWidget(b)
+            self.b_pause[k] = b
+        row.addStretch(1)
+        self.rounds_lbl = QLabel("Rounds in the gun")
+        self.rounds = QSpinBox()
+        self.rounds.setRange(0, 200)
+        self.rounds.setSpecialValueText("–")
+        self.rounds.setKeyboardTracking(False)
+        self.rounds.setToolTip("How many rounds the gun holds from the start. It helps the app to see where a reload must have "
+                               "been.")
+        self.rounds.valueChanged.connect(lambda n: self._loading or self._change(
+            "rounds in the gun", lambda t: setattr(t, "rounds_in_gun", n)))
+        row.addWidget(self.rounds_lbl)
+        row.addWidget(self.rounds)
+        v.addLayout(row)
+        row = QHBoxLayout()
+        self.maybe_lbl = QLabel()
+        self.maybe_lbl.setWordWrap(True)
+        self.b_next = QPushButton("Show the next one")
+        self.b_next.setAutoDefault(False)
+        self.b_next.clicked.connect(self._next_maybe)
+        row.addWidget(self.maybe_lbl, 1)
+        row.addWidget(self.b_next)
+        v.addLayout(row)
         row = QHBoxLayout()
         self.b_split, self.b_join, self.b_auto = (QPushButton(q) for q in (
             "Position starts at this shot", "Join with the position before", "Find positions again"))
@@ -453,6 +509,22 @@ class AnalysisWindow(QDialog):
         if self.sel != i and hasattr(self.main, "show_shot"):
             self.main.show_shot(self.idx, self.track.sorted_shots()[self.sel])
 
+    def _pause(self, k, toggle=False):
+        i = self.sel
+        now = review.pauses(self.track).get(i, "")
+        if i:
+            self._change("a reload", lambda t: review.set_pause(t, i, "" if toggle and now == k else k))
+
+    def _next_maybe(self):
+        may = review.maybe_reloads(self.track)
+        if may:
+            i = next((q for q in may if q > self.sel), may[0])
+            self.sel = i
+            shots = self.track.sorted_shots()
+            if hasattr(self.main, "show_shot"):             # a little before the middle of the pause
+                self.main.show_shot(self.idx, shots[i - 1] + 0.4 * (shots[i] - shots[i - 1]))
+            self._load_review()
+
     def _needed(self, k, n):
         # after the box is done with its own click: the table it sits in is filled anew
         QTimer.singleShot(0, lambda: self._change("shots needed", lambda t: review.need(t, k, n)))
@@ -462,7 +534,8 @@ class AnalysisWindow(QDialog):
         now = review.places(t)
         has = bool(now)
         for q in (self.strip, self.shot_lbl, self.kinds, self.b_split, self.b_join, self.b_auto, self.agree, self.b_use,
-                  self.place_table, self.bar, self.bar_note):
+                  self.place_table, self.bar, self.bar_note, self.pause_lbl, *self.b_pause.values(), self.rounds_lbl,
+                  self.rounds, self.maybe_lbl, self.b_next):
             q.setVisible(has)
         self.none.setVisible(not has)
         if not has:
@@ -470,8 +543,27 @@ class AnalysisWindow(QDialog):
         said, guess = review.marks(t), review.filled(t)
         g, rel = review.gaps(t), t.rel_shots()
         hf = scoring.is_hit_factor(self.main.project.sport)
-        self.strip.show_run(guess if hf else said, g, now, [bool(k) for k in said], sel=self.sel)
+        self.strip.show_run(guess if hf else said, g, now, [bool(k) for k in said], sel=self.sel,
+                            pauses=review.pauses(t), maybe=review.maybe_reloads(t))
         i = self.sel
+        what, may = review.pauses(t).get(i, ""), review.maybe_reloads(t)
+        for k, b in self.b_pause.items():
+            b.setChecked(what == k)
+            b.setEnabled(i > 0)
+        self.rounds.blockSignals(True)
+        self.rounds.setValue(t.rounds_in_gun)
+        self.rounds.blockSignals(False)
+        done = review.reloads(t, now)
+        text = []
+        if done:
+            text.append("Reloads: " + ", ".join(f"{num(r['time'])} s{' on the move' if r['moving'] else ''}" for r in done) + ".")
+        if may:
+            n = len(may)
+            text.append(f"<span style='color:{TIME_COLORS['reload']}'>{n} pause{'s' if n > 1 else ''} could be a reload, marked "
+                        "with a question mark.</span>")
+        self.maybe_lbl.setText(" ".join(text))
+        self.maybe_lbl.setVisible(bool(text))
+        self.b_next.setVisible(bool(may))
         self.shot_lbl.setText(f"<b>Shot {i + 1}</b> at {num(rel[i], 3)} s, {num(g[i], 3)} s after "
                               f"{'the beep' if i == 0 else 'the one before'}")
         self.kinds.setVisible(hf)
@@ -567,7 +659,8 @@ class AnalysisWindow(QDialog):
         for key, name, hi, k, unit in (("split_pct", "Splits faster by", 30, 1.0, " %"),
                                        ("transition_pct", "Transitions faster by", 30, 1.0, " %"),
                                        ("move_s", "Each change of position faster by", 20, 0.1, " s"),
-                                       ("first_s", "First shot faster by", 20, 0.05, " s")):
+                                       ("first_s", "First shot faster by", 20, 0.05, " s"),
+                                       ("reload_s", "Each reload standing faster by", 20, 0.1, " s")):
             s, lab = QSlider(Qt.Horizontal), QLabel()
             s.setRange(0, hi)
             lab.setMinimumWidth(52)
@@ -794,7 +887,7 @@ class AnalysisWindow(QDialog):
             rows.append([name, f"{num(p.time(0))} s", f"{num(p.time(1))} s", num(p.gain, 2, " s", True)])
             if p.kind != "place" or not any(c.shots_in(k, i) for i in (0, 1)):
                 continue
-            for key in ("shots", "extra", "first", "split", "transition", "leave"):
+            for key in ("shots", "extra", "first", "split", "transition", "reload", "leave"):
                 a, b = (c.part_value(key, k, i) for i in (0, 1))
                 if a is None and b is None:
                     continue
@@ -817,7 +910,7 @@ class AnalysisWindow(QDialog):
             if a is None and b is None:
                 continue
             g = compare.gain(key, a, b)
-            d = "–" if a is None or b is None else num(a - b, 0 if key in ("cmp_extra", "cmp_places") else 2, "", True)
+            d = "–" if a is None or b is None else num(a - b, 0 if key in ("cmp_extra", "cmp_places", "cmp_reloads") else 2, "", True)
             if g and abs(g) > 0.004:
                 cols[(len(rows), 1 if g > 0 else 2)] = GOOD
             rows.append([name, ta, tb, d])

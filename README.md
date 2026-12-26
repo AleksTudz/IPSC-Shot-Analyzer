@@ -532,6 +532,22 @@ window: click a shot, and the film goes there.
 * A shot that is taken away saves the time from the shot before it. The rest of the run is taken to go the same, so
   it is an estimate.
 
+**Reloads** (under Review)
+* A question mark on a shot means that the pause before it could have been a reload. *Show the next one* takes the
+  film there. Answer with *Reload* (R), *Malfunction* (J) or *Neither*.
+* The time is from shot to shot. A reload on the way to the next position is part of the way, since that time would
+  have been spent moving in any case. One standing still has its own place in where the time went.
+* The app can't recognise reloads in the picture yet. It goes by the pauses, and by how many rounds the gun holds if
+  that is entered.
+
+**Over time**
+* The training log: one shooter over many stages and matches. Stages are added when they are saved or exported, or
+  read in from a folder. A stage is there once, and is brought up to date when it is corrected.
+* *What to train* is the average gain of each change under What if, over the chosen stages.
+* *Habits* need at least 3 stages and 60 shots where every shot has been marked. A difference is only called a habit
+  when it is unlikely to be chance.
+* The log is `training_log.json` in the app's data folder. It holds figures, not films, and is sent nowhere.
+
 **Compare** (two shooters side by side)
 * Filmed from above, the run is divided at the places where both of them stood. A stop that only one of them made
   counts in the part where it happened, so the parts always add up to the real difference, whatever the stage plans

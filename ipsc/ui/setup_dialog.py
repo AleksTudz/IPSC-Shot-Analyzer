@@ -505,6 +505,8 @@ class ShooterForm(QGroupBox):
             t.beep_time, t.shots, t.shot_conf, t.stop_time, t.rejected = None, [], [], None, []
             t.clear_trace()
             t.rejected_why = []
+            t.shot_marks, t.pauses, t.what_ifs, t.log_id = [], [], [], ""       # another film, another run
+            t.place_by_hand, t.place_starts, t.place_needs = False, [], []
         sh = t.shooter
         sh.first_name, sh.last_name = self.first.text().strip(), self.last.text().strip()
         sh.display_name = self.display.text().strip()

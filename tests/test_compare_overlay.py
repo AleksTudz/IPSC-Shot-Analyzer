@@ -14,7 +14,7 @@ from test_compare import A, B  # noqa: E402
 from ipsc import compare, overlay, review  # noqa: E402
 from ipsc.media import VideoInfo  # noqa: E402
 from ipsc.models import Project  # noqa: E402
-from ipsc.theme import COMPARE_KINDS, Theme, comparison_elements  # noqa: E402
+from ipsc.theme import COMPARE_KINDS, Element, Theme, comparison_elements  # noqa: E402
 
 frame = np.full((1080, 1920, 3), 90, np.uint8)
 info = VideoInfo(path="", width=1920, height=1080, fps=30.0, frames=900)
@@ -78,6 +78,18 @@ one = Project(mode="hud", tracks=[copy.deepcopy(A)])
 bare = shot(one, 6.0)
 one.theme.elements.append(next(e for e in comparison_elements() if e.kind == "cmp_shots"))
 assert (shot(one, 6.0) != bare).sum() > 3000, "shots by position work for one shooter too"
+
+# reloads: nothing until one is marked, then the tile and the letter on the timeline
+one = Project(mode="hud", tracks=[copy.deepcopy(A)])
+shot(one, 7.2)                          # letters are drawn a hair differently the first time ever
+bare = shot(one, 7.2)
+one.theme.elements.append(Element("reload", 0.98, 0.4, align="right"))
+assert (shot(one, 7.2) == bare).all()
+review.set_pause(one.tracks[0], 4, "R")
+assert (shot(one, 7.2) != bare).sum() > 3000
+tile = shot(one, 7.2)
+one.theme.elements[-1].params["stay"] = 0.1
+assert (shot(one, 7.2) != tile).any(), "gone when its time is up"
 
 # without anything to compare there is nothing, not an error
 none = two()
@@ -167,6 +179,12 @@ assert w.hf_new.text() == w.hf_real.text()
 w.who.setCurrentIndex(1)
 assert w.track is m.project.tracks[1] and w.parts.rowCount() > 5 and "faster" in w.verdict.text()
 w._copy()
+w.who.setCurrentIndex(0)
+w._pick(4)
+w._pause("R", toggle=True)
+assert review.pauses(m.project.tracks[0]) == {4: "R"} and "Reloads" in w.maybe_lbl.text()
+w._pause("R", toggle=True)
+assert review.pauses(m.project.tracks[0]) == {}
 m.project = Project(mode="hud", tracks=[Project().tracks[0]])
 w.reload()
 assert not w.none.isHidden() and not w.tabs.isTabVisible(2)

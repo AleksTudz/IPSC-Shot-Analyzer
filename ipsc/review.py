@@ -91,6 +91,67 @@ def filled(track) -> List[str]:
     return out
 
 
+# ------------------------------------------------------------------ reloads and malfunctions
+PAUSES = {"R": "Reload", "J": "Malfunction", "-": "Neither"}
+QUICKEST = 0.75             # nobody has a new magazine in and a shot away faster than this
+
+
+def pauses(track) -> Dict[int, str]:
+    """What the user has said about the time before a shot: {shot: "R", "J" or "-"}."""
+    shots, out, best = track.sorted_shots(), {}, {}
+    for t, kind in track.pauses:
+        if not shots:
+            break
+        i = min(range(len(shots)), key=lambda k: abs(shots[k] - t))
+        d = abs(shots[i] - t)
+        if i and kind in PAUSES and d < best.get(i, SAME):
+            out[i], best[i] = kind, d
+    return out
+
+
+def set_pause(track, i: int, kind: str) -> None:
+    now, shots = pauses(track), track.sorted_shots()
+    now.pop(i, None)
+    if kind in PAUSES and 0 < i < len(shots):
+        now[i] = kind
+    track.pauses = [[shots[k], v] for k, v in sorted(now.items())]
+
+
+def maybe_reloads(track) -> List[int]:
+    """Shots with a pause before them that could hold a reload, where the user hasn't said.
+
+    With the rounds in the gun known there has to be one before it runs dry, so the longest pause
+    up to there is the one. Otherwise every pause that stands out is worth a look.
+    """
+    said, g = pauses(track), gaps(track)
+    n = len(g)
+    if n < 3:
+        return []
+    known = [i for i, k in said.items() if k == "R"]
+    size, out = int(track.rounds_in_gun or 0), []
+    if size > 0:
+        at = 0                                      # the first shot from this magazine
+        while n - at > size:
+            done = [i for i in known if at < i <= at + size]
+            if done:
+                at = done[-1]
+                continue
+            may = [i for i in range(at + 1, at + size + 1) if i < n and i not in said and g[i] >= QUICKEST]
+            if not may:
+                break                               # more shots than the gun holds: the number must be wrong
+            at = max(may, key=lambda i: g[i])
+            out.append(at)
+        return out
+    usual = median(g[1:])
+    return [i for i in range(1, n) if i not in said and g[i] >= max(QUICKEST, 2.2 * usual)]
+
+
+def reloads(track, now: Optional[Sequence["Place"]] = None) -> List[dict]:
+    """The reloads there were: before which shot, how long from shot to shot, and if it was on the way."""
+    g, starts = gaps(track), {p.first for p in (places(track) if now is None else now)}
+    return [{"shot": i, "time": g[i], "moving": i in starts} for i, k in sorted(pauses(track).items()) if k == "R"]
+
+
 # ------------------------------------------------------------------ positions
 @dataclass
 class Place:
@@ -184,7 +245,8 @@ def limit(*gaps: Sequence[float]) -> float:
     return min(SPLIT_HI, max(SPLIT_LO, 1.5 * median(all_[:max(1, (len(all_) + 1) // 2)])))
 
 
-TIMES = {"first": "First shot", "split": "Splits", "transition": "Transitions", "move": "Between positions"}
+TIMES = {"first": "First shot", "split": "Splits", "transition": "Transitions", "move": "Between positions",
+         "reload": "Reloads standing", "jam": "Malfunctions"}
 
 
 def gaps(track) -> List[float]:
@@ -193,17 +255,23 @@ def gaps(track) -> List[float]:
 
 
 def inner(track, now: Optional[Sequence[Place]] = None) -> List[float]:
-    """The times between shots in the same position."""
-    g = gaps(track)
-    return [g[i] for p in (places(track) if now is None else now) for i in range(p.first + 1, p.last)]
+    """The times between shots in the same position, reloads and malfunctions left out."""
+    g, not_these = gaps(track), {i for i, k in pauses(track).items() if k in "RJ"}
+    return [g[i] for p in (places(track) if now is None else now) for i in range(p.first + 1, p.last)
+            if i not in not_these]
 
 
 def sorts(track, now: Optional[Sequence[Place]] = None, at: Optional[float] = None) -> List[str]:
-    """For each shot, what the time before it went to. Together they are the whole run."""
+    """For each shot, what the time before it went to. Together they are the whole run.
+
+    A reload on the way to the next position is part of the way: they would have moved in any case.
+    """
     now = places(track) if now is None else now
     at = limit(inner(track, now)) if at is None else at
     starts = {p.first for p in now}
-    return ["first" if i == 0 else "move" if i in starts else "split" if g <= at else "transition"
+    said = pauses(track)
+    return ["first" if i == 0 else "jam" if said.get(i) == "J" else "move" if i in starts
+            else "reload" if said.get(i) == "R" else "split" if g <= at else "transition"
             for i, g in enumerate(gaps(track))]
 
 
@@ -221,7 +289,8 @@ def _mean(v):
 def place_facts(track, p: Place, at: Optional[float] = None) -> dict:
     g, rel = gaps(track), track.rel_shots()
     at = limit(inner(track)) if at is None else at
-    row = [g[i] for i in range(p.first + 1, p.last)]
+    said = pauses(track)
+    row = [g[i] for i in range(p.first + 1, p.last) if said.get(i, "-") == "-"]
     kinds = marks(track)[p.first:p.last]
     return {"shots": p.shots, "needed": p.needed, "extra": p.shots - p.needed if p.needed else None,
             "first": rel[p.first] - p.arrive if p.arrive is not None and p.arrive > 0 else None,
@@ -244,6 +313,8 @@ class WhatIf:
     transition_pct: float = 0.0
     move_s: float = 0.0                                 # faster by, in seconds, each time
     first_s: float = 0.0
+    reload_s: float = 0.0                               # each reload standing still
+    no_jam: bool = False                                # the malfunctions never happened
     no_shoot: int = 0                                   # more or fewer than there were
     procedurals: int = 0
 
@@ -265,6 +336,8 @@ class Bench:
         self.guessed = any(not k for k in marks(track)) and any(self.kinds)
         self.gaps, self.sorts = gaps(track), sorts(track, self.places)
         self.starts = {p.first for p in self.places}
+        rest = inner(track, self.places)
+        self.usual = median(rest) if rest else 0.5              # between two shots when nothing goes wrong
         self.time = track.result_time()
         self.points = max(float(self.sh.score), 0.0)
         # the points as scored, unrounded and below zero too, so that a better run really shows it
@@ -288,7 +361,8 @@ class Bench:
                     saved += self.gaps[j]
                 continue
             saved += {"first": min(w.first_s, g), "move": min(w.move_s, g), "split": g * w.split_pct / 100,
-                      "transition": g * w.transition_pct / 100}[k]
+                      "transition": g * w.transition_pct / 100, "reload": min(w.reload_s, g),
+                      "jam": max(0.0, g - self.usual) if w.no_jam else 0.0}[k]
         t = max(0.1, self.time - saved)
         pts = max(0.0, pts)
         return pts, t, (0.0 if self.sh.dq else pts / t)
@@ -327,6 +401,11 @@ class Bench:
             add("10 % faster transitions", transition_pct=10)
         if "move" in self.sorts:
             add("0.3 s faster each time you change position", move_s=0.3)
+        n_rel = self.sorts.count("reload")
+        if n_rel:
+            add(few(n_rel, "0.3 s faster reload", "0.3 s faster on each of {} reloads"), reload_s=0.3)
+        if "jam" in self.sorts:
+            add(few(self.sorts.count("jam"), "Without the malfunction", "Without the {} malfunctions"), no_jam=True)
         add("0.2 s faster first shot", first_s=0.2)
         was = self.real()[2]
         rows = [(name, w, self.run(w)[2] - was) for name, w in out]

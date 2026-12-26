@@ -285,7 +285,7 @@ def shots(p, rc, el, s, x=None, y=None):
     d.panel(el, x, y, w, h)
     rel, gaps = t.rel_shots(), review.gaps(t)
     kinds = review.marks(t) if pr.get("kinds", True) else [""] * len(rel)
-    fired = [q <= rc.tau + 1e-9 for q in rel]
+    fired, said = [q <= rc.tau + 1e-9 for q in rel], review.pauses(t)
     here = max([k for k, q in enumerate(now) if rc.tau >= (q.arrive if q.arrive is not None else rel[q.first])] + [0])
     limit = rc.cmp.limit if rc.cmp is not None else review.limit(review.inner(t, now))
     first_x, free = x + 146 * s, w - 146 * s - 12 * s
@@ -322,10 +322,39 @@ def shots(p, rc, el, s, x=None, y=None):
             back = QColor(255, 255, 255, int(22 + 90 * hot))
             p.fillRect(r, back)
             p.fillRect(QRectF(r.left(), r.bottom() - 5 * s, r.width(), 5 * s), col)
+            if said.get(i) in ("R", "J"):
+                d.text(r.left() + 5 * s, yy + 4 * s, "RELOAD" if said[i] == "R" else "JAM", 12, "label", L, "sb", r.width() - 8 * s)
             letter = {"X": "+"}.get(kinds[i], kinds[i])
             d.text(r.center().x() - (9 * s if letter else 0), yy + 9 * s, f"{g:.2f}", 26, "text", C, "xb",
                    r.width() * (0.62 if letter else 0.9))
             if letter:
                 tone = {"A": "text", "C": "slow", "D": "slow", "X": "label"}.get(kinds[i], BAD)
                 d.text(r.right() - 5 * s, yy + 6 * s, letter, 17, tone, R, "xb")
+    return w, h
+
+
+# ------------------------------------------------------------------ the reload, while it is news
+def reload(p, rc, el, s, x=None, y=None):
+    """The last reload: how long from shot to shot. Shown from the shot after it."""
+    t, pr = rc.track, el.params
+    all_ = review.reloads(t)
+    if not all_:
+        return 0.0, 0.0
+    w, h = 230 * s, 96 * s
+    if x is None:
+        return w, h
+    rel, stay = t.rel_shots(), float(pr.get("stay", 2.5))
+    done = [r for r in all_ if rel[r["shot"]] <= rc.tau]
+    if not done or (stay > 0 and rc.tau - rel[done[-1]["shot"]] > stay):
+        return w, h
+    r = done[-1]
+    d = _Pen(p, rc, s)
+    d.panel(el, x, y, w, h)
+    name = pr.get("label", "RELOAD")
+    if len(all_) > 1 and pr.get("count", True):
+        name += f" {len(done)} OF {len(all_)}"
+    d.text(x + 34 * s, y + 9 * s, name, 17, "label", L, "sb", w - 46 * s)
+    d.text(x + 20 * s, y + 28 * s, f"{r['time']:.2f} s", 46, "text", L, "xb", w - 40 * s)
+    if r["moving"] and pr.get("moving", True):
+        d.text(x + w - 16 * s, y + 62 * s, "ON THE MOVE", 13, "label", R, "sb")
     return w, h

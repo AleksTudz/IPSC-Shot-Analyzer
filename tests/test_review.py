@@ -84,6 +84,33 @@ rows = [PublicRow(first_name=a, last_name="X", division=d, hit_factor=h) for a, 
         (("A", "Optics", 7.0), ("B", "Optics", 9.5), ("C", "Open", 12.0), ("D", "Optics", 3.0))]
 assert field_hit_factors(rows, rows[0]) == [9.5, 3.0]
 
+# --- reloads: suggested, said, timed, and out of the splits and transitions
+q = run([1.5, 1.8, 2.4, 2.65, 3.2, 3.45, 5.3, 5.55, 6.1, 6.35, 8.9, 9.15], alpha=12)
+assert review.maybe_reloads(q) == [6, 10]
+q.rounds_in_gun = 10
+assert review.maybe_reloads(q) == [10], "one is enough, and the longest pause is the one"
+q.rounds_in_gun = 5
+assert review.maybe_reloads(q) == [], "no pause where it would have to be"
+q.rounds_in_gun = 0
+was = review.totals(q)
+review.set_pause(q, 6, "R")
+assert review.maybe_reloads(q) == [10] and review.sorts(q)[6] == ("move" if 6 in {p.first for p in review.places(q)} else "reload")
+q.place_by_hand, q.place_starts = True, [q.shots[10]]
+assert review.sorts(q)[6] == "reload" and abs(review.totals(q)["reload"] - 1.85) < 1e-9
+assert abs(sum(review.totals(q).values()) - q.final_time()) < 1e-9 and max(review.inner(q)) < 0.7
+review.set_pause(q, 10, "R")
+assert [(r["shot"], r["moving"]) for r in review.reloads(q)] == [(6, False), (10, True)] and review.sorts(q)[10] == "move"
+b = Bench(q)
+assert abs(b.run(WhatIf(reload_s=0.3))[1] - (q.result_time() - 0.3)) < 1e-9, "only the one standing still"
+assert "0.3 s faster reload" in [n for n, _, _ in b.ideas()]
+review.set_pause(q, 6, "J")
+b = Bench(q)
+assert review.totals(q)["reload"] == 0 and b.run(WhatIf(no_jam=True))[1] < q.result_time() - 1
+review.set_pause(q, 6, "-")
+assert review.maybe_reloads(q) == [] and review.sorts(q)[6] == "transition"
+again = Project.from_json(Project(tracks=[q]).to_json()).tracks[0]
+assert review.pauses(again) == {6: "-", 10: "R"}
+
 # --- never breaks, whatever is entered
 rnd = random.Random(1)
 for _ in range(300):
@@ -96,6 +123,9 @@ for _ in range(300):
             no_shoot=rnd.randint(0, 2), procedurals=rnd.randint(0, 1), power_factor=rnd.choice(["Major", "Minor"]))
     for i in rnd.sample(range(n), rnd.randint(0, n)):
         review.mark(q, i, rnd.choice(list(review.KINDS)))
+        review.set_pause(q, i, rnd.choice(list(review.PAUSES)))
+    q.rounds_in_gun = rnd.choice([0, 5, 15])
+    review.maybe_reloads(q)
     b = Bench(q)
     assert abs(b.real()[2] - q.hit_factor()) < 1e-9
     assert all(b.run(w)[2] >= b.real()[2] for _, w, _ in b.ideas())

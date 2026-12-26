@@ -33,6 +33,7 @@ ELEMENT_KINDS = {
     "gap": "Gap between shooters (side-by-side)",
     "hf_gauge": "Hit factor gauge",
     "cmp_shots": "Shots by position",
+    "reload": "Reload time",
     "cmp_lead": "Comparison: who leads",
     "cmp_parts": "Comparison: where the time goes",
     "cmp_fields": "Comparison: figures you choose",

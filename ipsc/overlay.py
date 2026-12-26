@@ -25,7 +25,7 @@ from . import autofind, brand, follow, scoring
 from .models import (CAMERA_TOPDOWN, LAYOUT_GHOST, MODE_HUD, MODE_SBS, MODE_TOPDOWN, Project, Track,
                      camera_of)
 from . import intro as intro_fx
-from . import compare, retro
+from . import compare, retro, review
 from .targets import draw_target, target_ratio, zone_legend
 from .theme import COMPARE_KINDS, Element, Theme
 
@@ -652,6 +652,12 @@ def el_shot_timeline(p, rc: RC, el: Element, s: float, x=None, y=None):
         p.setPen(QPen(lerp_color(sty.col("text"), sty.col("shot"), kk), max(1.5, (2.4 + 2 * kk) * s),
                       Qt.SolidLine, Qt.FlatCap))
         p.drawLine(QPointF(tx(shot), y + h / 2 - ext / 2), QPointF(tx(shot), y + h / 2 + ext / 2))
+    if pr.get("reloads", True):             # a letter in the pause a reload took
+        fr = sty.font(h * 0.5, "xb", italic=False)
+        for i, what in review.pauses(rc.track).items():
+            if what in "RJ" and i < len(st.fired):
+                mid = (tx(st.fired[i - 1]) + tx(st.fired[i])) / 2
+                draw_text(p, mid, y + (h - text_box_h(fr)) / 2, "R" if what == "R" else "!", fr, sty.col("ink"), Qt.AlignHCenter)
     if st.tau >= 0:
         px_ = tx(st.clock)
         p.setPen(Qt.NoPen)
@@ -964,6 +970,7 @@ RENDERERS = {"name_plate": el_name_plate, "clock": el_clock, "shot_timeline": el
              "splits_list": el_splits_list, "stats_bar": el_stats_bar, "metric": el_metric, "text": el_text,
              "logo": el_logo, "sponsors": el_sponsors, "shape": el_shape, "gap": el_gap,
              "hf_gauge": el_hf_gauge,
+             "reload": _el_compare("reload"),
              **{f"cmp_{q}": _el_compare(q) for q in ("shots", "lead", "parts", "fields", "curve")}}
 
 

@@ -17,7 +17,7 @@ from PySide6.QtWidgets import (QAbstractItemView, QApplication, QCheckBox, QComb
                                QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget)
 
 from .. import __stage__, __version__
-from .. import (applog, autofind, autosave, box_track, detect, faultlines, follow, history as hist, learn, media,
+from .. import (applog, autofind, autosave, box_track, detect, faultlines, follow, history as hist, journal, learn, media,
                 people, refind, register, retro, scoring, topdown_track, track_memory)
 from .. import settings as app_settings
 from ..media import AUDIO_SR
@@ -517,6 +517,18 @@ class MainWindow(QMainWindow):
         self.analysis.show()
         self.analysis.raise_()
 
+    def log_stage(self):
+        """The open stage into the training log, unless that is turned off. Never in the way of saving."""
+        if not self.project or not app_settings.get().log_stages:
+            return
+        try:
+            w = getattr(self, "analysis", None)
+            log = w.over_time.log if w is not None else journal.Log()
+            if log.add_project(self.project, self.project_path or ""):
+                log.save()
+        except Exception as e:  # noqa: BLE001
+            applog.warn("training log: %s", e)
+
     def _analysis_reload(self):
         w = getattr(self, "analysis", None)
         if w is not None and w.isVisible():
@@ -545,8 +557,10 @@ class MainWindow(QMainWindow):
 
     def open_project(self):
         f, _ = QFileDialog.getOpenFileName(self, "Open project", "", "IPSC analysis (*.ipsc.json *.json)")
-        if not f:
-            return
+        if f:
+            self.open_stage_file(f)
+
+    def open_stage_file(self, f):
         try:
             with open(f, "r", encoding="utf8") as fh:
                 pr = Project.from_json(fh.read())
@@ -697,6 +711,7 @@ class MainWindow(QMainWindow):
                 return
             self.project_path = f
         self.commit_edit()
+        self.log_stage()                    # first: it gives the run its place in the log, which is saved with it
         self.history.mark_saved()
         self.project.history = self.history.to_blob()
         autosave.atomic_write(self.project_path, self.project.to_json())
@@ -2477,6 +2492,7 @@ class MainWindow(QMainWindow):
             return export_video(pr, f, progress, cancel)
 
         def done(path):
+            self.log_stage()
             QMessageBox.information(self, "Export finished", f"Saved:\n{path}")
             if app_settings.get().use_ai and app_settings.get().auto_teach:
                 self.teach_ai(silent=True)       # an exported stage is a checked stage: learn from it

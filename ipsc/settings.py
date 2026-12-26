@@ -28,6 +28,7 @@ class AppSettings:
     # AI shot model
     use_ai: bool = True
     auto_teach: bool = True              # learn from each exported stage
+    log_stages: bool = True              # saved and exported stages go in the training log
     learn_while_editing: bool = True     # learn in the background whenever you correct shots by hand
     # sound
     sound_device: str = ""               # "" = the system's default output

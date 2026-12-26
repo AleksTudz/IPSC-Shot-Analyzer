@@ -4,7 +4,7 @@ import random
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from ipsc import compare, scoring
+from ipsc import compare, review, scoring
 from ipsc.compare import Comparison
 from ipsc.models import Project, Shooter, Track
 
@@ -50,6 +50,14 @@ assert abs(d.total + c.total) < 1e-9 and all(abs(d.lead(t / 4) + c.lead(t / 4)) 
 w = c.why()
 assert abs(w["time"] + w["points"] - w["gain"]) < 1e-9 and abs(sum(w["rows"].values()) - w["time"]) < 1e-9
 assert "Ann is 2.70 s faster" in compare.sentence(c), compare.sentence(c)
+
+# a reload is its own thing, in the sums as well
+R = run([(-3, 0.5, .5, .9), (2.2, 8, .27, .56)], (2.6, 2.8, 4.6, 4.8, 5.3), alpha=5)
+review.set_pause(R, 2, "R")
+q = Comparison(R, B)
+assert abs(q.times(0)["reload"] - 1.8) < 1e-9
+assert compare.whole_value(q, "cmp_reload", 0, 99)[1] == "1.80 s" and compare.whole_value(q, "cmp_reloads", 0, 99)[0] == 1
+assert q.part_value("reload", 2, 0) is not None and q.part_value("average", 2, 0) < 0.5
 
 # a run against itself: nothing
 same = Comparison(A, A)

@@ -261,7 +261,11 @@ class Comparison:
     def part_value(self, key: str, k: int, i: int, until: float = 1e9) -> Optional[float]:
         s = self.shots_in(k, i, until)
         t0, t1 = self.parts[k].b if i else self.parts[k].a
-        g = [b - a for a, b in zip(s, s[1:])]
+        other = self._not_shooting(i)
+        g = [b - a for a, b in zip(s, s[1:]) if b not in other]
+        if key == "reload":
+            q = [b - a for a, b in zip([0.0] + self.sides[i].shots, self.sides[i].shots) if b in s and other.get(b) == "R"]
+            return sum(q) if q else None
         if key == "shots":
             return float(len(s))
         if key == "first":
@@ -283,6 +287,11 @@ class Comparison:
             n = self._needed(k, i)
             return float(len(s) - n) if n and s else None
         return None
+
+    def _not_shooting(self, i: int) -> Dict[float, str]:
+        """The shots that came after a reload or a malfunction, and which."""
+        s = self.sides[i].shots
+        return {s[k]: v for k, v in review.pauses(self.tracks[i]).items() if v in "RJ"}
 
     def _needed(self, k: int, i: int) -> int:
         """How many shots this part takes, when that has been said for the positions."""
@@ -325,7 +334,7 @@ class Comparison:
         rows = {}
         if self.sides[0].shots and self.sides[1].shots:
             x, y = self.times(0), self.times(1)
-            rows = {k: (y[k] - x[k]) * rate for k in x}
+            rows = {k: (y[k] - x[k]) * rate for k in x if x[k] or y[k]}
             rest = time - sum(rows.values())
             if abs(rest) > 0.005:                        # the RO's timer against the film
                 rows["timer"] = rest
@@ -367,15 +376,15 @@ def sentence(c: Comparison) -> str:
 
 FIELDS = {"shots": "Shots", "extra": "Extra shots", "first": "Arriving to first shot", "split": "Average split",
           "transition": "Average transition", "average": "Average between shots", "shooting": "First to last shot",
-          "leave": "Last shot to leaving"}
+          "leave": "Last shot to leaving", "reload": "Reload"}
 WHOLE = {"cmp_first": "First shot", "cmp_split": "Time in splits", "cmp_transition": "Time in transitions",
-         "cmp_move": "Time between positions", "cmp_standing": "Time standing", "cmp_running": "Time moving",
+         "cmp_move": "Time between positions", "cmp_reload": "Average reload", "cmp_reloads": "Reloads", "cmp_standing": "Time standing", "cmp_running": "Time moving",
          "cmp_avg_split": "Average split", "cmp_avg_transition": "Average transition", "cmp_extra": "Extra shots",
          "cmp_places": "Positions", "cmp_hf": "Hit factor so far", "cmp_pct": "Stage %"}
 MORE_IS_BETTER = {"hit_factor", "points", "points_pct", "alpha", "alpha_pct", "hits", "cmp_hf", "cmp_pct", "shots",
                   "shots_per_sec", "dmr_final", "dmr_points", "dmr_hits", "dmr_time_bonus", "dmr_left", "idpa_zeros"}
 NO_WINNER = {"shots", "shots_fired", "shots_of_total", "shots_of_min", "min_shots", "max_points",
-             "cmp_places", "run_time", "shot_time", "acdm", "hits"}
+             "cmp_places", "cmp_reloads", "run_time", "shot_time", "acdm", "hits"}
 
 
 def whole_value(c: Comparison, key: str, i: int, t: float) -> Tuple[Optional[float], str]:
@@ -387,6 +396,12 @@ def whole_value(c: Comparison, key: str, i: int, t: float) -> Tuple[Optional[flo
         v = side.shots[0] if side.shots and t >= side.shots[0] else None
     elif key in ("cmp_split", "cmp_transition", "cmp_move"):
         v = c.times(i, t)[key[4:]] if side.shots else None
+    elif key in ("cmp_reload", "cmp_reloads"):
+        q = [r["time"] for r in review.reloads(tr, c.places[i]) if side.shots[r["shot"]] <= t + 1e-9]
+        if key == "cmp_reloads":
+            v, d, unit = float(len(q)), 0, ""
+        else:
+            v = mean(q) if q else None
     elif key == "cmp_standing":
         v = c.standing(i, max(0.0, t))
     elif key == "cmp_running":
