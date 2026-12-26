@@ -13,6 +13,15 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ---
 
+## [1.44.1] - 2026-12-26 - Public beta
+
+### Added
+- **Pictures in the README** of every part of the app, each with a short description.
+
+### Fixed
+- **Ghost:** the two name tags could still cover each other when the shooters stood close. The second one now
+  slides over or under the first in good time.
+
 ## [1.44.0] - 2026-12-26 - Public beta
 
 ### Added

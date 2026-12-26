@@ -73,6 +73,15 @@ for x in np.linspace(0.3, 0.7, 401):
         tag = r
     worst = max(worst, abs(tag.y() - last) if last is not None else 0.0)
     last = tag.y()
+for dx in (0.0, 0.01, 0.04, 0.08):                      # and wherever one is over, under or beside the other
+    for y in np.linspace(0.45, 0.75, 151):
+        tag = None
+        for i, (ax, ay) in enumerate(((0.5, 0.6), (0.5 + dx, float(y)))):
+            t = Track(beep_time=0.0, trace=[(0.0, ax, ay), (5.0, ax, ay)], trace_size=0.1)
+            t.shooter.display_name = f"Skytt {i + 1}"
+            r = overlay.draw_trace(p, sty, QRectF(0, 0, 1920, 1080), t, 2.0, QColor(110, 140, 185), above=tag)
+            assert tag is None or not r.intersects(tag), f"tags on each other at {dx}, {y:.3f}"
+            tag = r
 p.end()
 print(f"two tags pass each other: at most {worst:.1f} px a step")
 assert worst < 6

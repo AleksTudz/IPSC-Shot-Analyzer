@@ -9,12 +9,132 @@ Everything runs on your own computer: no account, no upload, no internet connect
 optional online feature is fetching your results from Shoot'n Score It).
 
 [Download a build](https://github.com/AleksTudz/IPSC-Shot-Analyzer/releases/latest) ·
+[Pictures of everything](#see-it) ·
 [What changed](CHANGELOG.md) ·
 [Known issues and what's planned](https://github.com/AleksTudz/IPSC-Shot-Analyzer/issues)
 
 ![modes](https://img.shields.io/badge/modes-HUD%20%7C%20top--down%20%7C%20side--by--side-informational)
 ![python](https://img.shields.io/badge/python-3.15-blue)
 ![platform](https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-lightgrey)
+
+## See it
+
+Taken from the app. The names, matches and results are made up, and so are the shots on the drone videos, which
+have no sound.
+
+### Head-cam video with a live overlay
+
+The run timer, every shot with its split, the shot timeline, the shooter, the match and stage, and where you placed. Everything on it can be moved, restyled or switched off.
+
+<img src="docs/images/hud.jpg" width="900" alt="Head-cam video with a live overlay">
+
+### Result screen
+
+Ends the clip with the official time, points, hit factor and hits, and a breakdown of the run. The hits can be shot into the target one at a time.
+
+<img src="docs/images/result.jpg" width="900" alt="Result screen">
+
+### Top-down with a movement trace
+
+Drone or fixed-camera video. The app follows the shooter and draws the path, with a dot where each shot was fired and a name tag that goes along.
+
+<img src="docs/images/topdown.jpg" width="900" alt="Top-down with a movement trace">
+
+### Two shooters side by side
+
+Each shooter has their own video file. Both start on the beep, so you see who is where at the same moment.
+
+<img src="docs/images/side-by-side.jpg" width="900" alt="Two shooters side by side">
+
+### Ghost
+
+The same two runs in one picture. The second shooter is cut out and laid over the first, with the range lined up between the two films.
+
+<img src="docs/images/ghost.jpg" width="900" alt="Ghost">
+
+### Comparison on the video
+
+Who leads at the same place on the stage, where the time was won or lost, shots and splits per position, and a curve of the lead. Optional, and you choose the fields.
+
+<img src="docs/images/comparison.jpg" width="900" alt="Comparison on the video">
+
+### Hit factor gauge
+
+An estimate of the hit factor during the run, either the average so far or the pace right now. Speedometer, ring, bar, graph or just the number. Optional.
+
+<img src="docs/images/gauge.jpg" width="900" alt="Hit factor gauge">
+
+### The main window
+
+Video, sound wave and shot list together. Drag a marker, add or remove a shot, or step to the next bang. The score is filled in at the bottom right.
+
+<img src="docs/images/app.jpg" width="900" alt="The main window">
+
+### Review bangs
+
+Unsure whether a bang was your shot or came from the next bay? See the frames around it and answer with one key. The app learns from your answers.
+
+<img src="docs/images/bangs.jpg" width="900" alt="Review bangs">
+
+### Overlay editor
+
+Drag things where you want them on the video, change size, colours and style, add your logos and sponsors, and save it all as a theme.
+
+<img src="docs/images/editor.jpg" width="900" alt="Overlay editor">
+
+### Review a run
+
+Mark what each shot was and see splits, transitions and where the time went. Long pauses can be marked as a reload or a malfunction.
+
+<img src="docs/images/review.png" width="640" alt="Review a run">
+
+### What if
+
+What would the hit factor have been with an alpha there, faster transitions or one shot less? It also lists which change gives the most.
+
+<img src="docs/images/whatif.png" width="640" alt="What if">
+
+### Compare two runs
+
+The stage divided into the parts both shooters have in common, with the time gained or lost in each one and what it was made of.
+
+<img src="docs/images/compare.png" width="640" alt="Compare two runs">
+
+### Training log
+
+Follows you over stages and matches: what is worth training, habits that cost points, and whether you are getting better. The log stays on your computer.
+
+<img src="docs/images/overtime.png" width="640" alt="Training log">
+
+### A whole match in one film
+
+Put your stages in order, add other clips and music, trim, and export it all as one video.
+
+<img src="docs/images/match.jpg" width="760" alt="A whole match in one film">
+
+### Title card
+
+Opens the match film with a picture of your own, the name of the match and any sponsors.
+
+<img src="docs/images/title.jpg" width="900" alt="Title card">
+
+### Export
+
+Choose size and quality, trim the clip, and pick how the overlay and the result screen come in. The expected file size is shown before you start.
+
+<img src="docs/images/export-intro.jpg" width="760" alt="Export">
+
+### Upright video for Instagram
+
+9:16 with the whole picture kept, over a blurred copy of itself.
+
+<img src="docs/images/vertical.jpg" width="300" alt="Upright video for Instagram">
+
+### Results from Shoot'n Score It
+
+Paste the match link, pick shooter and stage, and time, points, hit factor and placing are filled in. No account is needed for public results.
+
+<img src="docs/images/ssi.png" width="560" alt="Results from Shoot'n Score It">
 
 ## Features
 

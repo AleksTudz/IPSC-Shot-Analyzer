@@ -1429,17 +1429,15 @@ def draw_trace(p: QPainter, sty: Style, frame_rect: QRectF, track: Track, src_t:
         # keep it on screen
         x = min(max(x, frame_rect.left() + 4 * s), frame_rect.right() - tw - 4 * s)
         if above is not None and opt.get("label_side", "auto") == "auto":
-            # Two tags on the same spot: this one goes on top of the other. It slides there as they
-            # come together, instead of jumping.
+            # Two tags on the same spot: this one goes clear of the other, over it, or under it when it
+            # belongs well below. It has slid there by the time they would touch.
             pad = 6 * s
-            side_by = min(x + tw, above.right()) - max(x, above.left()) + 1.8 * th   # in time, before they touch
-            up = y - (above.top() - th - pad)
-            if side_by > 0 and 0 < up < 2 * (th + pad):
+            side_by = min(x + tw, above.right()) - max(x, above.left()) + 1.8 * th
+            over, under = above.top() - th - pad, above.bottom() + pad
+            if side_by > 0 and over < y < under:
+                to = over if y - above.top() < 0.5 * th and over >= frame_rect.top() + 4 * s else under
                 k = min(1.0, side_by / (1.6 * th))
-                k *= min(1.0, (2 * (th + pad) - up) / (0.25 * th))   # past it quickly
-                y -= up * k * k * (3 - 2 * k)
-                if y < frame_rect.top() + 4 * s:         # no room up there: under it instead
-                    y = above.bottom() + pad
+                y += (to - y) * k * k * (3 - 2 * k)
         y = min(max(y, frame_rect.top() + 4 * s), frame_rect.bottom() - th - 4 * s)
         # a thin leader back towards the shooter, so a tag held well away still clearly belongs to
         # them without touching them

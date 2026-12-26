@@ -577,7 +577,7 @@ class SetupDialog(QDialog):
         top.addRow("Sport / rules", self.sport)
         self.layout_box = QComboBox()
         self.layout_box.addItem("Two panels next to each other", LAYOUT_PANELS)
-        self.layout_box.addItem("Ghost overlay – shooter 2 at 70 % translucency (same camera position)", LAYOUT_GHOST)
+        self.layout_box.addItem("Ghost overlay – shooter 2 laid over shooter 1 (same camera position)", LAYOUT_GHOST)
         self.layout_box.setCurrentIndex(0 if self.project.layout == LAYOUT_PANELS else 1)
         top.addRow("Side-by-side layout", self.layout_box)
         self.match_name = QLineEdit(getattr(self.project, "match_name", ""))
