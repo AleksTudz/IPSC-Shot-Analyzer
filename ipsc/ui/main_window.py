@@ -25,6 +25,7 @@ from .. import export as export_mod
 from ..export import export_video
 from ..media import FrameReader, FrameStream, envelope_ms, is_file, load_audio, load_playback_audio, probe
 from ..models import CAMERA_HUD, CAMERA_TOPDOWN, MODE_HUD, MODE_SBS, Project, camera_of
+from ..naming import video_name
 from ..overlay import Composer, compose_edit_view
 from .audio import AudioPlayback
 from .grabber import FrameGrabber
@@ -2415,12 +2416,10 @@ class MainWindow(QMainWindow):
             return
         self._edit(lambda t: None, refresh=False, manual=False)      # undo point
         self.project.export = dlg.ex                                 # remember the choice
-        name = "_vs_".join(t.shooter.name().replace(".", "").replace(" ", "_") for t in self.project.tracks[:n])
         base = os.path.dirname(self.project.tracks[0].video_path)
         comp = Composer(self.project, self.infos[:n])
-        suffix = f"_{comp.H}p" if comp.H else ""
         f, _ = QFileDialog.getSaveFileName(self, "Export video",
-                                           os.path.join(base, f"{name}_analysis{suffix}.mp4"),
+                                           os.path.join(base, video_name(self.project, n, comp.H)),
                                            "MP4 video (*.mp4)")
         if not f:
             return

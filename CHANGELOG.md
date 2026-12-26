@@ -13,6 +13,15 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ---
 
+## [1.40.5] - 2026-12-26 - Public beta
+
+### Changed
+- **Exported videos are named shooter-match-stage**, with the resolution last, for example
+  `A.Andersson-Arctic_Open-stage3-1080p.mp4`. Anything not filled in is left out, and a stage without a
+  number goes by its name. It is a suggestion, as before: change it in the save dialog if you like.
+
+---
+
 ## [1.40.4] - 2026-12-25 - Public beta
 
 ### Fixed

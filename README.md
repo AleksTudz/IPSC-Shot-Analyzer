@@ -667,8 +667,9 @@ pieces yourself:
   when something at the other end has a limit.
 * The dialog shows the output dimensions, the length, and what the file is likely to weigh, and updates as you
   change the settings. Changing anything by hand switches the preset to *Custom*.
-* The filename gets the height appended (`..._analysis_1080p.mp4`), so exporting the same stage for YouTube
-  and for a chat app doesn't overwrite the first file.
+* The file is called shooter-match-stage, with the height last: `A.Andersson-Arctic_Open-stage3-1080p.mp4`.
+  Exporting the same stage for YouTube and for a chat app doesn't overwrite the first file. Anything not filled
+  in is left out, and a stage without a number goes by its name.
 
 **How close the estimates are.** A target size is met or slightly undershot - measured at 83-100 % of the
 target, never over, because a still result screen uses fewer bits than the encoder budgeted for it. The
