@@ -13,6 +13,8 @@ from typing import List, Optional, Sequence, Tuple
 from . import scoring
 
 LOW, HIGH = 0.50, 0.85      # of what the scale is measured against: red below, green above
+FADE_S = 1.0                # how fast the pace forgets a hit
+LAND_S = 0.7                # and how long it takes to settle on the result after the last shot
 SLOW_S = 0.18               # how long a needle takes to get there
 
 
@@ -51,8 +53,9 @@ class Run:
         self.shots = track.rel_shots()
         self.end = self.shots[-1] if self.shots else 0.0
         self.final = track.hit_factor()
+        self.values = spread(sh, len(self.shots))
         self.points, total = [], 0.0
-        for v in spread(sh, len(self.shots)):
+        for v in self.values:
             total += v
             self.points.append(total)
         # the RO's timer and the film differ a little; it has to come out on the official time
@@ -80,6 +83,25 @@ class Run:
         return bool(i) and t - self.shots[i - 1] < 0.35 and self.points[i - 1] > (self.points[i - 2] if i > 1 else 0.0)
 
 
+class Pace(Run):
+    """The pace right now: every hit lifts it at once, and it sinks for as long as nothing is hit.
+
+    Each hit is spread out over the time after it, fading by the second. So its average over the
+    run is the hit factor, which is also where it settles after the last shot.
+    """
+
+    def raw(self, t: float) -> float:
+        last = bisect_right(self.shots, t + 1e-9)
+        return sum(v * math.exp((q - t) / FADE_S) for q, v in zip(self.shots[:last], self.values)) / FADE_S / self.k
+
+    def smooth(self, t: float) -> float:
+        n = 9
+        v = max(0.0, sum(self.raw(t - SLOW_S * i / (n - 1)) for i in range(n)) / n)
+        a = min(1.0, max(0.0, (t - self.end - 0.15) / LAND_S))
+        a = a * a * (3 - 2 * a)
+        return v * (1 - a) + self.final * a
+
+
 def measure(runs: Sequence[Run]) -> float:
     """What good means here: the stage winner if known, otherwise the best of those on screen."""
     won = [float(getattr(r.track.shooter, "stage_best_hf", 0.0) or 0.0) for r in runs]
@@ -90,13 +112,16 @@ def scale(runs: Sequence[Run]) -> Tuple[float, float, float]:
     """(top of the scale, step between its figures, what red and green are measured against)."""
     ref = measure(runs) or 1.0
     # The very first shots are divided by next to no time and can go sky high. They may hit the end.
-    peaks = [r.at(s) for r in runs for s in r.shots[3:]]
-    need = min(max([ref * 1.3] + peaks), ref * 2.0)
+    if any(isinstance(r, Pace) for r in runs):
+        # a needle follows every string, and the fastest one should still fit
+        need = min(max([ref * 1.3] + [r.smooth(s + SLOW_S) for r in runs for s in r.shots]), ref * 3.0)
+    else:
+        need = min(max([ref * 1.3] + [r.at(s) for r in runs for s in r.shots[3:]]), ref * 2.0)
     step = next((s for s in (0.25, 0.5, 1.0, 2.0, 5.0, 10.0, 20.0, 50.0) if need / s <= 8), 100.0)
     half = step / 2
     return math.ceil(need / half - 1e-9) * half, step, ref
 
 
-def run_of(track) -> Optional[Run]:
-    r = Run(track)
+def run_of(track, pace: bool = False) -> Optional[Run]:
+    r = (Pace if pace else Run)(track)
     return r if r.known else None

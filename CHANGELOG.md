@@ -13,6 +13,17 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ---
 
+## [1.42.0] - 2026-12-26 - Public beta
+
+### Added
+- **The hit factor gauge can show the pace.** *Pace now* goes up at every hit, sinks while you move, and settles
+  on your hit factor after the last shot. A white mark shows where that is. Averaged over the run, the pace is
+  exactly the hit factor. It works in all five styles, and the graph also draws the hit factor so far as a
+  dashed line. Choose it under *Shows* on the gauge in the overlay editor. *Average so far* is still the
+  standard, and the gauge itself is still off until you tick it.
+
+---
+
 ## [1.41.0] - 2026-12-26 - Public beta
 
 ### Added

@@ -517,6 +517,10 @@ jumps at every hit and sinks while no new points come in.
 
 * **Turn it on** - tick *Hit factor gauge* in the overlay editor. Move, scale and colour it like any other
   element, and pick a *Style*: speedometer, ring, bar, graph over the run, or number only.
+* **Average so far or pace now** - under *Shows*. The average is all points so far over all time so far, and
+  moves less and less as the run goes on. The pace goes up at every hit, sinks while you move, and settles on
+  your hit factor after the last shot. The white mark is your hit factor, and in the graph the dashed line is
+  the average. With *Number only* the number itself is the pace.
 * **What it needs** - shots, and hits or points. It is drawn only in sports scored by hit factor.
 * **It is an estimate on the way.** Only the totals are known, so the hits, misses, no-shoots and procedurals are
   spread evenly over the shots, the same way every time. At the last shot it is exactly your hit factor, with

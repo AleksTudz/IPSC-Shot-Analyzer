@@ -38,7 +38,9 @@ class _Draw:
         self.top, self.step, self.ref = scale
         self.v, self.pos = run.at(rc.tau), run.smooth(rc.tau)
         self.color = heat(self.pos, self.ref)
-        self.cap = el.params.get("label") or "HIT FACTOR"
+        self.pace = isinstance(run, hitfactor.Pace)
+        style = el.params.get("style")
+        self.cap = el.params.get("label") or ("PACE NOW" if self.pace and style == "number" else "HIT FACTOR")
         self.show_points = el.params.get("points", True)
         self.zones = [(0.0, hitfactor.LOW * self.ref / self.top, RED),
                       (hitfactor.LOW * self.ref / self.top, hitfactor.HIGH * self.ref / self.top, YELLOW),
@@ -92,6 +94,9 @@ class _Draw:
         p.drawEllipse(c, 8 * s, 8 * s)
         self.number(c.x(), self.y + 168 * s, 50)
         self.points(self.y + 232 * s)
+        if self.pace:
+            p.setPen(QPen(QColor(255, 255, 255), 4 * s, Qt.SolidLine, Qt.FlatCap))
+            p.drawLine(at(self.part(self.run.final), r - 9 * s), at(self.part(self.run.final), r + 12 * s))
 
     def ring(self):
         p, s, c, r = self.p, self.s, QPointF(self.x + self.w / 2, self.y + self.h / 2), 96 * self.s
@@ -102,6 +107,11 @@ class _Draw:
         if self.pos > 0:
             p.setPen(QPen(self.color, 16 * s, Qt.SolidLine, Qt.RoundCap))
             p.drawArc(box, 90 * 16, int(-self.part(self.pos) * 360 * 16))
+        if self.pace:
+            a = math.radians(90 - self.part(self.run.final) * 360)
+            d = QPointF(math.cos(a), -math.sin(a))
+            p.setPen(QPen(QColor(255, 255, 255), 4 * s, Qt.SolidLine, Qt.FlatCap))
+            p.drawLine(c + d * (r - 11 * s), c + d * (r + 11 * s))
         self.text(c.x(), self.y + 76 * s, self.cap, 14, max_w=140 * s)
         self.number(c.x(), self.y + 92 * s, 52)
         self.points(self.y + 156 * s, 14)
@@ -113,6 +123,9 @@ class _Draw:
         left, wide, ty = x + 18 * s, w - 36 * s, y + 70 * s
         for a, b, col in self.zones:
             p.fillRect(QRectF(left + a * wide + s, ty, (b - a) * wide - 2 * s, 9 * s), col)
+        if self.pace:
+            p.fillRect(QRectF(left + self.part(self.run.final) * wide - 2 * s, ty - 7 * s, 4 * s, 20 * s),
+                       QColor(255, 255, 255))
         m = left + self.part(self.pos) * wide
         p.setPen(QPen(QColor(0, 0, 0, 170), 1.5 * s))
         p.setBrush(QColor(255, 255, 255))
@@ -137,7 +150,7 @@ class _Draw:
         times = sorted({i * fine for i in range(1, int(now / fine) + 1)}
                        | {q for shot in run.shots for q in (shot - 1e-4, shot) if 0 < q <= now} | {now})
         for t in times:
-            line.lineTo(at(t, run.at(t)))
+            line.lineTo(at(t, run.smooth(t) if self.pace else run.at(t)))
         col = QLinearGradient(0, a.top(), 0, a.bottom())
         for i in range(17):
             col.setColorAt(i / 16, heat((1 - i / 16) * self.top, self.ref))
@@ -151,13 +164,22 @@ class _Draw:
         p.setBrush(Qt.NoBrush)
         p.setPen(QPen(QBrush(col), 3.4 * s, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
         p.drawPath(line)
+        if self.pace and now > run.shots[0]:             # and the hit factor so far, to read it against
+            mean = QPainterPath(at(run.shots[0], run.at(run.shots[0])))
+            for t in times:
+                if t > run.shots[0]:
+                    mean.lineTo(at(t, run.at(t)))
+            p.setPen(QPen(QColor(255, 255, 255, 220), 2.2 * s, Qt.DashLine, Qt.FlatCap))
+            p.drawPath(mean)
         p.setPen(Qt.NoPen)
         p.setBrush(QColor(255, 255, 255))
-        p.drawEllipse(at(now, self.v), 5 * s, 5 * s)
+        p.drawEllipse(at(now, self.pos if self.pace else self.v), 5 * s, 5 * s)
 
     def figure(self):
         p, s = self.p, self.s
         self.text(self.x + 44 * s, self.y + 10 * s, self.cap, 15, Qt.AlignLeft, max_w=self.w * 0.7)
+        if self.pace:
+            self.v = self.pos
         self.number(self.x + 20 * s, self.y + 28 * s, 60, Qt.AlignLeft)
         if self.v > 0 and self.t < self.run.end:
             up = self.run.rising(self.t)
@@ -169,7 +191,8 @@ class _Draw:
 
 def draw(p, rc, el, s, x=None, y=None):
     """Nothing at all in sports without a hit factor, or before there are hits or points to show."""
-    run = hitfactor.run_of(rc.track) if scoring.is_hit_factor(rc.sport) else None
+    pace = el.params.get("shows") == "pace"
+    run = hitfactor.run_of(rc.track, pace) if scoring.is_hit_factor(rc.sport) else None
     if run is None:
         return 0.0, 0.0
     style = el.params.get("style", "speedometer")
@@ -180,7 +203,7 @@ def draw(p, rc, el, s, x=None, y=None):
     if el.params.get("background", True):
         rc.sty.fill(p, x, y, w, h, rc.sty.col("panel"))
     # two shooters are read against each other, so they share a scale
-    both = [r for r in (hitfactor.run_of(t) for t in (rc.tracks or [rc.track])) if r] or [run]
+    both = [r for r in (hitfactor.run_of(t, pace) for t in (rc.tracks or [rc.track])) if r] or [run]
     d = _Draw(p, rc, el, s, x, y, w, h, run, hitfactor.scale(both))
     p.save()
     getattr(d, "figure" if style == "number" else style)()

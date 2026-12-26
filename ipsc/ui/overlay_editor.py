@@ -16,8 +16,8 @@ from PySide6.QtWidgets import (QAbstractItemView, QCheckBox, QColorDialog, QComb
 from .. import scoring
 from ..learn import data_dir
 from ..overlay import Composer, compose_edit_view
-from ..theme import (DEFAULT_COLORS, ELEMENT_KINDS, GAUGE_STYLES, SHAPES, TARGETS, Asset, Element, Theme,
-                     default_elements, default_theme)
+from ..theme import (DEFAULT_COLORS, ELEMENT_KINDS, GAUGE_SHOWS, GAUGE_STYLES, SHAPES, TARGETS, Asset, Element,
+                     Theme, default_elements, default_theme)
 
 IMAGE_FILTER = "Images (*.png *.jpg *.jpeg *.svg *.webp *.bmp)"
 COLOR_LABELS = {
@@ -668,10 +668,13 @@ class OverlayEditor(QDialog):
             f.addRow("Accent", color_pick("accent", "shooter"))
         elif k == "hf_gauge":
             f.addRow("Style", combo(list(GAUGE_STYLES.items()), P.get("style", "speedometer"), setp("style")))
+            f.addRow("Shows", combo(list(GAUGE_SHOWS.items()), P.get("shows", "average"), setp("shows")))
             f.addRow("Label", line(P.get("label", ""), setp("label")))
             f.addRow(check(P.get("points", True), setp("points"), "Show points so far (speedometer and ring)"))
             f.addRow(check(P.get("background", True), setp("background"), "Background panel"))
-            note = QLabel("<small>Points so far divided by time so far. Which shot hit what isn't known, so the "
+            note = QLabel("<small><b>Average so far</b> is all points so far divided by all time so far.<br>"
+                          "<b>Pace now</b> goes up at every hit, sinks while you move, and settles on your hit "
+                          "factor after the last shot. The white mark is your hit factor.<br>Which shot hit what isn't known, so the "
                           "hits and penalties you entered are spread over the shots: an estimate on the way, and "
                           "exactly your hit factor at the last shot.<br>Shown once the stage has shots and hits, "
                           "in sports scored by hit factor.</small>")

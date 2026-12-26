@@ -35,6 +35,7 @@ ELEMENT_KINDS = {
 }
 GAUGE_STYLES = {"speedometer": "Speedometer", "ring": "Ring", "bar": "Bar", "graph": "Graph over the run",
                 "number": "Number only"}
+GAUGE_SHOWS = {"average": "Average so far", "pace": "Pace now"}
 
 LAYOUT_VERSION = 3       # bump when default_elements gains something old files should get
 

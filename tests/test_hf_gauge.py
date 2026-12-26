@@ -12,7 +12,7 @@ from ipsc import hitfactor, overlay, scoring
 from ipsc.media import VideoInfo
 from ipsc.models import Project, Shooter, Track
 from ipsc.ssi_public import PublicRow, best_hit_factor
-from ipsc.theme import GAUGE_STYLES, Theme
+from ipsc.theme import GAUGE_SHOWS, GAUGE_STYLES, Theme
 
 app = QApplication.instance() or QApplication([])
 
@@ -48,6 +48,22 @@ assert sorted(pts) == sorted([5.0] * 16 + [3.0] * 4 + [1.0] + [-10.0]), pts
 assert 4 < pts.index(-10.0) < 20, "a penalty comes during the run"
 assert r.at(r.shots[4]) > r.at(r.shots[4] + 0.4), "falls while nothing is hit"
 assert hitfactor.spread(run(24, alpha=22).shooter, 24).count(0.0) == 2, "make-up shots bring nothing"
+
+# --- the pace: up at every hit, down while moving, its mean is the hit factor, and it settles there
+q = run(alpha=15, charlie=3, n=18, official_time=11.3)
+q.set_shots([2.0 + x for x in (2.08, 2.37, 2.55, 3.16, 4.06, 4.24, 4.47, 4.98, 5.19, 5.45, 7.55, 8.01, 8.37, 9.11,
+                               9.31, 9.92, 10.3, 10.49)])
+pace = hitfactor.Pace(q)
+assert pace.smooth(1.0) == 0 and all(pace.smooth(x + 0.17) > pace.smooth(x) for x in pace.shots)
+assert pace.smooth(7.5) < 0.3 * pace.smooth(5.6), "it sinks on the way to the next position"
+assert abs(pace.smooth(pace.end + 1) - q.hit_factor()) < 1e-9
+mean = sum(pace.raw(i / 200) for i in range(200 * 25)) / 200 / pace.end
+assert abs(mean / q.hit_factor() - 1) < 0.01, (mean, q.hit_factor())
+top = hitfactor.scale([pace])[0]
+assert top >= max(pace.smooth(i / 50) for i in range(700)) * 0.97 and top > hitfactor.scale([hitfactor.Run(q)])[0]
+early = run(alpha=1, n=1)
+early.set_shots([2.3])
+assert hitfactor.Run(early).at(0.29) == 0 and hitfactor.Pace(early).smooth(0.4) < 5, "one early hit is no 17"
 
 # --- the scale follows the stage
 for k in (0.3, 1, 3):
@@ -94,11 +110,13 @@ def differs(pr, tau):
 
 
 seen = set()
-for style in GAUGE_STYLES:
-    g.params["style"] = style
-    seen.add(tuple(differs(pr, tau) for tau in (-0.5, 5.0, r.end + 0.1)))
-    assert all(v > 1000 for v in next(iter(seen)))
-assert len(seen) == len(GAUGE_STYLES), "two styles look the same"
+assert "shows" not in g.params, "the average is the standard"
+for shows in GAUGE_SHOWS:
+    for style in GAUGE_STYLES:
+        g.params.update(style=style, shows=shows)
+        assert all(differs(pr, tau) > 1000 for tau in (-0.5, 5.0, r.end + 0.1))
+        seen.add(shot(pr, 5.0).tobytes())
+assert len(seen) == len(GAUGE_STYLES) * len(GAUGE_SHOWS), "two look the same"
 two = Project(mode="sbs", layout="panels", tracks=[t, run(alpha=20, charlie=2)])
 next(e for e in two.theme.elements if e.kind == "hf_gauge").enabled = True
 assert differs(two, 5.0) > 1000
