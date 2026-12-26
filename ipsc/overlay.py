@@ -25,9 +25,9 @@ from . import autofind, brand, follow, scoring
 from .models import (CAMERA_TOPDOWN, LAYOUT_GHOST, MODE_HUD, MODE_SBS, MODE_TOPDOWN, Project, Track,
                      camera_of)
 from . import intro as intro_fx
-from . import retro
+from . import compare, retro
 from .targets import draw_target, target_ratio, zone_legend
-from .theme import Element, Theme
+from .theme import COMPARE_KINDS, Element, Theme
 
 FONT_DIR = Path(__file__).resolve().parent / "fonts"
 _bundled_family: Optional[str] = None
@@ -340,6 +340,7 @@ class RC:
         self.tracks = list(tracks)
         self.match_name, self.stage_no = match_name or "", stage_no or ""
         self.intro = ("none", 1.0)        # (effect, 0..1 progress) for the elements along the top
+        self.cmp = None                   # the two shooters compared (compare.py), when there are two
         self.gap: Optional[QRectF] = None  # side by side: where the gap box stands, to keep clear of it
         self.split_anim = ("none", 1.0)   # ditto for a split that has just joined the list
 
@@ -951,11 +952,19 @@ def el_hf_gauge(p, rc: RC, el: Element, s: float, x=None, y=None):
     return gauges.draw(p, rc, el, s, x, y)
 
 
+def _el_compare(name):
+    def draw(p, rc: RC, el: Element, s: float, x=None, y=None):
+        from . import compare_draw
+        return getattr(compare_draw, name)(p, rc, el, s, x, y)
+    return draw
+
+
 RENDERERS = {"name_plate": el_name_plate, "clock": el_clock, "shot_timeline": el_shot_timeline,
              "match_name": el_match_name, "stage_name": el_stage_name, "placement": el_placement,
              "splits_list": el_splits_list, "stats_bar": el_stats_bar, "metric": el_metric, "text": el_text,
              "logo": el_logo, "sponsors": el_sponsors, "shape": el_shape, "gap": el_gap,
-             "hf_gauge": el_hf_gauge}
+             "hf_gauge": el_hf_gauge,
+             **{f"cmp_{q}": _el_compare(q) for q in ("shots", "lead", "parts", "fields", "curve")}}
 
 
 class _ElStyle:
@@ -1077,6 +1086,7 @@ def _anchor_row(rc: RC, live: List[Element], rects: dict, scales: dict, base: fl
 # Elements that never take part in an animation that moves the whole element. A panel that
 # fills up during the run has to stay where it is, or every new entry drags the box with it.
 STILL_KINDS = ("splits_list",)
+FRAME_KINDS = ("gap", *COMPARE_KINDS)            # one for the whole picture, not one for each shooter
 
 
 def _make_room(rc: RC, live: List[Element], rects: dict, scales: dict, base: float) -> List[Element]:
@@ -1131,7 +1141,7 @@ def _make_room(rc: RC, live: List[Element], rects: dict, scales: dict, base: flo
 def draw_elements(p: QPainter, rc: RC, elements: List[Element], hits=None, selected=None, frame_level=False):
     base = scale_for(rc.region) * rc.sty.t.scale
     live = [el for el in elements
-            if el.enabled and el.kind in RENDERERS and (el.kind == "gap") == frame_level]
+            if el.enabled and el.kind in RENDERERS and (el.kind in FRAME_KINDS) == frame_level]
     rects, scales = {}, {}
     for el in live:
         scales[el.id] = base * (el.scale if el.kind not in ("shape",) else 1.0)
@@ -2184,6 +2194,21 @@ class Composer:
         from .register import cached
         return cached(self.pr.tracks[0].video_path, self.pr.tracks[1].video_path)
 
+    def comparison(self):
+        """The two shooters compared, or None. Worked out again only when something it rests on changes."""
+        if self.pr.mode != MODE_SBS or len(self.pr.tracks) < 2:
+            return None
+        a, b = self.pr.tracks[:2]
+        al = self.alignment()
+        key = (id(al), *[(t.beep_time, t.stop_time, tuple(t.shots), len(t.trace_full), len(t.trace), t.trace[-1:],
+                          tuple(t.trace_stops), t.trace_size, tuple(map(tuple, t.shot_marks)), t.place_by_hand,
+                          tuple(t.place_starts), tuple(t.place_needs), t.shooter.score, t.shooter.official_time,
+                          t.shooter.dq, t.shooter.stage_best_hf) for t in (a, b)])
+        if getattr(self, "_cmp_key", None) != key:
+            mapped = self._ghost_track(b) if al is not None and (b.trace or b.trace_full) else None
+            self._cmp_key, self._cmp = key, compare.of(self.pr, mapped)
+        return self._cmp
+
     def _ghost_track(self, t2: Track) -> Track:
         """Shooter 2's trace mapped onto video 1's bay (same moment of the run in both videos)."""
         al = self.alignment()
@@ -2369,6 +2394,7 @@ class Composer:
             whole = QRectF(0, 0, W, H)
             gap_box = element_rect(RC(sty, tracks[0], 0, tau, pr.sport, pr.stage_name, ex.pulse_ms, whole, tracks),
                                    gap_el, scale_for(whole) * sty.t.scale * gap_el.scale)
+        both = self.comparison() if any(e.enabled and e.kind.startswith("cmp_") for e in els) else None
         for i, (t, reg) in enumerate(zip(tracks, self.regions(W, H, scale))):
             rc = RC(sty, t, i, tau, pr.sport, pr.stage_name, ex.pulse_ms, reg, tracks,
                     min_shots=getattr(pr, "min_shots", 0),
@@ -2380,7 +2406,7 @@ class Composer:
                 age = (tau - rc.st.last) * 1000
                 if 0 <= age < max(1, ex.pulse_ms):
                     rc.split_anim = (ex.intro_hud, age / max(1, ex.pulse_ms))
-            rc.gap = gap_box
+            rc.gap, rc.cmp = gap_box, both
             draw_elements(p, rc, els, hits, selected)
         if pr.mode == MODE_SBS and len(tracks) == 2:
             rc = RC(sty, tracks[0], 0, tau, pr.sport, pr.stage_name, ex.pulse_ms, QRectF(0, 0, W, H), tracks,
@@ -2388,7 +2414,7 @@ class Composer:
                     match_name=getattr(pr, "match_name", ""), stage_no=getattr(pr, "stage_no", ""),
                     dmr_limit=getattr(pr, "dmr_time_limit", 0.0),
                     dmr_factor=getattr(pr, "dmr_time_factor", 1.0))
-            rc.intro = (ex.intro_hud, intro_prog)
+            rc.intro, rc.cmp = (ex.intro_hud, intro_prog), both
             draw_elements(p, rc, els, hits, selected, frame_level=True)
 
 

@@ -13,11 +13,11 @@ from PySide6.QtWidgets import (QAbstractItemView, QCheckBox, QColorDialog, QComb
                                QListWidget, QListWidgetItem, QMenu, QMessageBox, QPushButton, QScrollArea,
                                QSlider, QSpinBox, QSplitter, QTabWidget, QVBoxLayout, QWidget)
 
-from .. import scoring
+from .. import compare, scoring
 from ..learn import data_dir
 from ..overlay import Composer, compose_edit_view
-from ..theme import (DEFAULT_COLORS, ELEMENT_KINDS, GAUGE_SHOWS, GAUGE_STYLES, SHAPES, TARGETS, Asset, Element,
-                     Theme, default_elements, default_theme)
+from ..theme import (CMP_FIELDS, COMPARE_KINDS, DEFAULT_COLORS, ELEMENT_KINDS, GAUGE_SHOWS, GAUGE_STYLES,
+                     PART_FIELDS, SHAPES, TARGETS, Asset, Element, Theme, comparison_elements, default_elements, default_theme)
 
 IMAGE_FILTER = "Images (*.png *.jpg *.jpeg *.svg *.webp *.bmp)"
 COLOR_LABELS = {
@@ -407,7 +407,17 @@ class OverlayEditor(QDialog):
         row = QHBoxLayout()
         add = QPushButton("Add ▾")
         menu = QMenu(add)
+        both = None
         for k, label in ELEMENT_KINDS.items():
+            if k in COMPARE_KINDS:
+                if self.pr.mode != "sbs":
+                    continue
+                if both is None:
+                    both = menu.addMenu("Comparison between shooters")
+                    both.addAction("All of it, laid out", self.add_comparison)
+                    both.addSeparator()
+                both.addAction(label.partition(": ")[2].capitalize(), lambda k=k: self.add_element(k))
+                continue
             menu.addAction(label, lambda k=k: self.add_element(k))
         add.setMenu(menu)
         for b in (add,):
@@ -483,11 +493,44 @@ class OverlayEditor(QDialog):
             "stats_bar": dict(params={"slots": ["shots", "shot_time", "split"]}, x=0.5, y=0.6, align="center"),
             "hf_gauge": dict(params={"style": "speedometer"}, x=0.986, y=0.16, align="right"),
         }.get(kind, dict(x=0.4, y=0.4))
-        el = Element(kind, **defaults)
+        ready = next((e for e in comparison_elements() if e.kind == kind), None)
+        el = ready or Element(kind, **defaults)
+        if kind == "cmp_shots" and self.pr.mode != "sbs":        # clear of the hands and the bottom bar
+            el.x, el.y, el.params["w"] = 0.023, 0.70, 0.55
         self.theme.elements.append(el)
         self.sel = el.id
         self._fill_element_list()
+        if kind in COMPARE_KINDS:
+            self._line_up()
         self.preview.request()
+
+    def add_comparison(self):
+        """All the comparison elements at once. What stands where they go is unticked, not removed."""
+        for e in self.theme.elements:
+            if e.kind in ("splits_list", "stats_bar", "gap", "match_name", "stage_name", "placement", "sponsors", "hf_gauge") \
+                    or e.kind == "cmp_shots" or e.kind in COMPARE_KINDS:
+                e.enabled = False
+        new = comparison_elements()
+        self.theme.elements += new
+        self.sel = new[0].id
+        self._fill_element_list()
+        self._line_up()
+        self.preview.request()
+
+    def _line_up(self):
+        """Comparing places needs the two bays lined up; the main window does that in the background."""
+        main = self.parent()
+        if hasattr(main, "_ensure_alignment"):
+            main._ensure_alignment(asked=True)
+            self._waiting = QTimer(self)
+            self._waiting.setInterval(500)
+            self._waiting.timeout.connect(self._lined_up)
+            self._waiting.start()
+
+    def _lined_up(self):
+        if not self.parent().aligning():
+            self._waiting.stop()
+            self.preview.request()
 
     def dup_element(self):
         el = self.element(self.sel)
@@ -680,6 +723,8 @@ class OverlayEditor(QDialog):
                           "in sports scored by hit factor.</small>")
             note.setWordWrap(True)
             f.addRow(note)
+        elif k.startswith("cmp_"):
+            self._compare_props(f, k, P, setp, check, combo, line, ispin, dspin)
         elif k == "text":
             le = line(P.get("text", ""), setp("text"))
             le.setToolTip("Use {name}, {club}, {division}, {stage}, {hit_factor}, {run_time} … any metric key")
@@ -739,6 +784,83 @@ class OverlayEditor(QDialog):
             f.addRow(check(P.get("brackets", True), setp("brackets"), "Corner brackets"))
         lay.addWidget(box)
         box.show()
+
+    def _compare_props(self, f, k, P, setp, check, combo, line, ispin, dspin):
+        def several(title, items, key, standard):
+            """A tick for each thing to show. The order is the order they are listed in."""
+            f.addRow(QLabel(f"<b>{title}</b>"))
+            now = list(P.get(key, standard))
+            for q, name in items:
+                def on(v, q=q):
+                    cur = set(P.get(key, standard))
+                    (cur.add if v else cur.discard)(q)
+                    P[key] = [i for i, _ in items if i in cur]
+                f.addRow(check(q in now, on, name))
+
+        if k != "cmp_lead":
+            ready = next(e for e in comparison_elements() if e.kind == k)
+            self._geo["w"] = dspin(P.get("w", ready.params["w"]), 0.05, 1, 0.01, setp("w"))
+            f.addRow("Width (part of screen)", self._geo["w"])
+        if k == "cmp_lead":
+            f.addRow("Label (empty = none)", line(P.get("label", "LEADS NOW"), setp("label")))
+            f.addRow("Line below (empty = none)", line(P.get("sub", "at the same place on the stage"), setp("sub")))
+            f.addRow(check(P.get("name", True), setp("name"), "Show the shooter's name"))
+            f.addRow("Decimals", ispin(P.get("decimals", 2), 1, 3, setp("decimals")))
+        elif k == "cmp_parts":
+            f.addRow("Title", line(P.get("title", "WHERE THE TIME GOES"), setp("title")))
+            several("Parts of the stage", [("start", "The start"), ("move", "Moving between positions"),
+                                           ("place", "Each position")], "show", ["start", "move", "place"])
+            several("Under each position", list(compare.FIELDS.items()), "fields", PART_FIELDS)
+            f.addRow(QLabel("<b>Also</b>"))
+            f.addRow(check(P.get("gain", True), setp("gain"), "What the first shooter gains"))
+            f.addRow("Heading for the gain", line(P.get("gain_label", "GAIN"), setp("gain_label")))
+            f.addRow(check(P.get("total", True), setp("total"), "The total at the bottom"))
+        elif k == "cmp_fields":
+            f.addRow("Title", line(P.get("title", "SIDE BY SIDE"), setp("title")))
+            f.addRow(check(P.get("mark", True), setp("mark"), "Mark the better figure in green"))
+            slots = [q for q in P.get("slots", CMP_FIELDS) if q]
+            for i in range(12):
+                cb = QComboBox()
+                cb.addItem("(empty)", "")
+                for key, name in compare.WHOLE.items():
+                    cb.addItem(name, key)
+                cb.insertSeparator(cb.count())
+                for m in scoring.metrics_for(self.pr.sport):
+                    cb.addItem(f"{m.label.capitalize()}  ({m.group})", m.key)
+                cb.setCurrentIndex(max(0, cb.findData(slots[i] if i < len(slots) else "")))
+
+                def on(_, i=i, cb=cb):
+                    cur = [q for q in P.get("slots", CMP_FIELDS) if q]
+                    if i < len(cur):
+                        cur[i] = cb.currentData()
+                    else:
+                        cur.append(cb.currentData())
+                    P["slots"] = [q for q in cur if q]
+                    self.changed()
+                    QTimer.singleShot(0, self._build_props)       # the lines below move up or down
+                cb.currentIndexChanged.connect(on)
+                f.addRow(f"Line {i + 1}", cb)
+                if i >= len(slots):                              # one empty line to add the next in
+                    break
+        elif k == "cmp_curve":
+            self._geo["h"] = dspin(P.get("h", 0.20), 0.05, 1, 0.01, setp("h"))
+            f.addRow("Height (part of screen)", self._geo["h"])
+            f.addRow("Title (empty = none)", line(P.get("title", "LEAD THROUGH THE STAGE"), setp("title")))
+            f.addRow(check(P.get("parts", True), setp("parts"), "Lines where one part ends"))
+        elif k == "cmp_shots":
+            f.addRow("Each shot shows", combo([("splits", "The time before it"), ("dots", "A dot"), ("none", "Nothing, just the count")],
+                                              P.get("boxes", "splits"), setp("boxes")))
+            f.addRow("Positions", combo([("all", "All"), ("current", "Only the one they are in")], P.get("rows", "all"),
+                                        setp("rows")))
+            f.addRow(check(P.get("needed", True), setp("needed"), "Shots needed, and extra shots"))
+            f.addRow(check(P.get("kinds", True), setp("kinds"), "What each shot was, if marked under Analysis"))
+        f.addRow(check(P.get("background", True), setp("background"), "Background panel"))
+        note = QLabel("<small>" + (
+            "Positions, shots needed and what each shot was are set under Analysis (Ctrl+J)." if k == "cmp_shots" else
+            "Needs a beep for both shooters, and either a trace from above or shots for both. More is set under Analysis (Ctrl+J).")
+            + "</small>")
+        note.setWordWrap(True)
+        f.addRow(note)
 
     # ------------------------------------------------------------------ style tab
     def _style_tab(self):

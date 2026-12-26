@@ -72,6 +72,7 @@ class Shooter:
     stage_place_of: int = 0         # out of how many in that division
     combined_place: int = 0         # placing on this stage, combined across divisions
     combined_place_of: int = 0
+    stage_field: List[float] = field(default_factory=list)   # the others' hit factors in their division
     stage_best_hf: float = 0.0      # the winning hit factor in their division, for the gauge's scale
     official_time: float = 0.0      # time on the RO's shot timer (0 = not entered)
     rounds_fired: int = 0           # shots actually fired on the stage (0 = not entered)
@@ -142,6 +143,13 @@ class Track:
     def clear_trace(self) -> None:
         self.trace, self.trace_full, self.trace_stops, self.trace_by = [], [], [], ""
 
+    # Going through the run afterwards (review.py): what each shot was, as [time, kind], and how the
+    # run divides into positions.
+    shot_marks: List[list] = field(default_factory=list)
+    place_by_hand: bool = False          # the user has divided it; otherwise it is worked out
+    place_starts: List[float] = field(default_factory=list)   # the first shot of each position
+    place_needs: List[int] = field(default_factory=list)      # shots each position takes, 0 = not said
+    what_ifs: List[dict] = field(default_factory=list)        # saved what-if runs
     rejected: List[float] = field(default_factory=list)   # loud bangs ignored: no gun recoil (HUD)
     gun_roi: Optional[Tuple[float, float, float, float]] = None   # where the gun is in a HUD frame
     camera: str = ""                      # "hud" or "topdown"; "" = follow the stage's own type

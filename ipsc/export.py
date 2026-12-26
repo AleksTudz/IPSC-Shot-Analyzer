@@ -14,8 +14,9 @@ import numpy as np
 from . import outputs, retro, vertical
 from . import applog
 from .media import FrameReader, _popen_kwargs, ffmpeg_exe, probe
-from .models import Project
+from .models import CAMERA_TOPDOWN, Project, camera_of
 from .overlay import Composer, qimage_to_rgb
+from .theme import COMPARE_KINDS
 
 
 def has_audio(path: str) -> bool:
@@ -135,7 +136,9 @@ def export_video(project: Project, out_path: str, progress: Optional[Callable[[f
         if t.beep_time is None:
             raise ValueError(f"{t.shooter.name()}: start beep is not set")
     infos = [probe(t.video_path) for t in tracks]
-    if project.mode == "sbs" and project.layout == "ghost" and n == 2:
+    if project.mode == "sbs" and n == 2 and (project.layout == "ghost" or (
+            any(e.enabled and e.kind in COMPARE_KINDS for e in project.theme.elements)
+            and all(camera_of(project, t) == CAMERA_TOPDOWN for t in tracks))):
         from .register import align
         try:                                   # line the two bays up exactly (cached after the first time)
             align(tracks[0].video_path, tracks[1].video_path,

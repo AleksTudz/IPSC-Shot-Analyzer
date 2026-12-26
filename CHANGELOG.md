@@ -13,6 +13,29 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ---
 
+## [1.43.0] - 2026-12-26 - Public beta
+
+### Added
+- **Analysis window** (*Analysis…* beside *Overlay…*, or Ctrl+J), for going through a run afterwards.
+  - *Review*: every shot as a box, position by position. Say what each one was (A, C, D, miss, no-shoot, or extra
+    for a make-up) by mouse or keyboard, and see it in the main window at the same time. Shots fired against shots
+    needed in each position, splits, transitions, and where the time went. The marked hits are checked against the
+    result you entered, and can become it.
+  - *What if*: change single shots, take a shot away, or make the whole run faster, and see the hit factor, and
+    the stage per cent and place when the results came from Shoot'n Score It. The changes that give the most are
+    listed first. What-if runs can be saved. The real run is never changed.
+  - *Compare*, for two shooters side by side: where each of them gains time, who leads through the stage, and how
+    much of the difference in hit factor is time and how much is points.
+- **The comparison on the video.** Five new overlay elements: who leads, where the time goes, figures you choose
+  yourself, the lead as a curve, and shots by position with split times. Each can be moved, resized, coloured and
+  filled as you like. *Add ▸ Comparison between shooters ▸ All of it, laid out* puts them all there. None of it is
+  on from the start. *Shots by position* also works with a single shooter.
+
+### Changed
+- The hit factor gauge uses what you marked each shot as, where you have, instead of spreading the hits evenly.
+
+---
+
 ## [1.42.0] - 2026-12-26 - Public beta
 
 ### Added

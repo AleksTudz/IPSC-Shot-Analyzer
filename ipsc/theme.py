@@ -32,9 +32,30 @@ ELEMENT_KINDS = {
     "shape": "Shape / bar",
     "gap": "Gap between shooters (side-by-side)",
     "hf_gauge": "Hit factor gauge",
+    "cmp_shots": "Shots by position",
+    "cmp_lead": "Comparison: who leads",
+    "cmp_parts": "Comparison: where the time goes",
+    "cmp_fields": "Comparison: figures you choose",
+    "cmp_curve": "Comparison: lead through the stage",
 }
 GAUGE_STYLES = {"speedometer": "Speedometer", "ring": "Ring", "bar": "Bar", "graph": "Graph over the run",
                 "number": "Number only"}
+COMPARE_KINDS = ("cmp_lead", "cmp_parts", "cmp_fields", "cmp_curve")
+PART_FIELDS = ["shots"]                       # under each position, as standard
+CMP_FIELDS = ["cmp_first", "cmp_avg_split", "cmp_avg_transition", "cmp_standing", "cmp_running", "cmp_hf"]
+
+
+def comparison_elements() -> List["Element"]:
+    """Everything there is to compare with, laid out round two films side by side."""
+    return [
+        Element("cmp_lead", 0.5, 0.256, align="center"),
+        Element("cmp_shots", 0.014, 0.125, params={"w": 0.97}),
+        Element("cmp_parts", 0.007, 0.985, valign="bottom", scale=0.86, params={"w": 0.465, "fields": list(PART_FIELDS)}),
+        Element("cmp_fields", 0.5, 0.985, align="center", valign="bottom", params={"w": 0.17, "slots": list(CMP_FIELDS)}),
+        Element("cmp_curve", 0.993, 0.985, align="right", valign="bottom", params={"w": 0.395, "h": 0.20}),
+    ]
+
+
 GAUGE_SHOWS = {"average": "Average so far", "pace": "Pace now"}
 
 LAYOUT_VERSION = 3       # bump when default_elements gains something old files should get

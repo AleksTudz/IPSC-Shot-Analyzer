@@ -27,6 +27,7 @@ from ..media import FrameReader, FrameStream, envelope_ms, is_file, load_audio, 
 from ..models import CAMERA_HUD, CAMERA_TOPDOWN, MODE_HUD, MODE_SBS, Project, camera_of
 from ..naming import video_name
 from ..overlay import Composer, compose_edit_view
+from ..theme import COMPARE_KINDS
 from .audio import AudioPlayback
 from .grabber import FrameGrabber
 from .score_panel import ScorePanel
@@ -335,7 +336,12 @@ class MainWindow(QMainWindow):
         self.btn_export = QPushButton("Export video…")
         self.btn_export.setMinimumHeight(40)
         self.btn_export.clicked.connect(self.export)
+        self.btn_analysis = QPushButton("Analysis…")
+        self.btn_analysis.setToolTip("Go through the run shot by shot, try what if, and compare two shooters (Ctrl+J)")
+        self.btn_analysis.setMinimumHeight(40)
+        self.btn_analysis.clicked.connect(self.open_analysis)
         row.addWidget(self.btn_overlay, 1)
+        row.addWidget(self.btn_analysis, 1)
         row.addWidget(self.btn_export, 2)
         rv.addLayout(row)
         split.addWidget(right)
@@ -373,6 +379,7 @@ class MainWindow(QMainWindow):
         m = self.menuBar().addMenu("&Edit")
         act(m, "Shooter info & score…", self.edit_info, "Ctrl+I")
         act(m, "Customize overlay…", self.customize_overlay, "Ctrl+K")
+        act(m, "Analysis…", self.open_analysis, "Ctrl+J")
         self.act_undo = act(m, "Undo", self.undo, "Ctrl+Z")
         self.act_redo = act(m, "Redo", self.redo, "Ctrl+Shift+Z")
         self.act_redo.setShortcuts(["Ctrl+Shift+Z", "Ctrl+Y"])
@@ -422,7 +429,8 @@ class MainWindow(QMainWindow):
 
     def _update_enabled(self):
         has = self.project is not None
-        for w in (self.btn_analyze, self.btn_redetect, self.btn_export, self.btn_overlay, self.btn_play, self.table):
+        for w in (self.btn_analyze, self.btn_redetect, self.btn_export, self.btn_overlay, self.btn_analysis, self.btn_play,
+                  self.table):
             w.setEnabled(has)
         cam = camera_of(self.project, self.active_track()) if (has and self.active_track()) else None
         self.move_group.setVisible(cam == "topdown")
@@ -493,7 +501,36 @@ class MainWindow(QMainWindow):
                 t.shooter.logo_id, t.shooter.club_logo_id = t2.shooter.logo_id, t2.shooter.club_logo_id
                 t.shooter.sponsor_ids = list(t2.shooter.sponsor_ids)
             self.composer = Composer(self.project, self.infos)
+            self._ensure_alignment()
             self.render()
+
+    def open_analysis(self):
+        if not self.project:
+            return
+        from .analysis_window import AnalysisWindow
+        self._ensure_alignment(asked=True)
+        if getattr(self, "analysis", None) is None:
+            self.analysis = AnalysisWindow(self)
+            if self.view[0] == "edit":
+                self.analysis.who.setCurrentIndex(self.view[1])
+        self.analysis.reload()
+        self.analysis.show()
+        self.analysis.raise_()
+
+    def _analysis_reload(self):
+        w = getattr(self, "analysis", None)
+        if w is not None and w.isVisible():
+            w.reload()
+
+    def show_shot(self, idx: int, src_t: float):
+        """Show a moment of one shooter's video, for the analysis window."""
+        self.stop_play()
+        if self.view[0] == "edit" and self.view[1] != idx:
+            self.view_box.setCurrentIndex(idx)
+        if self.view[0] == "edit":
+            self.seek(src_t)
+        else:
+            self.seek(src_t - (self.project.tracks[idx].beep_time or 0.0))
 
     def edit_info(self):
         if not self.project:
@@ -1344,30 +1381,40 @@ class MainWindow(QMainWindow):
             + min(0.4, self.project.export.postroll)
         return min(end, self.infos[i].duration)
 
-    def _ensure_alignment(self):
-        """Ghost overlay: line up the two videos' bays in the background (once per pair)."""
+    def aligning(self) -> bool:
+        return getattr(self, "_aligning", None) is not None
+
+    def _ensure_alignment(self, asked=False):
+        """Ghost overlay and comparisons: line up the two bays in the background (once per pair)."""
         pr = self.project
-        if not pr or pr.mode != MODE_SBS or pr.layout != "ghost" or self.n_tracks() < 2:
+        if not pr or pr.mode != MODE_SBS or self.n_tracks() < 2:
+            return
+        both = all(camera_of(pr, t) == CAMERA_TOPDOWN for t in pr.tracks[:2])
+        if pr.layout != "ghost" and not (both and (asked or any(
+                e.enabled and e.kind in COMPARE_KINDS for e in pr.theme.elements))):
             return
         p1, p2 = pr.tracks[0].video_path, pr.tracks[1].video_path
         if register.cached(p1, p2) is not None or getattr(self, "_aligning", None) == (p1, p2):
             return
         self._aligning = (p1, p2)
-        self.statusBar().showMessage("Lining up the two bays for the ghost overlay…")
+        self.statusBar().showMessage("Lining up the two bays…")
         w = Worker(lambda progress, cancel: register.align(p1, p2, progress), self)
         self.workers.append(w)
 
         def done(al):
             self._aligning = None
-            self.statusBar().showMessage(f"Bays lined up for the ghost overlay ({al.inliers} matching points, "
+            self.statusBar().showMessage(f"Bays lined up ({al.inliers} matching points, "
                                          f"{al.residual_px:.1f} px).", 8000)
             if self.project is pr:
                 self.render()
+                self._analysis_reload()
 
         def failed(msg):
             self._aligning = None
-            box = QMessageBox(QMessageBox.Warning, "Ghost overlay",
-                              "Couldn't line up the two bays, so the ghost overlay isn't aligned.\n\n"
+            self._analysis_reload()
+            box = QMessageBox(QMessageBox.Warning, "Two shooters",
+                              "Couldn't line up the two bays, so the ghost overlay isn't aligned and positions can't be "
+                              "compared.\n\n"
                               "Both videos must show the same bay from a similar viewpoint.\n\n"
                               + msg.split("\n")[0], QMessageBox.Ok, self)
             box.setModal(False)
@@ -2008,6 +2055,7 @@ class MainWindow(QMainWindow):
 
     def refresh(self, render=True):
         self.commit_edit()
+        self._analysis_reload()
         tr = self.active_track()
         self.score_panel.set_project(self.project)
         if not tr:

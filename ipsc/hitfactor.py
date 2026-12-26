@@ -10,7 +10,7 @@ import math
 from bisect import bisect_right
 from typing import List, Optional, Sequence, Tuple
 
-from . import scoring
+from . import review, scoring
 
 LOW, HIGH = 0.50, 0.85      # of what the scale is measured against: red below, green above
 FADE_S = 1.0                # how fast the pace forgets a hit
@@ -18,10 +18,21 @@ LAND_S = 0.7                # and how long it takes to settle on the result afte
 SLOW_S = 0.18               # how long a needle takes to get there
 
 
-def spread(shooter, shots: int) -> List[float]:
-    """Points for each shot in turn, penalties included. Adds up to the shooter's own points."""
+def spread(shooter, shots: int, kinds: Sequence[str] = ()) -> List[float]:
+    """Points for each shot in turn, penalties included. Adds up to the shooter's own points.
+
+    With `kinds`, what each shot was is known, and only what no shot accounts for is spread.
+    """
     if shots <= 0:
         return []
+    if len(kinds) == shots and all(kinds):
+        out = [review.value(shooter, k) for k in kinds]
+        loose = (max(0, shooter.mike - kinds.count("M")) + max(0, shooter.no_shoot - kinds.count("N"))
+                 + shooter.procedurals)
+        for j in range(int(loose)):
+            out[int((j + 0.7) * shots / loose)] -= 10.0
+        left = max(float(shooter.score), 0.0) - sum(out)
+        return [v + left / shots for v in out]
     _, c, d = scoring.hit_values(shooter)
     kinds = [(c, shooter.charlie), (d, shooter.delta), (-10.0, shooter.mike)]
     hits = shooter.alpha + shooter.charlie + shooter.delta + shooter.mike
@@ -53,7 +64,7 @@ class Run:
         self.shots = track.rel_shots()
         self.end = self.shots[-1] if self.shots else 0.0
         self.final = track.hit_factor()
-        self.values = spread(sh, len(self.shots))
+        self.values = spread(sh, len(self.shots), review.filled(track) if track.shot_marks else ())
         self.points, total = [], 0.0
         for v in self.values:
             total += v

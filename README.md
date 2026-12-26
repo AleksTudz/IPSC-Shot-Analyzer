@@ -510,6 +510,40 @@ The effects follow the **result screen animation** setting: with animation off t
 it simply holds still - rings and brackets locked, no sweep or scan. Everything is a pure function of the
 animation progress, so the same run renders identically every time.
 
+## Analysis
+
+*Analysis…* beside *Overlay…* (Ctrl+J) opens a window for going through a run afterwards. It sits beside the main
+window: click a shot, and the film goes there.
+
+**Review**
+* Every shot is a box with the time before it. Click one and say what it was, or type A, C, D, M, N or X; it moves
+  on to the next shot by itself. Dashed boxes haven't been marked and show a guess from the hits you entered.
+* *Extra* is a shot that brought no points: a make-up, or the miss it made up for. *Miss* is one that was never made
+  up for.
+* Positions come from the trace when it was filmed from above, otherwise from the long pauses. Put them right with
+  *Position starts at this shot* and *Join with the position before*. Enter how many shots each one takes, and the
+  extra ones show.
+* When all shots are marked they are checked against the result, and can be made the result.
+
+**What if**
+* Change what a shot was, take it away, or make splits, transitions, movement or the first shot faster. The hit
+  factor is worked out at once, with stage per cent and place if the public results from Shoot'n Score It were
+  fetched with this version or later.
+* A shot that is taken away saves the time from the shot before it. The rest of the run is taken to go the same, so
+  it is an estimate.
+
+**Compare** (two shooters side by side)
+* Filmed from above, the run is divided at the places where both of them stood. A stop that only one of them made
+  counts in the part where it happened, so the parts always add up to the real difference, whatever the stage plans
+  were. Without traces it is divided by the shots.
+* The difference in hit factor is divided exactly into time and points.
+* Drone clips often have no sound, and then there are no shots to find. Without shots, the runs are compared up to
+  the last place both of them came to. The beep has to be set in any case.
+
+**On the video**, under *Add* in the overlay editor: *Shots by position*, and under *Comparison between shooters* who
+leads, where the time goes, figures you choose, and the lead through the stage. *All of it, laid out* adds them all
+and unticks what stands where they go.
+
 ## Hit factor gauge
 
 An optional overlay element that shows the hit factor as it develops: points so far divided by time so far. It

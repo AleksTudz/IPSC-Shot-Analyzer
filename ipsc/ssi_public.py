@@ -461,6 +461,14 @@ def best_hit_factor(rows: List[PublicRow], row: PublicRow) -> float:
                 if r.hit_factor is not None and _norm(r.division) == _norm(row.division)] + [0.0])
 
 
+def field_hit_factors(rows: List[PublicRow], row: PublicRow) -> List[float]:
+    """Everyone else's hit factor in this shooter's division, best first."""
+    if not row.division:
+        return []
+    return sorted((float(r.hit_factor) for r in rows if r is not row and r.hit_factor is not None
+                   and _norm(r.division) == _norm(row.division)), reverse=True)
+
+
 def apply_row(sh, row: PublicRow):
     """Time, points, division and power factor into a stage's Shooter.
 
@@ -486,3 +494,4 @@ def apply_placings(sh, rows: List[PublicRow], row: PublicRow) -> None:
     sh.stage_place, sh.stage_place_of = int(d), int(d_of)
     sh.combined_place, sh.combined_place_of = int(c), int(c_of)
     sh.stage_best_hf = best_hit_factor(rows, row)
+    sh.stage_field = field_hit_factors(rows, row)
