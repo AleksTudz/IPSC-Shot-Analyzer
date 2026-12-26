@@ -13,6 +13,19 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ---
 
+## [1.46.0] - 2026-12-26 - Public beta
+
+### Added
+- **Mark what the time before a shot was: split (S) or transition (T)**, beside reload (R) and malfunction (J), under
+  *Review* in the analysis window. Until now the app told splits from transitions only by how long they were. It still
+  does where you haven't said, but what you mark goes first: in the averages, where the time went, *What if*, the
+  comparison, the training log and the colours on the video.
+- A coloured line under each shot shows what the time before it counts as, faint where it is a guess.
+
+### Changed
+- A transition or a split marked where the app thought a new position started joins the two positions.
+- *Neither* is now called *No reload*.
+
 ## [1.45.1] - 2026-12-26 - Public beta
 
 ### Changed

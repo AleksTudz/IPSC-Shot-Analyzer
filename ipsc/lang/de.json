@@ -40,7 +40,6 @@
 "A new magazine went in before this shot": "Vor diesem Schuss kam ein neues Magazin in die Waffe",
 "Malfunction (J)": "Störung (J)",
 "Something went wrong with the gun before this shot": "Vor diesem Schuss gab es ein Problem mit der Waffe",
-"Neither": "Keins von beiden",
 "Don't suggest a reload here": "Hier keinen Magazinwechsel vorschlagen",
 "Position": "Position",
 "Shots": "Schüsse",
@@ -53,7 +52,6 @@
 "To leaving": "Bis zum Verlassen",
 "Hits": "Treffer",
 "<b>Where the time went</b>": "<b>Wo die Zeit geblieben ist</b>",
-"a reload": "ein Magazinwechsel",
 "<span style='color:{0}'>{1} {1|pause|pauses} could be a reload, marked with a question mark.</span>": "<span style='color:{0}'>{1} {1|Pause könnte|Pausen könnten} ein Magazinwechsel sein, mit Fragezeichen markiert.</span>",
 "{0} of {1} shots marked.": "{0} von {1} Schüssen markiert.",
 "Up to {0} s between two shots in the same position counts as a split, more than that as a transition. ": "Bis zu {0} s zwischen zwei Schüssen in derselben Position zählen als Split, mehr als Zielwechsel. ",
@@ -1613,5 +1611,15 @@
 "Position {0}": "Position {0}",
 "To position {0}": "Zu Position {0}",
 "bar": "Balken",
-"header bar": "Balken oben"
+"header bar": "Balken oben",
+"Transition": "Zielwechsel",
+"No reload": "Kein Magazinwechsel",
+"Split (S)": "Split (S)",
+"Transition (T)": "Zielwechsel (T)",
+"Another shot on the same target": "Noch ein Schuss auf dasselbe Ziel",
+"The first shot on a new target": "Der erste Schuss auf ein neues Ziel",
+"the time before a shot": "die Zeit vor einem Schuss",
+". Counted as a split, going by the time.": ". Zählt der Zeit nach als Split.",
+". Counted as a transition, going by the time.": ". Zählt der Zeit nach als Zielwechsel.",
+"What you mark yourself always goes first. ": "Was du selbst markierst, hat immer Vorrang. "
 }

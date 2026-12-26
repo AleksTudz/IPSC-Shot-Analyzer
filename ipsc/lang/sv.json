@@ -40,7 +40,6 @@
 "A new magazine went in before this shot": "Ett nytt magasin sattes i före det här skottet",
 "Malfunction (J)": "Eldavbrott (J)",
 "Something went wrong with the gun before this shot": "Något gick fel med vapnet före det här skottet",
-"Neither": "Inget av dem",
 "Don't suggest a reload here": "Föreslå ingen omladdning här",
 "Position": "Position",
 "Shots": "Skott",
@@ -53,7 +52,6 @@
 "To leaving": "Till avgång",
 "Hits": "Träffar",
 "<b>Where the time went</b>": "<b>Var tiden tog vägen</b>",
-"a reload": "en omladdning",
 "<span style='color:{0}'>{1} {1|pause|pauses} could be a reload, marked with a question mark.</span>": "<span style='color:{0}'>{1} {1|paus|pauser} kan vara en omladdning och är markerad med frågetecken.</span>",
 "{0} of {1} shots marked.": "{0} av {1} skott markerade.",
 "Up to {0} s between two shots in the same position counts as a split, more than that as a transition. ": "Upp till {0} s mellan två skott i samma position räknas som en split, mer än så som en målväxling. ",
@@ -1613,5 +1611,15 @@
 "Position {0}": "Position {0}",
 "To position {0}": "Till position {0}",
 "bar": "list",
-"header bar": "list överst"
+"header bar": "list överst",
+"Transition": "Målväxling",
+"No reload": "Ingen omladdning",
+"Split (S)": "Split (S)",
+"Transition (T)": "Målväxling (T)",
+"Another shot on the same target": "Ännu ett skott på samma mål",
+"The first shot on a new target": "Första skottet på ett nytt mål",
+"the time before a shot": "tiden före ett skott",
+". Counted as a split, going by the time.": ". Räknas som en split, utifrån tiden.",
+". Counted as a transition, going by the time.": ". Räknas som en målväxling, utifrån tiden.",
+"What you mark yourself always goes first. ": "Det du själv markerar gäller alltid först. "
 }

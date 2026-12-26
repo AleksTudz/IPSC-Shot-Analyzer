@@ -92,13 +92,13 @@ def filled(track) -> List[str]:
     return out
 
 
-# ------------------------------------------------------------------ reloads and malfunctions
-PAUSES = {"R": N_("Reload"), "J": N_("Malfunction"), "-": N_("Neither")}
+# ------------------------------------------------------------------ what the time before a shot was
+PAUSES = {"S": N_("Split"), "T": N_("Transition"), "R": N_("Reload"), "J": N_("Malfunction"), "-": N_("No reload")}
 QUICKEST = 0.75             # nobody has a new magazine in and a shot away faster than this
 
 
 def pauses(track) -> Dict[int, str]:
-    """What the user has said about the time before a shot: {shot: "R", "J" or "-"}."""
+    """What the user has said about the time before a shot: {shot: one of PAUSES}."""
     shots, out, best = track.sorted_shots(), {}, {}
     for t, kind in track.pauses:
         if not shots:
@@ -111,6 +111,13 @@ def pauses(track) -> Dict[int, str]:
 
 
 def set_pause(track, i: int, kind: str) -> None:
+    """A split or a transition is within a position, so no position can start at that shot."""
+    if kind in ("S", "T") and (track.place_by_hand or any(track.place_needs)):
+        join_at(track, i)
+    set_pause_only(track, i, kind)
+
+
+def set_pause_only(track, i: int, kind: str) -> None:
     now, shots = pauses(track), track.sorted_shots()
     now.pop(i, None)
     if kind in PAUSES and 0 < i < len(shots):
@@ -197,6 +204,13 @@ def places(track, stops: Optional[Sequence[tuple]] = None) -> List[Place]:
         spans = [(stops[at[i]][0] - beep, stops[at[i]][1] - beep) for i in starts]
     else:
         starts = _starts_by_gap(rel)
+    if not track.place_by_hand:                     # the user knows better than the pauses and the film
+        said = pauses(track)
+        keep = [k for k, i in enumerate(starts) if said.get(i) not in ("S", "T")]
+        if len(spans) == len(starts) and spans[0]:
+            ends = [q - 1 for q in keep[1:]] + [len(starts) - 1]
+            spans = [(spans[k][0], spans[e][1]) for k, e in zip(keep, ends)]
+        starts = [starts[k] for k in keep]
     out = []
     for k, i in enumerate(starts):
         j = starts[k + 1] if k + 1 < len(starts) else len(shots)
@@ -214,6 +228,8 @@ def split_at(track, i: int) -> None:
         track.place_needs = _needs(now)[:k] + [0] + _needs(now)[k:]
         track.place_starts = [shots[p] for p in sorted({p.first for p in now} | {i})]
         track.place_by_hand = True
+        if pauses(track).get(i) in ("S", "T"):
+            set_pause_only(track, i, "")
 
 
 def join_at(track, i: int) -> None:
@@ -246,6 +262,11 @@ def limit(*gaps: Sequence[float]) -> float:
     return min(SPLIT_HI, max(SPLIT_LO, 1.5 * median(all_[:max(1, (len(all_) + 1) // 2)])))
 
 
+def is_split(gap: float, at: float, said: str = "") -> bool:
+    """What the user has said goes before how long it was."""
+    return said == "S" or said != "T" and gap <= at
+
+
 TIMES = {"first": N_("First shot"), "split": N_("Splits"), "transition": N_("Transitions"), "move": N_("Between positions"),
          "reload": N_("Reloads standing"), "jam": N_("Malfunctions")}
 
@@ -272,7 +293,7 @@ def sorts(track, now: Optional[Sequence[Place]] = None, at: Optional[float] = No
     starts = {p.first for p in now}
     said = pauses(track)
     return ["first" if i == 0 else "jam" if said.get(i) == "J" else "move" if i in starts
-            else "reload" if said.get(i) == "R" else "split" if g <= at else "transition"
+            else "reload" if said.get(i) == "R" else "split" if is_split(g, at, said.get(i, "")) else "transition"
             for i, g in enumerate(gaps(track))]
 
 
@@ -291,14 +312,14 @@ def place_facts(track, p: Place, at: Optional[float] = None) -> dict:
     g, rel = gaps(track), track.rel_shots()
     at = limit(inner(track)) if at is None else at
     said = pauses(track)
-    row = [g[i] for i in range(p.first + 1, p.last) if said.get(i, "-") == "-"]
+    row = [(g[i], is_split(g[i], at, said.get(i, ""))) for i in range(p.first + 1, p.last) if said.get(i) not in ("R", "J")]
     kinds = marks(track)[p.first:p.last]
     return {"shots": p.shots, "needed": p.needed, "extra": p.shots - p.needed if p.needed else None,
             "first": rel[p.first] - p.arrive if p.arrive is not None and p.arrive > 0 else None,
             "before": g[p.first],
             "shooting": rel[p.last - 1] - rel[p.first],
-            "split": _mean([q for q in row if q <= at]), "transition": _mean([q for q in row if q > at]),
-            "between": _mean(row),
+            "split": _mean([q for q, s in row if s]), "transition": _mean([q for q, s in row if not s]),
+            "between": _mean([q for q, _ in row]),
             "leave": p.leave - rel[p.last - 1] if p.leave is not None and p.leave > rel[p.last - 1] else None,
             "kinds": {k: n for k, n in count(kinds).items() if n}}
 

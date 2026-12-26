@@ -185,6 +185,34 @@ w._pause("R", toggle=True)
 assert review.pauses(m.project.tracks[0]) == {4: "R"} and "Reloads" in w.maybe_lbl.text()
 w._pause("R", toggle=True)
 assert review.pauses(m.project.tracks[0]) == {}
+# split and transition by their keys, and what the app says until then
+from PySide6.QtCore import QEvent, Qt  # noqa: E402
+from PySide6.QtGui import QKeyEvent  # noqa: E402
+
+
+def press(key):
+    w.keyPressEvent(QKeyEvent(QEvent.KeyPress, key, Qt.NoModifier))
+
+
+w.tabs.setCurrentIndex(0)
+w._pick(3)
+assert "going by the time" in w.shot_lbl.text() and not w.b_pause["S"].isChecked()
+was = w.strip.sorts[3]
+other = {"split": ("T", Qt.Key_T, "transition"), "transition": ("S", Qt.Key_S, "split")}[was]
+press(other[1])
+assert review.pauses(m.project.tracks[0]) == {3: other[0]} and w.strip.sorts[3] == other[2]
+assert w.b_pause[other[0]].isChecked() and "going by the time" not in w.shot_lbl.text() and w.sel == 3
+press(other[1])
+assert review.pauses(m.project.tracks[0]) == {} and w.strip.sorts[3] == was
+w._pick(0)
+press(Qt.Key_S)
+assert review.pauses(m.project.tracks[0]) == {}, "nothing comes before the first shot"
+from ipsc import overlay  # noqa: E402
+from ipsc.theme import default_theme  # noqa: E402
+sty = overlay.Style(default_theme(), {})
+slow, fast = overlay.split_color(sty, 3, 2.0, 0.4), overlay.split_color(sty, 3, 0.2, 0.4)
+assert slow == sty.col("transition") and overlay.split_color(sty, 3, 2.0, 0.4, "S") == sty.col("slow")
+assert overlay.split_color(sty, 3, 0.2, 0.4, "T") == sty.col("transition") != fast == overlay.split_color(sty, 3, 0.2, 0.4, "S")
 m.project = Project(mode="hud", tracks=[Project().tracks[0]])
 w.reload()
 assert not w.none.isHidden() and not w.tabs.isTabVisible(2)

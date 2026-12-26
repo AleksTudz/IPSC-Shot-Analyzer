@@ -289,9 +289,12 @@ class HudState:
         self.tau = tau
 
 
-def split_color(sty: Style, i: int, value: float, med: Optional[float]) -> QColor:
+def split_color(sty: Style, i: int, value: float, med: Optional[float], said: str = "") -> QColor:
+    """By how long it was, unless the user has said what it was."""
     if i == 0:
         return sty.col("draw")
+    if said in ("T", "R", "J"):
+        return sty.col("transition")
     if not med:
         return sty.col("normal")
     r = value / med
@@ -299,7 +302,7 @@ def split_color(sty: Style, i: int, value: float, med: Optional[float]) -> QColo
         return sty.col("fast")
     if r < 1.2:
         return sty.col("normal")
-    if r < 2.2:
+    if r < 2.2 or said == "S":
         return sty.col("slow")
     return sty.col("transition")
 
@@ -640,10 +643,10 @@ def el_shot_timeline(p, rc: RC, el: Element, s: float, x=None, y=None):
     start = st.fired[-1] if st.fired else 0.0
     if st.tau > 0 and not st.finished:
         p.fillRect(QRectF(tx(start), by, max(0.0, tx(st.clock) - tx(start)), bh), with_alpha(rc.color, 150))
-    prev = 0.0
+    prev, said = 0.0, review.pauses(rc.track)
     for i, (shot, sp) in enumerate(zip(st.fired, st.splits)):
         p.fillRect(QRectF(tx(prev), by, max(1.0, tx(shot) - tx(prev) - 1.5 * s), bh),
-                   split_color(sty, i, sp, st.median))
+                   split_color(sty, i, sp, st.median, said.get(i, "")))
         prev = shot
     p.setPen(QPen(QColor(255, 255, 255, 70), max(1.0, 1.2 * s)))
     sec = 1
@@ -689,6 +692,7 @@ def el_splits_list(p, rc: RC, el: Element, s: float, x=None, y=None):
         return w, h
 
     items = list(enumerate(st.splits))[::-1][:rows]
+    said = review.pauses(rc.track)
     sty.tag(p, x, y, 28 * s, _vt("SPLITS"), rc.color, sty.col("ink"), 19 * s)
     y2 = y + 34 * s
     sty.fill(p, x, y2, w, body_h, sty.col("panel"), 8 * s)
@@ -725,7 +729,7 @@ def el_splits_list(p, rc: RC, el: Element, s: float, x=None, y=None):
             fade = 0.55 + 0.45 * (1.0 - k)
         a = int(255 * fade)
         draw_text(p, x + 12 * s, yy + 5 * s, f"{i + 1}", fi, with_alpha(sty.col("label"), a))
-        c = split_color(sty, i, sp, st.median)
+        c = split_color(sty, i, sp, st.median, said.get(i, ""))
         draw_text(p, x + w - 34 * s, yy + 2 * s, f"{sp:.2f}", fv, with_alpha(c, a), Qt.AlignRight)
         p.fillRect(QRectF(x + w - 26 * s, yy + 6 * s, 6 * s, rh - 12 * s), with_alpha(c, a))
     return w, h
@@ -766,7 +770,8 @@ def _slot(p, rc: RC, key: str, x, y, w, h, s, pulse: bool):
         return
     color = sty.col("text")
     if key == "split" and st.split is not None:
-        color = split_color(sty, len(st.fired) - 1, st.split, st.median)
+        color = split_color(sty, len(st.fired) - 1, st.split, st.median,
+                            review.pauses(rc.track).get(len(st.fired) - 1, ""))
     if val in ("-", ""):
         color = with_alpha(sty.col("text"), 90)
     while text_w(fv, val) * (1.3 if pulse else 1.0) > w - 20 * s and fv.pixelSize() > 12:

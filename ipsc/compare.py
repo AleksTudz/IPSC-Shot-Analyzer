@@ -264,6 +264,8 @@ class Comparison:
         t0, t1 = self.parts[k].b if i else self.parts[k].a
         other = self._not_shooting(i)
         g = [b - a for a, b in zip(s, s[1:]) if b not in other]
+        ours = self._said(i)
+        split = [review.is_split(b - a, self.limit, ours.get(b, "")) for a, b in zip(s, s[1:]) if b not in other]
         if key == "reload":
             q = [b - a for a, b in zip([0.0] + self.sides[i].shots, self.sides[i].shots) if b in s and other.get(b) == "R"]
             return sum(q) if q else None
@@ -274,10 +276,10 @@ class Comparison:
         if key == "average":
             return mean(g) if g else None
         if key == "split":
-            q = [x for x in g if x <= self.limit]
+            q = [x for x, y in zip(g, split) if y]
             return mean(q) if q else None
         if key == "transition":
-            q = [x for x in g if x > self.limit]
+            q = [x for x, y in zip(g, split) if not y]
             return mean(q) if q else None
         if key == "shooting":
             return s[-1] - s[0] if len(s) > 1 else None
@@ -291,8 +293,11 @@ class Comparison:
 
     def _not_shooting(self, i: int) -> Dict[float, str]:
         """The shots that came after a reload or a malfunction, and which."""
+        return {t: v for t, v in self._said(i).items() if v in "RJ"}
+
+    def _said(self, i: int) -> Dict[float, str]:
         s = self.sides[i].shots
-        return {s[k]: v for k, v in review.pauses(self.tracks[i]).items() if v in "RJ"}
+        return {s[k]: v for k, v in review.pauses(self.tracks[i]).items()}
 
     def _needed(self, k: int, i: int) -> int:
         """How many shots this part takes, when that has been said for the positions."""

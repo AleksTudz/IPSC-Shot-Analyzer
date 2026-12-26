@@ -42,7 +42,7 @@ class Entry:
     path: str = ""                          # the stage's file, when it has one
     shots: List[float] = field(default_factory=list)       # from the beep
     marks: List[str] = field(default_factory=list)         # what each was, "" = not said
-    pauses: Dict[str, str] = field(default_factory=dict)   # shot number: "R" or "J"
+    pauses: Dict[str, str] = field(default_factory=dict)   # shot number: "R", "J", "S" or "T"
     starts: List[int] = field(default_factory=list)        # the first shot of each position
     needs: List[int] = field(default_factory=list)
     hits: Dict[str, int] = field(default_factory=dict)
@@ -110,7 +110,7 @@ def entry_of(project: Project, track: Track, path: str = "") -> Optional[Entry]:
         id=own_id(track), who=who_is(sh), name=f"{sh.first_name} {sh.last_name}".strip() or sh.name(), date=_date(track, path),
         match=project.match_name, stage_no=str(project.stage_no or ""), stage=project.stage_name, division=sh.discipline,
         path=path, shots=[round(q, 3) for q in rel], marks=review.marks(track),
-        pauses={str(i): k for i, k in review.pauses(track).items() if k in "RJ"}, starts=[p.first for p in now],
+        pauses={str(i): k for i, k in review.pauses(track).items() if k in "RJST"}, starts=[p.first for p in now],
         needs=[p.needed for p in now],
         hits={"A": sh.alpha, "C": sh.charlie, "D": sh.delta, "M": sh.mike, "N": sh.no_shoot, "P": sh.procedurals},
         major=(sh.power_factor or "").lower() == "major", score=float(sh.score), time=float(track.result_time()),

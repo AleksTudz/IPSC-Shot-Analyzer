@@ -19,7 +19,10 @@ In English, Swedish, German, Italian, French and Spanish.
 ![python](https://img.shields.io/badge/python-3.15-blue)
 ![platform](https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-lightgrey)
 
-## What's new in 1.45.1
+## What's new in 1.46.0
+
+* **Say what the time before a shot was**: a split, a transition, a reload or a malfunction. Until you do, the app goes
+  by how long it was. See [Analysis](#analysis).
 
 * **Six languages.** The whole app is now in English, Swedish, German, Italian, French and Spanish, and the text on
   the video has a language setting of its own. See [Languages](#languages).
@@ -685,9 +688,19 @@ window: click a shot, and the film goes there.
 * A shot that is taken away saves the time from the shot before it. The rest of the run is taken to go the same, so
   it is an estimate.
 
+**Splits and transitions** (under Review)
+* The app tells a split from a transition by how long it was. That is wrong now and then: a slow second shot, or two
+  targets close together. Say what it was with *Split* (S), *Transition* (T), *Reload* (R) or *Malfunction* (J). What
+  you mark goes first everywhere: in the averages, where the time went, What if, the comparison and the training log.
+* The line under each shot has the colour of what the time before it counts as. It is faint where the app has guessed
+  and clear where you have said.
+* A split or a transition is always within a position. Marked where the app thought a new position started, it joins the
+  two.
+* On the video, a shot marked as a transition or a reload gets the transition colour, and one marked as a split never does.
+
 **Reloads** (under Review)
 * A question mark on a shot means that the pause before it could have been a reload. *Show the next one* takes the
-  film there. Answer with *Reload* (R), *Malfunction* (J) or *Neither*.
+  film there. Answer with *Reload* (R), *Malfunction* (J) or *No reload*.
 * The time is from shot to shot. A reload on the way to the next position is part of the way, since that time would
   have been spent moving in any case. One standing still has its own place in where the time went.
 * The app can't recognise reloads in the picture yet. It goes by the pauses, and by how many rounds the gun holds if

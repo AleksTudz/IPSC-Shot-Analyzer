@@ -150,8 +150,8 @@ class Track:
     place_by_hand: bool = False          # the user has divided it; otherwise it is worked out
     place_starts: List[float] = field(default_factory=list)   # the first shot of each position
     place_needs: List[int] = field(default_factory=list)      # shots each position takes, 0 = not said
-    # Reloads and malfunctions, as [the first shot after it, "R" or "J"], or "-" where the user said there
-    # was none. And how many rounds the gun holds from the start, 0 = not said.
+    # What the time before a shot was, as [the shot, "S" split, "T" transition, "R" reload or "J" malfunction],
+    # or "-" where the user said there was no reload. And how many rounds the gun holds from the start, 0 = not said.
     pauses: List[list] = field(default_factory=list)
     rounds_in_gun: int = 0
     log_id: str = ""                     # this run in the training log (journal.py)

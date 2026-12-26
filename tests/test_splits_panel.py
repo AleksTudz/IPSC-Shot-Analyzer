@@ -24,6 +24,8 @@ class St:
 
 
 class RC:
+    from ipsc.models import Track as _T
+    track = _T()
     def __init__(self, st):
         self.sty, self.st = sty, st
         self.color = sty.col("text")

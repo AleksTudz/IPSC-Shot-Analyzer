@@ -111,6 +111,38 @@ assert review.maybe_reloads(q) == [] and review.sorts(q)[6] == "transition"
 again = Project.from_json(Project(tracks=[q]).to_json()).tracks[0]
 assert review.pauses(again) == {6: "-", 10: "R"}
 
+# --- what the user says goes before how long it was
+def long_run():
+    return run([1.5, 1.8, 2.4, 2.65, 3.2, 3.45, 5.3, 5.55, 6.1, 6.35, 8.9, 9.15], alpha=12)
+
+
+q = long_run()
+assert review.sorts(q)[1:6] == ["split", "transition", "split", "transition", "split"] and review.sorts(q)[6] == "move"
+review.set_pause(q, 2, "S"), review.set_pause(q, 3, "T")
+assert review.sorts(q)[1:6] == ["split", "split", "transition", "transition", "split"]
+f = review.place_facts(q, review.places(q)[0])
+assert abs(f["split"] - (0.3 + 0.6 + 0.25) / 3) < 1e-9 and abs(f["transition"] - (0.25 + 0.55) / 2) < 1e-9
+assert abs(sum(review.totals(q).values()) - q.final_time()) < 1e-9
+# a slow transition isn't a new position, nor a reload, and taking the mark away brings it all back
+before = [(p.first, p.last) for p in review.places(q)]
+review.set_pause(q, 6, "T")
+assert [p.first for p in review.places(q)] == [0, 10] and review.sorts(q)[6] == "transition" and 6 not in review.maybe_reloads(q)
+review.set_pause(q, 6, "")
+assert [(p.first, p.last) for p in review.places(q)] == before and not q.place_by_hand
+# with shots needed entered, or positions made by hand, the two are joined and the numbers go along
+review.need(q, 0, 6), review.need(q, 1, 4), review.need(q, 2, 2)
+review.set_pause(q, 6, "S")
+assert [(p.first, p.needed) for p in review.places(q)] == [(0, 10), (10, 2)]
+review.split_at(q, 6)
+assert [p.first for p in review.places(q)] == [0, 6, 10] and 6 not in review.pauses(q), "a position starts there after all"
+# from the film as well: the stop lasts until they leave the second one
+q = long_run()
+q.trace_stops = [(10.0, 13.8), (15.0, 16.6), (18.6, 20.0)]
+assert [p.first for p in review.places(q)] == [0, 6, 10]
+review.set_pause(q, 6, "T")
+assert [(p.first, round(p.arrive, 3), round(p.leave, 3)) for p in review.places(q)] == [(0, 0.0, 6.6), (10, 8.6, 10.0)]
+assert review.pauses(Project.from_json(Project(tracks=[q]).to_json()).tracks[0]) == {6: "T"}
+
 # --- never breaks, whatever is entered
 rnd = random.Random(1)
 for _ in range(300):

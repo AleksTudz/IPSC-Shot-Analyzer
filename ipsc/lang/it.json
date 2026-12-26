@@ -40,7 +40,6 @@
 "A new magazine went in before this shot": "Prima di questo colpo è stato inserito un nuovo caricatore",
 "Malfunction (J)": "Malfunzionamento (J)",
 "Something went wrong with the gun before this shot": "Prima di questo colpo l'arma ha avuto un problema",
-"Neither": "Nessuno dei due",
 "Don't suggest a reload here": "Non suggerire un cambio caricatore qui",
 "Position": "Posizione",
 "Shots": "Colpi",
@@ -53,7 +52,6 @@
 "To leaving": "All'uscita",
 "Hits": "Punti a segno",
 "<b>Where the time went</b>": "<b>Dove è andato il tempo</b>",
-"a reload": "un cambio caricatore",
 "<span style='color:{0}'>{1} {1|pause|pauses} could be a reload, marked with a question mark.</span>": "<span style='color:{0}'>{1} {1|pausa potrebbe|pause potrebbero} essere un cambio caricatore, con un punto interrogativo.</span>",
 "{0} of {1} shots marked.": "{0} colpi segnati su {1}.",
 "Up to {0} s between two shots in the same position counts as a split, more than that as a transition. ": "Fino a {0} s tra due colpi nella stessa posizione conta come split, oltre come transizione. ",
@@ -1613,5 +1611,15 @@
 "Position {0}": "Posizione {0}",
 "To position {0}": "Verso la posizione {0}",
 "bar": "barra",
-"header bar": "barra in alto"
+"header bar": "barra in alto",
+"Transition": "Transizione",
+"No reload": "Nessun cambio",
+"Split (S)": "Split (S)",
+"Transition (T)": "Transizione (T)",
+"Another shot on the same target": "Un altro colpo sullo stesso bersaglio",
+"The first shot on a new target": "Il primo colpo su un nuovo bersaglio",
+"the time before a shot": "il tempo prima di un colpo",
+". Counted as a split, going by the time.": ". Conta come split, in base al tempo.",
+". Counted as a transition, going by the time.": ". Conta come transizione, in base al tempo.",
+"What you mark yourself always goes first. ": "Quello che segni tu ha sempre la precedenza. "
 }
