@@ -341,6 +341,7 @@ class ShooterForm(QGroupBox):
             try:
                 d, d_of, c, c_of = ssi_public.placings(list(rows), row)
                 self._placings = (d, d_of, c, c_of)
+                self._best_hf = ssi_public.best_hit_factor(list(rows), row)
             except Exception:
                 self._placings = None
         hf = f" · HF {row.hit_factor:.4f}" if row.hit_factor else ""
@@ -521,6 +522,7 @@ class ShooterForm(QGroupBox):
         got = getattr(self, "_placings", None)
         if got:
             sh.stage_place, sh.stage_place_of, sh.combined_place, sh.combined_place_of = got
+            sh.stage_best_hf = float(getattr(self, "_best_hf", 0.0) or 0.0)
         sh.official_time = self.otime.value()
         sh.rounds_fired = self.rounds.value()
         sh.logo_id = self.logo_cb.currentData() or ""

@@ -64,9 +64,14 @@ def is_hit_factor(sport: str) -> bool:
     return sport in HIT_FACTOR_SPORTS
 
 
+def hit_values(sh) -> tuple:
+    """What an A, a C and a D are worth, which depends on the power factor."""
+    return (5.0, 4.0, 2.0) if (sh.power_factor or "Minor").lower() == "major" else (5.0, 3.0, 1.0)
+
+
 def ipsc_points(sh) -> float:
-    major = (sh.power_factor or "Minor").lower() == "major"
-    return (sh.alpha * 5 + sh.charlie * (4 if major else 3) + sh.delta * (2 if major else 1)
+    a, c, d = hit_values(sh)
+    return (sh.alpha * a + sh.charlie * c + sh.delta * d
             - 10 * (sh.mike + sh.no_shoot + sh.procedurals))
 
 

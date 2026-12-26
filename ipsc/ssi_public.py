@@ -453,6 +453,14 @@ def placings(rows: List[PublicRow], row: PublicRow) -> Tuple[int, int, int, int]
     return div_place, div_of, comb_place, comb_of
 
 
+def best_hit_factor(rows: List[PublicRow], row: PublicRow) -> float:
+    """The winning hit factor in this shooter's division, or 0 if it can't be told."""
+    if not row.division:
+        return 0.0
+    return max([float(r.hit_factor) for r in rows
+                if r.hit_factor is not None and _norm(r.division) == _norm(row.division)] + [0.0])
+
+
 def apply_row(sh, row: PublicRow):
     """Time, points, division and power factor into a stage's Shooter.
 
@@ -477,3 +485,4 @@ def apply_placings(sh, rows: List[PublicRow], row: PublicRow) -> None:
     d, d_of, c, c_of = placings(rows, row)
     sh.stage_place, sh.stage_place_of = int(d), int(d_of)
     sh.combined_place, sh.combined_place_of = int(c), int(c_of)
+    sh.stage_best_hf = best_hit_factor(rows, row)

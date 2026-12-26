@@ -16,8 +16,8 @@ from PySide6.QtWidgets import (QAbstractItemView, QCheckBox, QColorDialog, QComb
 from .. import scoring
 from ..learn import data_dir
 from ..overlay import Composer, compose_edit_view
-from ..theme import (DEFAULT_COLORS, ELEMENT_KINDS, SHAPES, TARGETS, Asset, Element, Theme, default_elements,
-                     default_theme)
+from ..theme import (DEFAULT_COLORS, ELEMENT_KINDS, GAUGE_STYLES, SHAPES, TARGETS, Asset, Element, Theme,
+                     default_elements, default_theme)
 
 IMAGE_FILTER = "Images (*.png *.jpg *.jpeg *.svg *.webp *.bmp)"
 COLOR_LABELS = {
@@ -481,6 +481,7 @@ class OverlayEditor(QDialog):
                              x=0.5, y=0.8, align="center"),
             "shape": dict(params={"name": "bar", "w": 0.3, "h": 0.06, "fill": "panel"}, x=0.35, y=0.45),
             "stats_bar": dict(params={"slots": ["shots", "shot_time", "split"]}, x=0.5, y=0.6, align="center"),
+            "hf_gauge": dict(params={"style": "speedometer"}, x=0.986, y=0.16, align="right"),
         }.get(kind, dict(x=0.4, y=0.4))
         el = Element(kind, **defaults)
         self.theme.elements.append(el)
@@ -665,6 +666,17 @@ class OverlayEditor(QDialog):
                            setp("final_only"), "Only show after the last shot"))
             f.addRow("Value size", ispin(P.get("size", 54), 12, 160, setp("size")))
             f.addRow("Accent", color_pick("accent", "shooter"))
+        elif k == "hf_gauge":
+            f.addRow("Style", combo(list(GAUGE_STYLES.items()), P.get("style", "speedometer"), setp("style")))
+            f.addRow("Label", line(P.get("label", ""), setp("label")))
+            f.addRow(check(P.get("points", True), setp("points"), "Show points so far (speedometer and ring)"))
+            f.addRow(check(P.get("background", True), setp("background"), "Background panel"))
+            note = QLabel("<small>Points so far divided by time so far. Which shot hit what isn't known, so the "
+                          "hits and penalties you entered are spread over the shots: an estimate on the way, and "
+                          "exactly your hit factor at the last shot.<br>Shown once the stage has shots and hits, "
+                          "in sports scored by hit factor.</small>")
+            note.setWordWrap(True)
+            f.addRow(note)
         elif k == "text":
             le = line(P.get("text", ""), setp("text"))
             le.setToolTip("Use {name}, {club}, {division}, {stage}, {hit_factor}, {run_time} … any metric key")

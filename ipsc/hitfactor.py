@@ -1,0 +1,102 @@
+"""The hit factor as it develops during a run: points so far over time so far.
+
+Only the totals are known, not which shot hit what. So the hits are spread evenly over the shots,
+the same way every time, and the penalties with them. It is an estimate on the way, and exactly
+the entered hit factor at the last shot.
+"""
+from __future__ import annotations
+
+import math
+from bisect import bisect_right
+from typing import List, Optional, Sequence, Tuple
+
+from . import scoring
+
+LOW, HIGH = 0.50, 0.85      # of what the scale is measured against: red below, green above
+SLOW_S = 0.18               # how long a needle takes to get there
+
+
+def spread(shooter, shots: int) -> List[float]:
+    """Points for each shot in turn, penalties included. Adds up to the shooter's own points."""
+    if shots <= 0:
+        return []
+    _, c, d = scoring.hit_values(shooter)
+    kinds = [(c, shooter.charlie), (d, shooter.delta), (-10.0, shooter.mike)]
+    hits = shooter.alpha + shooter.charlie + shooter.delta + shooter.mike
+    if hits:
+        # more shots than hits are make-up shots, which bring nothing
+        kinds.append((0.0, max(0, shots - hits)))
+    kinds = [(v, int(n)) for v, n in kinds if n > 0]
+    # the ones that are not an A, mixed with each other and then among the As
+    rest = [v for _, _, v in sorted(((j + 0.5) / n, i, v) for i, (v, n) in enumerate(kinds) for j in range(n))]
+    row = [5.0] * max(hits, shots if hits else 0)
+    for i, v in enumerate(rest):
+        row[int((i + 0.7) * len(row) / len(rest))] = v
+    out = [0.0] * shots
+    for i, v in enumerate(row):                     # more hits than shots: some shots bring several
+        out[int(i * shots / len(row))] += v
+    more = int(shooter.no_shoot + shooter.procedurals) if hits else 0
+    for j in range(more):
+        out[int((j + 0.7) * shots / more)] -= 10.0
+    # points entered by hand, or without any hits: what is left over is shared by all
+    left = max(float(shooter.score), 0.0) - sum(out)
+    return [v + left / shots for v in out]
+
+
+class Run:
+    """One shooter's hit factor over time."""
+
+    def __init__(self, track):
+        self.track, sh = track, track.shooter
+        self.shots = track.rel_shots()
+        self.end = self.shots[-1] if self.shots else 0.0
+        self.final = track.hit_factor()
+        self.points, total = [], 0.0
+        for v in spread(sh, len(self.shots)):
+            total += v
+            self.points.append(total)
+        # the RO's timer and the film differ a little; it has to come out on the official time
+        self.k = track.result_time() / self.end if self.end > 0 else 1.0
+        hits = sh.alpha + sh.charlie + sh.delta + sh.mike
+        self.max_points = 5 * hits
+        self.known = bool(self.shots) and self.end > 0 and not sh.dq and (hits > 0 or sh.score > 0)
+
+    def points_at(self, t: float) -> float:
+        i = bisect_right(self.shots, t + 1e-9)
+        return max(0.0, self.points[i - 1]) if i else 0.0
+
+    def at(self, t: float) -> float:
+        if t >= self.end - 1e-9:
+            return self.final
+        return self.points_at(t) / (t * self.k) if t > 0 else 0.0
+
+    def smooth(self, t: float) -> float:
+        """For something that has to move there, like a needle."""
+        n = 9
+        return sum(self.at(t - SLOW_S * i / (n - 1)) for i in range(n)) / n
+
+    def rising(self, t: float) -> bool:
+        i = bisect_right(self.shots, t + 1e-9)
+        return bool(i) and t - self.shots[i - 1] < 0.35 and self.points[i - 1] > (self.points[i - 2] if i > 1 else 0.0)
+
+
+def measure(runs: Sequence[Run]) -> float:
+    """What good means here: the stage winner if known, otherwise the best of those on screen."""
+    won = [float(getattr(r.track.shooter, "stage_best_hf", 0.0) or 0.0) for r in runs]
+    return max([w for w in won if w > 0] + [r.final for r in runs] + [0.0])
+
+
+def scale(runs: Sequence[Run]) -> Tuple[float, float, float]:
+    """(top of the scale, step between its figures, what red and green are measured against)."""
+    ref = measure(runs) or 1.0
+    # The very first shots are divided by next to no time and can go sky high. They may hit the end.
+    peaks = [r.at(s) for r in runs for s in r.shots[3:]]
+    need = min(max([ref * 1.3] + peaks), ref * 2.0)
+    step = next((s for s in (0.25, 0.5, 1.0, 2.0, 5.0, 10.0, 20.0, 50.0) if need / s <= 8), 100.0)
+    half = step / 2
+    return math.ceil(need / half - 1e-9) * half, step, ref
+
+
+def run_of(track) -> Optional[Run]:
+    r = Run(track)
+    return r if r.known else None

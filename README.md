@@ -510,6 +510,21 @@ The effects follow the **result screen animation** setting: with animation off t
 it simply holds still - rings and brackets locked, no sweep or scan. Everything is a pure function of the
 animation progress, so the same run renders identically every time.
 
+## Hit factor gauge
+
+An optional overlay element that shows the hit factor as it develops: points so far divided by time so far. It
+jumps at every hit and sinks while no new points come in.
+
+* **Turn it on** - tick *Hit factor gauge* in the overlay editor. Move, scale and colour it like any other
+  element, and pick a *Style*: speedometer, ring, bar, graph over the run, or number only.
+* **What it needs** - shots, and hits or points. It is drawn only in sports scored by hit factor.
+* **It is an estimate on the way.** Only the totals are known, so the hits, misses, no-shoots and procedurals are
+  spread evenly over the shots, the same way every time. At the last shot it is exactly your hit factor, with
+  the official time if you entered it.
+* **The scale adapts to the stage.** Green starts at 85 % and red ends at 50 % of the hit factor that won your
+  division, when the result came from Shoot'n Score It's public results. Otherwise your own result is the
+  measure. Side by side, both shooters share one scale.
+
 ## Minimum shots and make-ups
 
 A stage has a minimum round count, and a shot counter on its own cannot say whether a run met it cleanly or

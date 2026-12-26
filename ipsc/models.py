@@ -72,6 +72,7 @@ class Shooter:
     stage_place_of: int = 0         # out of how many in that division
     combined_place: int = 0         # placing on this stage, combined across divisions
     combined_place_of: int = 0
+    stage_best_hf: float = 0.0      # the winning hit factor in their division, for the gauge's scale
     official_time: float = 0.0      # time on the RO's shot timer (0 = not entered)
     rounds_fired: int = 0           # shots actually fired on the stage (0 = not entered)
     # images (asset ids)

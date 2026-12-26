@@ -31,9 +31,12 @@ ELEMENT_KINDS = {
     "sponsors": "Sponsor spots",
     "shape": "Shape / bar",
     "gap": "Gap between shooters (side-by-side)",
+    "hf_gauge": "Hit factor gauge",
 }
+GAUGE_STYLES = {"speedometer": "Speedometer", "ring": "Ring", "bar": "Bar", "graph": "Graph over the run",
+                "number": "Number only"}
 
-LAYOUT_VERSION = 2       # bump when default_elements gains something old files should get
+LAYOUT_VERSION = 3       # bump when default_elements gains something old files should get
 
 DEFAULT_COLORS = {
     "shooter1": "#D6B25E", "shooter2": "#6F8FB8",
@@ -158,6 +161,13 @@ def _upgrade_layout(t: "Theme", was: int) -> None:
         for e in t.elements:
             if e.kind == "stats_bar" and "height" not in e.params:
                 e.params = dict(e.params, height=104)
+    if was < 3 and "hf_gauge" not in have:
+        t.elements.append(gauge_element())
+
+
+def gauge_element() -> Element:
+    """There to be ticked, not on from the start."""
+    return Element("hf_gauge", 0.986, 0.16, align="right", enabled=False, params={"style": "speedometer"})
 
 
 def default_elements() -> List[Element]:
@@ -180,6 +190,7 @@ def default_elements() -> List[Element]:
                 params={"slots": ["shots_of_total", "shot_time", "split"], "pulse": "shot_time",
                         "height": 104}),
         Element("gap", 0.5, 0.017, align="center"),
+        gauge_element(),
     ]
 
 

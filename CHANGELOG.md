@@ -13,6 +13,20 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ---
 
+## [1.41.0] - 2026-12-26 - Public beta
+
+### Added
+- **Hit factor gauge.** Shows the hit factor as it develops: it jumps at every hit and sinks while no new
+  points come in. Five styles: speedometer, ring, bar, a graph over the whole run, and number only. It is off
+  as standard: tick *Hit factor gauge* in the overlay editor and choose a style there.
+  - Which shot hit what isn't known, so the hits and penalties you entered are spread over the shots. It is an
+    estimate during the run, and exactly your hit factor at the last shot.
+  - The scale adapts to the stage. It is measured against the winner of your division when the result was
+    fetched from Shoot'n Score It's public results, otherwise against your own result.
+  - Side by side, each shooter has a gauge, on the same scale.
+
+---
+
 ## [1.40.5] - 2026-12-26 - Public beta
 
 ### Changed

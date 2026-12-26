@@ -946,10 +946,16 @@ def el_gap(p, rc: RC, el: Element, s: float, x=None, y=None):
     return w, h
 
 
+def el_hf_gauge(p, rc: RC, el: Element, s: float, x=None, y=None):
+    from . import gauges                    # it draws with the tools in here
+    return gauges.draw(p, rc, el, s, x, y)
+
+
 RENDERERS = {"name_plate": el_name_plate, "clock": el_clock, "shot_timeline": el_shot_timeline,
              "match_name": el_match_name, "stage_name": el_stage_name, "placement": el_placement,
              "splits_list": el_splits_list, "stats_bar": el_stats_bar, "metric": el_metric, "text": el_text,
-             "logo": el_logo, "sponsors": el_sponsors, "shape": el_shape, "gap": el_gap}
+             "logo": el_logo, "sponsors": el_sponsors, "shape": el_shape, "gap": el_gap,
+             "hf_gauge": el_hf_gauge}
 
 
 class _ElStyle:
