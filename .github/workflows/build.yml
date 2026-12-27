@@ -185,8 +185,12 @@ jobs:
         run: '"dist/IPSC Shot Analyzer.app/Contents/MacOS/IPSC Shot Analyzer" --selftest'
       - name: Make a disk image
         run: |
-          hdiutil create -volname "IPSC Shot Analyzer" -srcfolder "dist/IPSC Shot Analyzer.app" \
-            -ov -format UDZO "dist/IPSC-Shot-Analyzer-arm64.dmg"
+          for n in 1 2 3 4 5; do          # now and then: "Resource busy"
+            hdiutil create -volname "IPSC Shot Analyzer" -srcfolder "dist/IPSC Shot Analyzer.app" \
+              -ov -format UDZO "dist/IPSC-Shot-Analyzer-arm64.dmg" && break
+            [ $n = 5 ] && exit 1
+            sleep 15
+          done
           echo "### macOS build" >> $GITHUB_STEP_SUMMARY
           echo "- \`IPSC-Shot-Analyzer-arm64.dmg\` — $(( $(stat -f%z dist/IPSC-Shot-Analyzer-arm64.dmg) / 1048576 )) MB (Apple Silicon, native)" >> $GITHUB_STEP_SUMMARY
       - uses: actions/upload-artifact@v7
@@ -218,8 +222,12 @@ jobs:
         run: '"dist/IPSC Shot Analyzer.app/Contents/MacOS/IPSC Shot Analyzer" --selftest'
       - name: Make a disk image
         run: |
-          hdiutil create -volname "IPSC Shot Analyzer" -srcfolder "dist/IPSC Shot Analyzer.app" \
-            -ov -format UDZO "dist/IPSC-Shot-Analyzer-intel.dmg"
+          for n in 1 2 3 4 5; do          # now and then: "Resource busy"
+            hdiutil create -volname "IPSC Shot Analyzer" -srcfolder "dist/IPSC Shot Analyzer.app" \
+              -ov -format UDZO "dist/IPSC-Shot-Analyzer-intel.dmg" && break
+            [ $n = 5 ] && exit 1
+            sleep 15
+          done
           echo "### macOS build" >> $GITHUB_STEP_SUMMARY
           echo "- \`IPSC-Shot-Analyzer-intel.dmg\` — $(( $(stat -f%z dist/IPSC-Shot-Analyzer-intel.dmg) / 1048576 )) MB (Intel; runs under Rosetta on Apple Silicon)" >> $GITHUB_STEP_SUMMARY
       - uses: actions/upload-artifact@v7
