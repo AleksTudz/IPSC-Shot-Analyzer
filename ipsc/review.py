@@ -243,6 +243,21 @@ def join_at(track, i: int) -> None:
         track.place_by_hand = True
 
 
+def say_before(track, i: int, kind: str) -> None:
+    """What the user says the time before shot `i` was: one of PAUSES, or "F" for moving to a new position.
+
+    The same answer once more takes it back. A reload can be made on the move, so it goes together with "F".
+    """
+    if not 0 < i < len(track.sorted_shots()):
+        return
+    if kind != "F":
+        set_pause(track, i, "" if pauses(track).get(i) == kind else kind)
+    elif any(p.first == i for p in places(track)):
+        join_at(track, i)
+    else:
+        split_at(track, i)
+
+
 def _needs(now: Sequence[Place]) -> List[int]:
     return [p.needed for p in now]
 

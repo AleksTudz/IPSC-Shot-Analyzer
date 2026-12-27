@@ -22,7 +22,7 @@ TIME_COLORS = {"first": "#8c939c", "split": "#7fb069", "transition": "#d6b25e", 
 GOOD, BAD, DIM, FIRST, SECOND = "#6cc78a", "#ec5f52", "#9aa1ad", "#d6b25e", "#7fa3d1"
 KEYS = {Qt.Key_A: "A", Qt.Key_C: "C", Qt.Key_D: "D", Qt.Key_M: "M", Qt.Key_N: "N", Qt.Key_X: "X"}
 
-PAUSE_KEYS = {Qt.Key_S: "S", Qt.Key_T: "T", Qt.Key_R: "R", Qt.Key_J: "J"}
+PAUSE_KEYS = {Qt.Key_S: "S", Qt.Key_T: "T", Qt.Key_F: "F", Qt.Key_R: "R", Qt.Key_J: "J"}
 
 
 def num(v, d=2, unit="", sign=False) -> str:
@@ -49,14 +49,16 @@ class ShotStrip(QWidget):
         super().__init__(parent)
         self.kinds, self.gaps, self.places, self.never, self.sure, self.changed = [], [], [], set(), [], set()
         self.sel = -1
-        self.pauses, self.maybe, self.sorts = {}, [], []
+        self.pauses, self.maybe, self.sorts, self.divided = {}, [], [], False
         self.rects = []
         p = QSizePolicy(QSizePolicy.Expanding, QSizePolicy.Minimum)
         p.setHeightForWidth(True)
         self.setSizePolicy(p)
         self.setFocusPolicy(Qt.StrongFocus)
 
-    def show_run(self, kinds, gaps, places, sure=None, never=(), changed=(), sel=-1, pauses=None, maybe=(), sorts=()):
+    def show_run(self, kinds, gaps, places, sure=None, never=(), changed=(), sel=-1, pauses=None, maybe=(), sorts=(),
+                 divided=False):
+        self.divided = divided
         self.sorts = list(sorts)
         self.pauses, self.maybe = dict(pauses or {}), list(maybe)
         self.kinds, self.gaps, self.places = list(kinds), list(gaps), list(places)
@@ -138,7 +140,7 @@ class ShotStrip(QWidget):
             said = self.pauses.get(i, "")
             if i and i < len(self.sorts):                           # the time before it, in the colour it has below
                 tone = QColor(TIME_COLORS[self.sorts[i]])
-                tone.setAlpha(255 if said in ("S", "T", "R", "J") else 90)
+                tone.setAlpha(255 if said in ("S", "T", "R", "J") or self.divided and self.sorts[i] == "move" else 90)
                 p.fillRect(QRectF(r.left() + 9, r.bottom() - 6, r.width() - 18, 3), tone)
             if said in ("R", "J") or i in self.maybe:               # a corner that says what the pause was
                 tag = QRectF(r.right() - 19, r.top() + 3, 16, 16)
@@ -398,7 +400,7 @@ class AnalysisWindow(QDialog):
                 self._kind(k) if tab == 0 else self._what_kind(k)
                 return
             if tab == 0 and e.key() in PAUSE_KEYS:
-                self._pause(PAUSE_KEYS[e.key()], toggle=True)
+                self._pause(PAUSE_KEYS[e.key()])
                 return
             if e.key() in (Qt.Key_Left, Qt.Key_Right):
                 self._pick(self.sel + (1 if e.key() == Qt.Key_Right else -1))
@@ -439,6 +441,7 @@ class AnalysisWindow(QDialog):
         self.b_pause = {}
         for k, name, tip in (("S", _tr("Split (S)"), _tr("Another shot on the same target")),
                              ("T", _tr("Transition (T)"), _tr("The first shot on a new target")),
+                             ("F", _tr("Movement (F)"), _tr("The first shot from a new position. It can be a reload too.")),
                              ("R", _tr("Reload (R)"), _tr("A new magazine went in before this shot")),
                              ("J", _tr("Malfunction (J)"), _tr("Something went wrong with the gun before this shot")),
                              ("-", _tr("No reload"), _tr("Don't suggest a reload here"))):
@@ -446,8 +449,9 @@ class AnalysisWindow(QDialog):
             b.setCheckable(True)
             b.setAutoDefault(False)
             b.setToolTip(tip)
-            b.clicked.connect(lambda _=False, k=k: self._pause(k, toggle=True))
-            row.addWidget(b)
+            b.clicked.connect(lambda _=False, k=k: self._pause(k))
+            if k != "-":
+                row.addWidget(b)
             self.b_pause[k] = b
         row.addStretch(1)
         v.addLayout(row)
@@ -470,14 +474,14 @@ class AnalysisWindow(QDialog):
         self.b_next.setAutoDefault(False)
         self.b_next.clicked.connect(self._next_maybe)
         row.addWidget(self.maybe_lbl, 1)
+        row.addWidget(self.b_pause["-"])
         row.addWidget(self.b_next)
         row.addStretch(0)
         v.addLayout(row)
         row = QHBoxLayout()
-        self.b_split, self.b_join, self.b_auto = (QPushButton(q) for q in (
-            _tr("Position starts at this shot"), _tr("Join with the position before"), _tr("Find positions again")))
-        for b, fn in ((self.b_split, lambda t: review.split_at(t, self.sel)),
-                      (self.b_join, lambda t: review.join_at(t, self._start_of(self.sel))), (self.b_auto, self._auto)):
+        self.b_join, self.b_auto = (QPushButton(q) for q in (
+            _tr("Join with the position before"), _tr("Find positions again")))
+        for b, fn in ((self.b_join, lambda t: review.join_at(t, self._start_of(self.sel))), (self.b_auto, self._auto)):
             b.setAutoDefault(False)
             b.clicked.connect(lambda _=False, fn=fn: self._change(N_("positions"), fn))
             row.addWidget(b)
@@ -522,11 +526,10 @@ class AnalysisWindow(QDialog):
         if self.sel != i and hasattr(self.main, "show_shot"):
             self.main.show_shot(self.idx, self.track.sorted_shots()[self.sel])
 
-    def _pause(self, k, toggle=False):
+    def _pause(self, k):
         i = self.sel
-        now = review.pauses(self.track).get(i, "")
         if i:
-            self._change(N_("the time before a shot"), lambda t: review.set_pause(t, i, "" if toggle and now == k else k))
+            self._change(N_("the time before a shot"), lambda t: review.say_before(t, i, k))
 
     def _next_maybe(self):
         may = review.maybe_reloads(self.track)
@@ -546,7 +549,7 @@ class AnalysisWindow(QDialog):
         t = self.track
         now = review.places(t)
         has = bool(now)
-        for q in (self.strip, self.shot_lbl, self.kinds, self.b_split, self.b_join, self.b_auto, self.agree, self.b_use,
+        for q in (self.strip, self.shot_lbl, self.kinds, self.b_join, self.b_auto, self.agree, self.b_use,
                   self.place_table, self.bar, self.bar_note, self.pause_lbl, *self.b_pause.values(), self.rounds_lbl,
                   self.rounds, self.maybe_lbl, self.b_next):
             q.setVisible(has)
@@ -557,11 +560,12 @@ class AnalysisWindow(QDialog):
         g, rel = review.gaps(t), t.rel_shots()
         hf = scoring.is_hit_factor(self.main.project.sport)
         self.strip.show_run(guess if hf else said, g, now, [bool(k) for k in said], sel=self.sel,
-                            pauses=review.pauses(t), maybe=review.maybe_reloads(t), sorts=review.sorts(t, now))
+                            pauses=review.pauses(t), maybe=review.maybe_reloads(t), sorts=review.sorts(t, now),
+                            divided=t.place_by_hand)
         i = self.sel
         what, may = review.pauses(t).get(i, ""), review.maybe_reloads(t)
         for k, b in self.b_pause.items():
-            b.setChecked(what == k)
+            b.setChecked(what == k or k == "F" and 0 < i == self._start_of(i))
             b.setEnabled(i > 0)
         self.rounds.blockSignals(True)
         self.rounds.setValue(t.rounds_in_gun)
@@ -577,15 +581,17 @@ class AnalysisWindow(QDialog):
         self.maybe_lbl.setText(" ".join(text))
         self.maybe_lbl.setVisible(bool(text))
         self.b_next.setVisible(bool(may))
+        self.b_pause["-"].setVisible(i in may or what == "-")
         self.shot_lbl.setText(_tr("<b>Shot {0}</b> at {1} s, {2} s after {3}", i + 1, num(rel[i], 3), num(g[i], 3),
                                   _tr('the beep') if i == 0 else _tr('the one before'))
                               + ("" if what in ("S", "T") else {
+                                  "move": "" if t.place_by_hand else
+                                  _tr(". Counted as a movement: the app found a new position here."),
                                   "split": _tr(". Counted as a split, going by the time."),
                                   "transition": _tr(". Counted as a transition, going by the time.")}.get(review.sorts(t, now)[i], "")))
         self.kinds.setVisible(hf)
         self.kinds.show_kind(said[i])
         start = self._start_of(i)
-        self.b_split.setEnabled(i != start)
         self.b_join.setEnabled(start > 0)
         self.b_auto.setEnabled(t.place_by_hand)
         left, off = said.count(""), review.differences(t)

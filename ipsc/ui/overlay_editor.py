@@ -24,7 +24,7 @@ IMAGE_FILTER = _tr("Images (*.png *.jpg *.jpeg *.svg *.webp *.bmp)")
 COLOR_LABELS = {
     "shooter1": _tr("Shooter 1"), "shooter2": _tr("Shooter 2"), "panel": _tr("Panels"), "card": _tr("End card"), "text": _tr("Text"),
     "label": _tr("Labels"), "ink": _tr("Text on coloured tags"), "shot": _tr("Shot flash / misses"), "fast": _tr("Faster split"),
-    "normal": _tr("Normal split"), "slow": _tr("Slow split"), "transition": _tr("Transition / reload"), "draw": _tr("Draw"),
+    "normal": _tr("Normal split"), "slow": _tr("Slow split"), "transition": _tr("Transition"), "reload": _tr("Reload"), "draw": _tr("Draw"),
     "final": _tr("Final time"), "best": _tr("Fastest split"), "zone_a": _tr("Target zone A / −0"), "zone_c": _tr("Target zone C / −1"),
     "zone_d": _tr("Target zone D / −3"),
 }

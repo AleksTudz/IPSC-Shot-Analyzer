@@ -13,6 +13,21 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ---
 
+## [1.47.0] - 2026-12-27 - Public beta
+
+### Added
+- **Movement (F)**, beside split, transition, reload and malfunction under *Review*: mark the first shot from a new
+  position. It replaces *Position starts at this shot*, and goes together with a reload.
+- **Right-click a shot in the main window's list** to say what the time before it was, without opening the analysis
+  window. The split times in the list have the colour of what they count as.
+
+### Changed
+- On the video, a marked reload has a colour of its own on the shot timeline and in the lists of splits. It used to be
+  red, like a slow transition. The colour can be changed under *Customize overlay*.
+- The shooter's name in the Result box can be read against the dark background.
+- *No reload* is shown only where the app asks if there was one.
+- Swedish: a bang in the sound is now called *skott*.
+
 ## [1.46.0] - 2026-12-26 - Public beta
 
 ### Added

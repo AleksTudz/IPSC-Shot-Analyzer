@@ -70,7 +70,7 @@ class ScorePanel(QGroupBox):
 
         top = QHBoxLayout()
         self.who = QLabel("–")
-        self.who.setStyleSheet("font-weight:bold")
+        self.who.setStyleSheet("color:#d8dbe2; font-weight:bold")
         self.who_box = QComboBox()        # shown instead, when the stage has two shooters
         self.who_box.currentIndexChanged.connect(self._who_changed)
         top.addWidget(self.who_box)

@@ -181,9 +181,9 @@ assert w.track is m.project.tracks[1] and w.parts.rowCount() > 5 and "faster" in
 w._copy()
 w.who.setCurrentIndex(0)
 w._pick(4)
-w._pause("R", toggle=True)
+w._pause("R")
 assert review.pauses(m.project.tracks[0]) == {4: "R"} and "Reloads" in w.maybe_lbl.text()
-w._pause("R", toggle=True)
+w._pause("R")
 assert review.pauses(m.project.tracks[0]) == {}
 # split and transition by their keys, and what the app says until then
 from PySide6.QtCore import QEvent, Qt  # noqa: E402
@@ -204,6 +204,21 @@ assert review.pauses(m.project.tracks[0]) == {3: other[0]} and w.strip.sorts[3] 
 assert w.b_pause[other[0]].isChecked() and "going by the time" not in w.shot_lbl.text() and w.sel == 3
 press(other[1])
 assert review.pauses(m.project.tracks[0]) == {} and w.strip.sorts[3] == was
+# a movement is a new position, by the key, and a reload on the move is both
+tr = m.project.tracks[0]
+starts = [p.first for p in review.places(tr)]
+i = next(q for q in range(1, len(tr.shots)) if q not in starts)
+w._pick(i)
+press(Qt.Key_F)
+assert i in [p.first for p in review.places(tr)] and w.b_pause["F"].isChecked() and w.strip.sorts[i] == "move"
+press(Qt.Key_R)
+assert w.b_pause["F"].isChecked() and w.b_pause["R"].isChecked() and review.reloads(tr)[0]["moving"]
+press(Qt.Key_T)
+assert not w.b_pause["F"].isChecked() and w.b_pause["T"].isChecked() and w.strip.sorts[i] == "transition"
+press(Qt.Key_F)
+assert w.b_pause["F"].isChecked() and review.pauses(tr) == {}
+press(Qt.Key_F)
+assert [p.first for p in review.places(tr)] == starts and not w.b_pause["F"].isChecked()
 w._pick(0)
 press(Qt.Key_S)
 assert review.pauses(m.project.tracks[0]) == {}, "nothing comes before the first shot"
@@ -212,6 +227,7 @@ from ipsc.theme import default_theme  # noqa: E402
 sty = overlay.Style(default_theme(), {})
 slow, fast = overlay.split_color(sty, 3, 2.0, 0.4), overlay.split_color(sty, 3, 0.2, 0.4)
 assert slow == sty.col("transition") and overlay.split_color(sty, 3, 2.0, 0.4, "S") == sty.col("slow")
+assert overlay.split_color(sty, 3, 2.0, 0.4, "R") == sty.col("reload") != sty.col("transition")
 assert overlay.split_color(sty, 3, 0.2, 0.4, "T") == sty.col("transition") != fast == overlay.split_color(sty, 3, 0.2, 0.4, "S")
 m.project = Project(mode="hud", tracks=[Project().tracks[0]])
 w.reload()

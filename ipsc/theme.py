@@ -68,7 +68,7 @@ DEFAULT_COLORS = {
     "panel": "#E1121210",            # #AARRGGBB
     "card": "#F01E1E1B",
     "text": "#EEEBE2", "label": "#A39F94", "ink": "#12110E",
-    "shot": "#C8453C", "fast": "#7FB069", "normal": "#E6E2D6", "slow": "#D19A3A", "transition": "#C8453C",
+    "shot": "#C8453C", "fast": "#7FB069", "normal": "#E6E2D6", "slow": "#D19A3A", "transition": "#C8453C", "reload": "#B58AD0",
     "draw": "#8C939C", "final": "#7FB069", "best": "#9C7BB5",
     "zone_a": "#6FA35A", "zone_c": "#D9B85C", "zone_d": "#C9824A",
 }

@@ -19,9 +19,10 @@ In English, Swedish, German, Italian, French and Spanish.
 ![python](https://img.shields.io/badge/python-3.15-blue)
 ![platform](https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-lightgrey)
 
-## What's new in 1.46.0
+## What's new in 1.47.0
 
-* **Say what the time before a shot was**: a split, a transition, a reload or a malfunction. Until you do, the app goes
+* **Say what the time before a shot was**: a split, a transition, a movement, a reload or a malfunction. Right-click a
+  shot in the list in the main window, or use Review in the analysis window. Until you do, the app goes
   by how long it was. See [Analysis](#analysis).
 
 * **Six languages.** The whole app is now in English, Swedish, German, Italian, French and Spanish, and the text on
@@ -677,7 +678,7 @@ window: click a shot, and the film goes there.
 * *Extra* is a shot that brought no points: a make-up, or the miss it made up for. *Miss* is one that was never made
   up for.
 * Positions come from the trace when it was filmed from above, otherwise from the long pauses. Put them right with
-  *Position starts at this shot* and *Join with the position before*. Enter how many shots each one takes, and the
+  *Movement* (F) on the first shot from a new position, or *Join with the position before*. Enter how many shots each one takes, and the
   extra ones show.
 * When all shots are marked they are checked against the result, and can be made the result.
 
@@ -690,13 +691,18 @@ window: click a shot, and the film goes there.
 
 **Splits and transitions** (under Review)
 * The app tells a split from a transition by how long it was. That is wrong now and then: a slow second shot, or two
-  targets close together. Say what it was with *Split* (S), *Transition* (T), *Reload* (R) or *Malfunction* (J). What
+  targets close together. Say what it was with *Split* (S), *Transition* (T), *Movement* (F), *Reload* (R) or *Malfunction* (J). What
   you mark goes first everywhere: in the averages, where the time went, What if, the comparison and the training log.
 * The line under each shot has the colour of what the time before it counts as. It is faint where the app has guessed
   and clear where you have said.
+* It can be done in the main window too: right-click a shot in the list. The split times there have the same colours,
+  and holding the pointer over one says what it is.
+* *Movement* is lit where a new position starts, also when the app found it. Press it again if they never moved. A reload
+  on the move is marked as both.
 * A split or a transition is always within a position. Marked where the app thought a new position started, it joins the
   two.
-* On the video, a shot marked as a transition or a reload gets the transition colour, and one marked as a split never does.
+* On the video, a marked reload has a colour of its own on the timeline and in the lists of splits. A shot marked as a
+  transition gets the transition colour, and one marked as a split never does. The colours are under Customize overlay.
 
 **Reloads** (under Review)
 * A question mark on a shot means that the pause before it could have been a reload. *Show the next one* takes the

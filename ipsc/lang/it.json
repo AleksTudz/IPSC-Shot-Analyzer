@@ -86,7 +86,6 @@
 "<b>Why the hit factors differ</b>: {0} {1}, {2} {3}": "<b>Perché gli hit factor sono diversi</b>: {0} {1}, {2} {3}",
 "The shot timer against the film": "Il timer rispetto al video",
 ", {0} needed": ", {0} richiesti",
-"Position starts at this shot": "La posizione inizia da questo colpo",
 "Join with the position before": "Unisci alla posizione precedente",
 "Find positions again": "Cerca di nuovo le posizioni",
 "hits from the review": "punti dalla revisione",
@@ -725,7 +724,6 @@
 "Faster split": "Split veloce",
 "Normal split": "Split normale",
 "Slow split": "Split lento",
-"Transition / reload": "Transizione / cambio caricatore",
 "Draw": "Estrazione",
 "Final time": "Tempo finale",
 "Fastest split": "Split più veloce",
@@ -1621,5 +1619,11 @@
 "the time before a shot": "il tempo prima di un colpo",
 ". Counted as a split, going by the time.": ". Conta come split, in base al tempo.",
 ". Counted as a transition, going by the time.": ". Conta come transizione, in base al tempo.",
-"What you mark yourself always goes first. ": "Quello che segni tu ha sempre la precedenza. "
+"What you mark yourself always goes first. ": "Quello che segni tu ha sempre la precedenza. ",
+"Movement": "Spostamento",
+"Movement (F)": "Spostamento (F)",
+"The first shot from a new position. It can be a reload too.": "Il primo colpo da una nuova posizione. Può essere anche un cambio caricatore.",
+". Counted as a movement: the app found a new position here.": ". Conta come spostamento: l'app ha trovato qui una nuova posizione.",
+"{0}, as the app sees it": "{0}, secondo l'app",
+"Right-click to change it": "Clic destro per cambiarlo"
 }

@@ -293,7 +293,9 @@ def split_color(sty: Style, i: int, value: float, med: Optional[float], said: st
     """By how long it was, unless the user has said what it was."""
     if i == 0:
         return sty.col("draw")
-    if said in ("T", "R", "J"):
+    if said == "R":
+        return sty.col("reload")
+    if said in ("T", "J"):
         return sty.col("transition")
     if not med:
         return sty.col("normal")

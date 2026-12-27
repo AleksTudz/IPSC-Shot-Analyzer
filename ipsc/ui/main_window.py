@@ -10,16 +10,16 @@ import traceback
 import numpy as np
 
 from PySide6.QtCore import QThread, QTimer, QUrl, Qt, Signal
-from PySide6.QtGui import QAction, QKeySequence, QDesktopServices
+from PySide6.QtGui import QAction, QColor, QKeySequence, QDesktopServices
 from PySide6.QtWidgets import (QAbstractItemView, QApplication, QCheckBox, QComboBox, QFileDialog, QFormLayout,
-                               QGroupBox, QHBoxLayout, QHeaderView, QLabel, QMainWindow, QMessageBox,
+                               QGroupBox, QHBoxLayout, QHeaderView, QLabel, QMainWindow, QMenu, QMessageBox,
                                QProgressDialog, QPushButton, QSlider, QSpinBox, QSplitter,
                                QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget)
 
 from ..i18n import N_, tr as _tr
 from .. import __stage__, __version__
 from .. import (applog, autofind, autosave, box_track, detect, faultlines, follow, history as hist, journal, learn, media,
-                people, refind, register, retro, scoring, topdown_track, track_memory)
+                people, refind, register, retro, review, scoring, topdown_track, track_memory)
 from .. import settings as app_settings
 from ..media import AUDIO_SR
 from .. import export as export_mod
@@ -29,6 +29,7 @@ from ..models import CAMERA_HUD, CAMERA_TOPDOWN, MODE_HUD, MODE_SBS, Project, ca
 from ..naming import video_name
 from ..overlay import Composer, compose_edit_view
 from ..theme import COMPARE_KINDS
+from .analysis_window import TIME_COLORS
 from .audio import AudioPlayback
 from .grabber import FrameGrabber
 from .score_panel import ScorePanel
@@ -40,6 +41,7 @@ from .video_view import VideoView
 
 
 PREVIEW_W = 1280
+SORT_KEYS = {"split": "S", "transition": "T", "reload": "R", "jam": "J"}
 REJECT_LABEL = {"quiet": _tr("✕ too quiet"), "recoil": _tr("✕ no recoil"), "ai": _tr("✕ AI: not a shot"),
                 "count": _tr("✕ quieter bang"), "review": _tr("✕ you: not a shot"), "echo": _tr("✕ echo")}
 
@@ -254,6 +256,8 @@ class MainWindow(QMainWindow):
         self.table.setEditTriggers(QAbstractItemView.NoEditTriggers)
         self.table.setFocusPolicy(Qt.NoFocus)
         self.table.cellClicked.connect(self._table_clicked)
+        self.table.setContextMenuPolicy(Qt.CustomContextMenu)
+        self.table.customContextMenuRequested.connect(self._table_menu)
         v.addWidget(self.table, 1)
 
         def btn(text, slot, tip=""):
@@ -2062,6 +2066,34 @@ class MainWindow(QMainWindow):
         if tr and item is not None:
             self._select_shot(item.data(Qt.UserRole))
 
+    def _table_menu(self, at):
+        row = self.table.rowAt(at.y())
+        if self.active_track() and row >= 0:
+            self._table_clicked(row, 0)
+            m = self.before_menu(row)
+            m.exec(self.table.viewport().mapToGlobal(at))
+            m.deleteLater()
+
+    def before_menu(self, i):
+        """What the time before shot `i` was, as under Review in the analysis window."""
+        tr, m = self.active_track(), QMenu(self)
+        said = review.pauses(tr).get(i, "")
+        starts = {p.first for p in review.places(tr)}
+
+        def say(k):
+            self.begin_edit(N_("the time before a shot"))
+            review.say_before(tr, i, k)
+            self.refresh()
+        m.addAction(_tr("The time before this shot:")).setEnabled(False)
+        for k in ("S", "T", "F", "R", "J"):
+            a = m.addAction(_tr("Movement") if k == "F" else _tr(review.PAUSES[k]))
+            a.setData(k)
+            a.setCheckable(True)
+            a.setChecked(i > 0 and (i in starts if k == "F" else said == k))
+            a.setEnabled(i > 0)
+            a.triggered.connect(lambda _=False, k=k: say(k))
+        return m
+
     # ============================================================== refresh
     def _load_timeline(self):
         tr = self.active_track()
@@ -2091,6 +2123,7 @@ class MainWindow(QMainWindow):
         valid = tr.sorted_shots()
         self.table.setRowCount(len(valid))
         prev = tr.beep_time
+        sorts, said = review.sorts(tr) if tr.beep_time is not None else [], review.pauses(tr)
         for r, s in enumerate(valid):
             i = tr.shots.index(s)
             c = tr.shot_conf[i] if i < len(tr.shot_conf) else -1
@@ -2100,6 +2133,12 @@ class MainWindow(QMainWindow):
             for col, v in enumerate(vals):
                 it = QTableWidgetItem(v)
                 it.setData(Qt.UserRole, i)
+                if col == 2 and 0 < r < len(sorts):
+                    kind = "reload" if said.get(r) == "R" else sorts[r]         # also one made on the move
+                    it.setForeground(QColor(TIME_COLORS[kind]))
+                    what = _tr("Movement") if kind == "move" else _tr(review.PAUSES[SORT_KEYS[kind]])
+                    sure = tr.place_by_hand if kind == "move" else SORT_KEYS[kind] == said.get(r)
+                    it.setToolTip((what if sure else _tr("{0}, as the app sees it", what)) + "\n" + _tr("Right-click to change it"))
                 self.table.setItem(r, col, it)
             if i == self.selected:
                 self.table.selectRow(r)
