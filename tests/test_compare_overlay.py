@@ -228,6 +228,17 @@ sty = overlay.Style(default_theme(), {})
 slow, fast = overlay.split_color(sty, 3, 2.0, 0.4), overlay.split_color(sty, 3, 0.2, 0.4)
 assert slow == sty.col("transition") and overlay.split_color(sty, 3, 2.0, 0.4, "S") == sty.col("slow")
 assert overlay.split_color(sty, 3, 2.0, 0.4, "R") == sty.col("reload") != sty.col("transition")
+assert overlay.split_color(sty, 3, 2.0, 0.4, "F") == sty.col("move") and overlay.split_color(sty, 3, 2.0, 0.4, "RF") == sty.col("reload")
+assert len({sty.col(k).name() for k in ("move", "reload", "transition", "slow", "normal", "fast", "draw")}) == 7
+tr = copy.deepcopy(m.project.tracks[0])
+i = next(q for q in range(1, len(tr.shots)) if q not in [p.first for p in review.places(tr)])
+assert i not in overlay.before_shots(tr) and all(overlay.before_shots(tr)[p.first] == "F" for p in review.places(tr)[1:])
+review.say_before(tr, i, "F")
+assert overlay.before_shots(tr)[i] == "F"
+review.say_before(tr, i, "R")
+assert overlay.before_shots(tr)[i] == "RF"
+review.say_before(tr, i, "T")
+assert overlay.before_shots(tr)[i] == "T"
 assert overlay.split_color(sty, 3, 0.2, 0.4, "T") == sty.col("transition") != fast == overlay.split_color(sty, 3, 0.2, 0.4, "S")
 m.project = Project(mode="hud", tracks=[Project().tracks[0]])
 w.reload()

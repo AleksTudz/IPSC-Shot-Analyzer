@@ -310,7 +310,8 @@ def shots(p, rc, el, s, x=None, y=None):
             if not fired[i]:
                 break
             g = gaps[i] if i > q.first else rel[i] - q.arrive if q.arrive is not None and q.arrive > 0 else gaps[i]
-            col = rc.sty.col("draw") if i == q.first else rc.sty.col("reload" if said.get(i) == "R" else "fast" if review.is_split(g, limit, said.get(i, "")) else "slow" if g <= 3 * limit
+            walk = i == q.first and i > 0 and q.arrive is None        # the time since the position before
+            col = rc.sty.col("reload" if walk and said.get(i) == "R" else "move" if walk else "draw") if i == q.first else rc.sty.col("reload" if said.get(i) == "R" else "fast" if review.is_split(g, limit, said.get(i, "")) else "slow" if g <= 3 * limit
                                                                      else "transition")
             if kinds[i] in ("M", "N"):
                 col = BAD

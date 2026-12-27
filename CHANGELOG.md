@@ -13,6 +13,13 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ---
 
+## [1.48.0] - 2026-12-27 - Public beta
+
+### Added
+- **Movements are blue on the video**, on the shot timeline and in the lists of splits, both those you mark and those the
+  app finds. They used to be red or orange, like slow splits. A reload on the move is blue with violet in the middle.
+  The colour is *Movement* under *Customize overlay*.
+
 ## [1.47.0] - 2026-12-27 - Public beta
 
 ### Added

@@ -289,11 +289,23 @@ class HudState:
         self.tau = tau
 
 
+def before_shots(track) -> Dict[int, str]:
+    """What the user has said came before a shot, and "F" where they moved to a new position ("RF" with a reload)."""
+    out = review.pauses(track)
+    for q in review.places(track)[1:]:
+        kind = out.get(q.first, "-")
+        if kind in ("R", "-"):
+            out[q.first] = "RF" if kind == "R" else "F"
+    return out
+
+
 def split_color(sty: Style, i: int, value: float, med: Optional[float], said: str = "") -> QColor:
     """By how long it was, unless the user has said what it was."""
     if i == 0:
         return sty.col("draw")
-    if said == "R":
+    if said == "F":
+        return sty.col("move")
+    if said in ("R", "RF"):
         return sty.col("reload")
     if said in ("T", "J"):
         return sty.col("transition")
@@ -645,10 +657,13 @@ def el_shot_timeline(p, rc: RC, el: Element, s: float, x=None, y=None):
     start = st.fired[-1] if st.fired else 0.0
     if st.tau > 0 and not st.finished:
         p.fillRect(QRectF(tx(start), by, max(0.0, tx(st.clock) - tx(start)), bh), with_alpha(rc.color, 150))
-    prev, said = 0.0, review.pauses(rc.track)
+    prev, said = 0.0, before_shots(rc.track)
     for i, (shot, sp) in enumerate(zip(st.fired, st.splits)):
         p.fillRect(QRectF(tx(prev), by, max(1.0, tx(shot) - tx(prev) - 1.5 * s), bh),
-                   split_color(sty, i, sp, st.median, said.get(i, "")))
+                   sty.col("move") if said.get(i) == "RF" else split_color(sty, i, sp, st.median, said.get(i, "")))
+        if said.get(i) == "RF":                 # a reload on the move: both can be seen
+            q = (tx(shot) - tx(prev)) / 3
+            p.fillRect(QRectF(tx(prev) + q, by, q, bh), sty.col("reload"))
         prev = shot
     p.setPen(QPen(QColor(255, 255, 255, 70), max(1.0, 1.2 * s)))
     sec = 1
@@ -664,10 +679,10 @@ def el_shot_timeline(p, rc: RC, el: Element, s: float, x=None, y=None):
         p.drawLine(QPointF(tx(shot), y + h / 2 - ext / 2), QPointF(tx(shot), y + h / 2 + ext / 2))
     if pr.get("reloads", True):             # a letter in the pause a reload took
         fr = sty.font(h * 0.5, "xb", italic=False)
-        for i, what in review.pauses(rc.track).items():
-            if what in "RJ" and i < len(st.fired):
+        for i, what in before_shots(rc.track).items():
+            if what in ("R", "RF", "J") and i < len(st.fired):
                 mid = (tx(st.fired[i - 1]) + tx(st.fired[i])) / 2
-                draw_text(p, mid, y + (h - text_box_h(fr)) / 2, "R" if what == "R" else "!", fr, sty.col("ink"), Qt.AlignHCenter)
+                draw_text(p, mid, y + (h - text_box_h(fr)) / 2, "!" if what == "J" else "R", fr, sty.col("ink"), Qt.AlignHCenter)
     if st.tau >= 0:
         px_ = tx(st.clock)
         p.setPen(Qt.NoPen)
@@ -694,7 +709,7 @@ def el_splits_list(p, rc: RC, el: Element, s: float, x=None, y=None):
         return w, h
 
     items = list(enumerate(st.splits))[::-1][:rows]
-    said = review.pauses(rc.track)
+    said = before_shots(rc.track)
     sty.tag(p, x, y, 28 * s, _vt("SPLITS"), rc.color, sty.col("ink"), 19 * s)
     y2 = y + 34 * s
     sty.fill(p, x, y2, w, body_h, sty.col("panel"), 8 * s)
@@ -773,7 +788,7 @@ def _slot(p, rc: RC, key: str, x, y, w, h, s, pulse: bool):
     color = sty.col("text")
     if key == "split" and st.split is not None:
         color = split_color(sty, len(st.fired) - 1, st.split, st.median,
-                            review.pauses(rc.track).get(len(st.fired) - 1, ""))
+                            before_shots(rc.track).get(len(st.fired) - 1, ""))
     if val in ("-", ""):
         color = with_alpha(sty.col("text"), 90)
     while text_w(fv, val) * (1.3 if pulse else 1.0) > w - 20 * s and fv.pixelSize() > 12:

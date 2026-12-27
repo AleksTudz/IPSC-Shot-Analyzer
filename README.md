@@ -19,8 +19,9 @@ In English, Swedish, German, Italian, French and Spanish.
 ![python](https://img.shields.io/badge/python-3.15-blue)
 ![platform](https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-lightgrey)
 
-## What's new in 1.47.0
+## What's new in 1.48.0
 
+* **Movements are blue on the video**, on the shot timeline and in the list of splits.
 * **Say what the time before a shot was**: a split, a transition, a movement, a reload or a malfunction. Right-click a
   shot in the list in the main window, or use Review in the analysis window. Until you do, the app goes
   by how long it was. See [Analysis](#analysis).
@@ -701,7 +702,8 @@ window: click a shot, and the film goes there.
   on the move is marked as both.
 * A split or a transition is always within a position. Marked where the app thought a new position started, it joins the
   two.
-* On the video, a marked reload has a colour of its own on the timeline and in the lists of splits. A shot marked as a
+* On the video, movements are blue and marked reloads violet, on the shot timeline and in the lists of splits. A reload
+  on the move is blue on the timeline with violet in the middle. Movements the app has found are blue as well. A shot marked as a
   transition gets the transition colour, and one marked as a split never does. The colours are under Customize overlay.
 
 **Reloads** (under Review)
