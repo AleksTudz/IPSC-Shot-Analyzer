@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import json
 import os
-from dataclasses import asdict, dataclass, fields
+from dataclasses import asdict, dataclass, field, fields
 from typing import Optional
 
 from .learn import data_dir
@@ -42,6 +42,7 @@ class AppSettings:
     hwaccel: bool = True                 # use the graphics card to decode video
     gpu_export: bool = False             # let an Nvidia card encode exported stages
     verbose_log: bool = False            # Help ▸ Verbose logging: a running commentary for bug reports
+    own_guns: list = field(default_factory=list)      # the user's own weapons: [silhouette, name]
     # new stages
     autosave: bool = True            # keep the open stage written to disk without being asked
     autosave_secs: int = 45          # how often, at most, while it keeps changing

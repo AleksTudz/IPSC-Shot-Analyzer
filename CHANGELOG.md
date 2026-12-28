@@ -13,6 +13,18 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ---
 
+## [1.49.0] - 2026-12-28 - Public beta
+
+### Added
+- **More than one weapon on a stage**, for SRA and multigun. Say which weapon was used from which shot, under *Review* or
+  by right-clicking a shot in the main window's list. There are pistol, rifle, shotgun, PCC, sniper rifle and mini rifle,
+  and you can add your own.
+- **The weapons on the video**, in a strip with silhouette and name under the shot timeline, once they have been marked.
+- **The time to change weapon** is counted for itself, with a colour of its own (turquoise), in the analysis, *What if*, the
+  training log and on the video.
+- **Shots, average split and hits for each weapon** in the analysis window, and as a new overlay element, *Weapons*, that
+  you can add under *Customize overlay*.
+
 ## [1.48.0] - 2026-12-27 - Public beta
 
 ### Added

@@ -10,7 +10,7 @@ from statistics import median
 from typing import Dict, List, Optional, Sequence, Tuple
 
 from .i18n import N_, tr as _tr
-from . import scoring
+from . import guns, scoring
 
 KINDS = {"A": N_("Alpha"), "C": N_("Charlie"), "D": N_("Delta"), "M": N_("Miss"), "N": N_("No-shoot"), "X": N_("Extra")}
 SAME = 0.08                 # a shot moved less than this is still the same shot
@@ -110,6 +110,14 @@ def pauses(track) -> Dict[int, str]:
     return out
 
 
+def before(track) -> Dict[int, str]:
+    """pauses(), with "G" where another weapon was taken up. That is what the time went to, whatever else was said,
+    unless something went wrong."""
+    out = pauses(track)
+    out.update({i: "G" for i in guns.changes(track) if out.get(i) != "J"})
+    return out
+
+
 def set_pause(track, i: int, kind: str) -> None:
     """A split or a transition is within a position, so no position can start at that shot."""
     if kind in ("S", "T") and (track.place_by_hand or any(track.place_needs)):
@@ -131,11 +139,11 @@ def maybe_reloads(track) -> List[int]:
     With the rounds in the gun known there has to be one before it runs dry, so the longest pause
     up to there is the one. Otherwise every pause that stands out is worth a look.
     """
-    said, g = pauses(track), gaps(track)
+    said, g = before(track), gaps(track)
     n = len(g)
     if n < 3:
         return []
-    known = [i for i, k in said.items() if k == "R"]
+    known = [i for i, k in said.items() if k in ("R", "G")]          # another weapon is loaded too
     size, out = int(track.rounds_in_gun or 0), []
     if size > 0:
         at = 0                                      # the first shot from this magazine
@@ -157,7 +165,13 @@ def maybe_reloads(track) -> List[int]:
 def reloads(track, now: Optional[Sequence["Place"]] = None) -> List[dict]:
     """The reloads there were: before which shot, how long from shot to shot, and if it was on the way."""
     g, starts = gaps(track), {p.first for p in (places(track) if now is None else now)}
-    return [{"shot": i, "time": g[i], "moving": i in starts} for i, k in sorted(pauses(track).items()) if k == "R"]
+    return [{"shot": i, "time": g[i], "moving": i in starts} for i, k in sorted(before(track).items()) if k == "R"]
+
+
+def gun_changes(track, now: Optional[Sequence["Place"]] = None) -> List[dict]:
+    """The changes of weapon: before which shot, how long from shot to shot, if it was on the way, and to what."""
+    g, first, to = gaps(track), {p.first for p in (places(track) if now is None else now)}, guns.changes(track)
+    return [{"shot": i, "time": g[i], "moving": i in first, "gun": q} for i, q in sorted(to.items())]
 
 
 # ------------------------------------------------------------------ positions
@@ -283,7 +297,7 @@ def is_split(gap: float, at: float, said: str = "") -> bool:
 
 
 TIMES = {"first": N_("First shot"), "split": N_("Splits"), "transition": N_("Transitions"), "move": N_("Between positions"),
-         "reload": N_("Reloads standing"), "jam": N_("Malfunctions")}
+         "reload": N_("Reloads standing"), "gun": N_("Weapon changes standing"), "jam": N_("Malfunctions")}
 
 
 def gaps(track) -> List[float]:
@@ -292,8 +306,8 @@ def gaps(track) -> List[float]:
 
 
 def inner(track, now: Optional[Sequence[Place]] = None) -> List[float]:
-    """The times between shots in the same position, reloads and malfunctions left out."""
-    g, not_these = gaps(track), {i for i, k in pauses(track).items() if k in "RJ"}
+    """The times between shots in the same position: no reloads, malfunctions or changes of weapon."""
+    g, not_these = gaps(track), {i for i, k in before(track).items() if k in "RJG"}
     return [g[i] for p in (places(track) if now is None else now) for i in range(p.first + 1, p.last)
             if i not in not_these]
 
@@ -306,9 +320,9 @@ def sorts(track, now: Optional[Sequence[Place]] = None, at: Optional[float] = No
     now = places(track) if now is None else now
     at = limit(inner(track, now)) if at is None else at
     starts = {p.first for p in now}
-    said = pauses(track)
+    said = before(track)
     return ["first" if i == 0 else "jam" if said.get(i) == "J" else "move" if i in starts
-            else "reload" if said.get(i) == "R" else "split" if is_split(g, at, said.get(i, "")) else "transition"
+            else "reload" if said.get(i) == "R" else "gun" if said.get(i) == "G" else "split" if is_split(g, at, said.get(i, "")) else "transition"
             for i, g in enumerate(gaps(track))]
 
 
@@ -326,8 +340,8 @@ def _mean(v):
 def place_facts(track, p: Place, at: Optional[float] = None) -> dict:
     g, rel = gaps(track), track.rel_shots()
     at = limit(inner(track)) if at is None else at
-    said = pauses(track)
-    row = [(g[i], is_split(g[i], at, said.get(i, ""))) for i in range(p.first + 1, p.last) if said.get(i) not in ("R", "J")]
+    said = before(track)
+    row = [(g[i], is_split(g[i], at, said.get(i, ""))) for i in range(p.first + 1, p.last) if said.get(i) not in ("R", "J", "G")]
     kinds = marks(track)[p.first:p.last]
     return {"shots": p.shots, "needed": p.needed, "extra": p.shots - p.needed if p.needed else None,
             "first": rel[p.first] - p.arrive if p.arrive is not None and p.arrive > 0 else None,
@@ -351,6 +365,7 @@ class WhatIf:
     move_s: float = 0.0                                 # faster by, in seconds, each time
     first_s: float = 0.0
     reload_s: float = 0.0                               # each reload standing still
+    gun_s: float = 0.0                                  # each change of weapon standing still
     no_jam: bool = False                                # the malfunctions never happened
     no_shoot: int = 0                                   # more or fewer than there were
     procedurals: int = 0
@@ -398,7 +413,7 @@ class Bench:
                     saved += self.gaps[j]
                 continue
             saved += {"first": min(w.first_s, g), "move": min(w.move_s, g), "split": g * w.split_pct / 100,
-                      "transition": g * w.transition_pct / 100, "reload": min(w.reload_s, g),
+                      "transition": g * w.transition_pct / 100, "reload": min(w.reload_s, g), "gun": min(w.gun_s, g),
                       "jam": max(0.0, g - self.usual) if w.no_jam else 0.0}[k]
         t = max(0.1, self.time - saved)
         pts = max(0.0, pts)
@@ -441,6 +456,9 @@ class Bench:
         n_rel = self.sorts.count("reload")
         if n_rel:
             add(few(n_rel, _tr("0.3 s faster reload"), _tr("0.3 s faster on each of {} reloads")), reload_s=0.3)
+        n_gun = self.sorts.count("gun")
+        if n_gun:
+            add(few(n_gun, _tr("0.3 s faster weapon change"), _tr("0.3 s faster on each of {} weapon changes")), gun_s=0.3)
         if "jam" in self.sorts:
             add(few(self.sorts.count("jam"), _tr("Without the malfunction"), _tr("Without the {} malfunctions")), no_jam=True)
         add(_tr("0.2 s faster first shot"), first_s=0.2)

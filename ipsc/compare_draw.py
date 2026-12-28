@@ -287,7 +287,7 @@ def shots(p, rc, el, s, x=None, y=None):
     d.panel(el, x, y, w, h)
     rel, gaps = t.rel_shots(), review.gaps(t)
     kinds = review.marks(t) if pr.get("kinds", True) else [""] * len(rel)
-    fired, said = [q <= rc.tau + 1e-9 for q in rel], review.pauses(t)
+    fired, said = [q <= rc.tau + 1e-9 for q in rel], review.before(t)
     here = max([k for k, q in enumerate(now) if rc.tau >= (q.arrive if q.arrive is not None else rel[q.first])] + [0])
     limit = rc.cmp.limit if rc.cmp is not None else review.limit(review.inner(t, now))
     first_x, free = x + 146 * s, w - 146 * s - 12 * s
@@ -311,7 +311,7 @@ def shots(p, rc, el, s, x=None, y=None):
                 break
             g = gaps[i] if i > q.first else rel[i] - q.arrive if q.arrive is not None and q.arrive > 0 else gaps[i]
             walk = i == q.first and i > 0 and q.arrive is None        # the time since the position before
-            col = rc.sty.col("reload" if walk and said.get(i) == "R" else "move" if walk else "draw") if i == q.first else rc.sty.col("reload" if said.get(i) == "R" else "fast" if review.is_split(g, limit, said.get(i, "")) else "slow" if g <= 3 * limit
+            col = rc.sty.col("reload" if walk and said.get(i) == "R" else "gun" if walk and said.get(i) == "G" else "move" if walk else "draw") if i == q.first else rc.sty.col("reload" if said.get(i) == "R" else "gun" if said.get(i) == "G" else "fast" if review.is_split(g, limit, said.get(i, "")) else "slow" if g <= 3 * limit
                                                                      else "transition")
             if kinds[i] in ("M", "N"):
                 col = BAD

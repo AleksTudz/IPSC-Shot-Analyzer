@@ -20,7 +20,7 @@ from statistics import mean, median
 from typing import Dict, Iterable, List, Optional, Sequence, Tuple
 
 from .i18n import tr as _tr
-from . import review, scoring
+from . import guns, review, scoring
 from .models import MODE_SBS, Project, Shooter, Track
 from .review import Bench, WhatIf
 
@@ -43,6 +43,7 @@ class Entry:
     shots: List[float] = field(default_factory=list)       # from the beep
     marks: List[str] = field(default_factory=list)         # what each was, "" = not said
     pauses: Dict[str, str] = field(default_factory=dict)   # shot number: "R", "J", "S" or "T"
+    guns: Dict[str, List[str]] = field(default_factory=dict)      # shot number: the weapon used from there
     starts: List[int] = field(default_factory=list)        # the first shot of each position
     needs: List[int] = field(default_factory=list)
     hits: Dict[str, int] = field(default_factory=dict)
@@ -70,6 +71,7 @@ class Entry:
         t.set_shots(list(self.shots))
         t.shot_marks = [[q, k] for q, k in zip(self.shots, self.marks) if k]
         t.pauses = [[self.shots[int(i)], k] for i, k in self.pauses.items() if int(i) < len(self.shots)]
+        t.guns = [[self.shots[int(i)], *g] for i, g in self.guns.items() if int(i) < len(self.shots) and len(g) == 2]
         t.place_by_hand = True
         t.place_starts = [self.shots[i] for i in self.starts if 0 < i < len(self.shots)]
         t.place_needs = list(self.needs)
@@ -110,7 +112,8 @@ def entry_of(project: Project, track: Track, path: str = "") -> Optional[Entry]:
         id=own_id(track), who=who_is(sh), name=f"{sh.first_name} {sh.last_name}".strip() or sh.name(), date=_date(track, path),
         match=project.match_name, stage_no=str(project.stage_no or ""), stage=project.stage_name, division=sh.discipline,
         path=path, shots=[round(q, 3) for q in rel], marks=review.marks(track),
-        pauses={str(i): k for i, k in review.pauses(track).items() if k in "RJST"}, starts=[p.first for p in now],
+        pauses={str(i): k for i, k in review.pauses(track).items() if k in "RJST"},
+        guns={str(i): list(g) for i, g in guns.starts(track).items()}, starts=[p.first for p in now],
         needs=[p.needed for p in now],
         hits={"A": sh.alpha, "C": sh.charlie, "D": sh.delta, "M": sh.mike, "N": sh.no_shoot, "P": sh.procedurals},
         major=(sh.power_factor or "").lower() == "major", score=float(sh.score), time=float(track.result_time()),
@@ -260,6 +263,7 @@ FIGURES = {
     "transition": Figure(_tr("Average transition"), " s", 2, True, False),
     "move": Figure(_tr("Average time between positions"), " s", 2, True, False),
     "reload": Figure(_tr("Average reload"), " s", 2, True, True),
+    "gun": Figure(_tr("Average weapon change"), " s", 2, True, True),
     "hf": Figure(_tr("Hit factor"), "", 2, False, False),
 }
 
@@ -283,6 +287,7 @@ def figures(e: Entry) -> Dict[str, Optional[float]]:
         "penalties": float(sum(e.hits.get(k, 0) for k in "MNP")) if hits else None,
         "first": g[0] if g else None, "split": avg(by("split")), "transition": avg(by("transition")),
         "move": avg(by("move")), "reload": avg([r["time"] for r in review.reloads(t, now)]),
+        "gun": avg([r["time"] for r in review.gun_changes(t, now)]),
     }
 
 
@@ -308,6 +313,7 @@ def _var(v):
 TRAIN = {"alpha": _tr("More alphas"), "penalties": _tr("Fewer misses and penalties"), "extra": _tr("Fewer extra shots"),
          "split": _tr("10 % faster splits"), "transition": _tr("10 % faster transitions"),
          "move": _tr("0.3 s faster each time you change position"), "reload": _tr("0.3 s faster reloads, standing still"),
+         "gun": _tr("0.3 s faster weapon changes, standing still"),
          "first": _tr("0.2 s faster first shot"), "jam": _tr("No malfunctions")}
 
 
@@ -329,7 +335,7 @@ def to_train(entries: Sequence[Entry]) -> List[dict]:
             "alpha": b.run(WhatIf(kinds=better))[2],
             "penalties": b.run(WhatIf(kinds=clean, no_shoot=-t.shooter.no_shoot, procedurals=-t.shooter.procedurals))[2],
             "split": b.run(WhatIf(split_pct=10))[2], "transition": b.run(WhatIf(transition_pct=10))[2],
-            "move": b.run(WhatIf(move_s=0.3))[2], "reload": b.run(WhatIf(reload_s=0.3))[2],
+            "move": b.run(WhatIf(move_s=0.3))[2], "reload": b.run(WhatIf(reload_s=0.3))[2], "gun": b.run(WhatIf(gun_s=0.3))[2],
             "first": b.run(WhatIf(first_s=0.2))[2], "jam": b.run(WhatIf(no_jam=True))[2]}
         if all(e.marks):
             rows["extra"] = b.run(WhatIf(never=[i for i, k in enumerate(b.kinds) if k == "X"]))[2]

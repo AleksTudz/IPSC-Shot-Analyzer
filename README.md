@@ -19,8 +19,11 @@ In English, Swedish, German, Italian, French and Spanish.
 ![python](https://img.shields.io/badge/python-3.15-blue)
 ![platform](https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-lightgrey)
 
-## What's new in 1.48.0
+## What's new in 1.49.0
 
+* **More than one weapon on a stage**, for SRA and multigun: say which weapon was used from which shot, and it is shown
+  with a silhouette under the shot timeline. The time to change weapon, and shots, splits and hits for each one, are
+  worked out by themselves. See [Analysis](#analysis).
 * **Movements are blue on the video**, on the shot timeline and in the list of splits.
 * **Say what the time before a shot was**: a split, a transition, a movement, a reload or a malfunction. Right-click a
   shot in the list in the main window, or use Review in the analysis window. Until you do, the app goes
@@ -705,6 +708,21 @@ window: click a shot, and the film goes there.
 * On the video, movements are blue and marked reloads violet, on the shot timeline and in the lists of splits. A reload
   on the move is blue on the timeline with violet in the middle. Movements the app has found are blue as well. A shot marked as a
   transition gets the transition colour, and one marked as a split never does. The colours are under Customize overlay.
+
+**Several weapons** (under Review)
+* For stages shot with more than one weapon, in any sport. Choose *Weapon from this shot* on the first shot and where
+  they change weapon, there or by right-clicking a shot in the main window's list. It holds until the next change.
+* Pistol, rifle, shotgun, PCC, sniper rifle and mini rifle are there from the start. Add your own under *Own weapons…*,
+  with a name and one of the silhouettes.
+* The time to change weapon is counted for itself, like a reload: where the time went, What if and the training log. On
+  the way to a new position it is part of the movement.
+* *Weapon by weapon* shows shots, average split and transitions for each, and there you can enter A, C, D and M for each
+  weapon. The stage's own hits follow along. If they were already entered as something else they are left alone, and
+  you are told that they don't match.
+* On the video, the weapons are shown in a strip under the shot timeline as soon as they have been marked. It can be
+  turned off for the timeline under Customize overlay. *Weapons* is a box of its own that you can add there: shots and
+  average split so far, and the hits after the last shot.
+* The power factor is the same for all weapons on the stage. If yours differ, type in the points from the scoreboard.
 
 **Reloads** (under Review)
 * A question mark on a shot means that the pause before it could have been a reload. *Show the next one* takes the

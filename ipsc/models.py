@@ -77,6 +77,7 @@ class Shooter:
     stage_best_hf: float = 0.0      # the winning hit factor in their division, for the gauge's scale
     official_time: float = 0.0      # time on the RO's shot timer (0 = not entered)
     rounds_fired: int = 0           # shots actually fired on the stage (0 = not entered)
+    gun_hits: Dict[str, Dict[str, int]] = field(default_factory=dict)   # A, C, D and M for each weapon, see guns.py
     # images (asset ids)
     logo_id: str = ""               # personal / team logo
     club_logo_id: str = ""
@@ -154,6 +155,7 @@ class Track:
     # or "-" where the user said there was no reload. And how many rounds the gun holds from the start, 0 = not said.
     pauses: List[list] = field(default_factory=list)
     rounds_in_gun: int = 0
+    guns: List[list] = field(default_factory=list)            # [first shot, silhouette, own name], see guns.py
     log_id: str = ""                     # this run in the training log (journal.py)
     what_ifs: List[dict] = field(default_factory=list)        # saved what-if runs
     rejected: List[float] = field(default_factory=list)   # loud bangs ignored: no gun recoil (HUD)

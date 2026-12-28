@@ -293,11 +293,11 @@ class Comparison:
 
     def _not_shooting(self, i: int) -> Dict[float, str]:
         """The shots that came after a reload or a malfunction, and which."""
-        return {t: v for t, v in self._said(i).items() if v in "RJ"}
+        return {t: v for t, v in self._said(i).items() if v in "RJG"}
 
     def _said(self, i: int) -> Dict[float, str]:
         s = self.sides[i].shots
-        return {s[k]: v for k, v in review.pauses(self.tracks[i]).items()}
+        return {s[k]: v for k, v in review.before(self.tracks[i]).items()}
 
     def _needed(self, k: int, i: int) -> int:
         """How many shots this part takes, when that has been said for the positions."""

@@ -36,6 +36,7 @@ ELEMENT_KINDS = {
     "hf_gauge": _tr("Hit factor gauge"),
     "cmp_shots": _tr("Shots by position"),
     "reload": _tr("Reload time"),
+    "guns": _tr("Weapons (shots, splits and hits for each)"),
     "cmp_lead": _tr("Comparison: who leads"),
     "cmp_parts": _tr("Comparison: where the time goes"),
     "cmp_fields": _tr("Comparison: figures you choose"),
@@ -68,7 +69,7 @@ DEFAULT_COLORS = {
     "panel": "#E1121210",            # #AARRGGBB
     "card": "#F01E1E1B",
     "text": "#EEEBE2", "label": "#A39F94", "ink": "#12110E",
-    "shot": "#C8453C", "fast": "#7FB069", "normal": "#E6E2D6", "slow": "#D19A3A", "transition": "#C8453C", "reload": "#B58AD0", "move": "#4FA3F0",
+    "shot": "#C8453C", "fast": "#7FB069", "normal": "#E6E2D6", "slow": "#D19A3A", "transition": "#C8453C", "reload": "#B58AD0", "move": "#4FA3F0", "gun": "#2FD6C4",
     "draw": "#8C939C", "final": "#7FB069", "best": "#9C7BB5",
     "zone_a": "#6FA35A", "zone_c": "#D9B85C", "zone_d": "#C9824A",
 }

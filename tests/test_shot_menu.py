@@ -53,6 +53,6 @@ t = w.project.tracks[0]
 assert [p.first for p in review.places(t)] == [0, 4] and review.pauses(t) == {}
 choose(4, "S")
 assert [p.first for p in review.places(t)] == [0] and lit(4) == "S"
-assert not any(a.isEnabled() for a in w.before_menu(0).actions()), "nothing comes before the first shot"
+assert not any(a.isEnabled() for a in w.before_menu(0).actions() if a.data()), "nothing comes before the first shot"
 print("OK")
 os._exit(0)

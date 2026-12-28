@@ -22,7 +22,7 @@ from PySide6.QtGui import (QColor, QFont, QFontDatabase, QFontMetricsF, QImage, 
                            QPainterPath, QPen, QPolygonF, QRadialGradient)
 
 from .i18n import N_, tr as _tr, video_language, vt as _vt
-from . import autofind, brand, follow, scoring
+from . import autofind, brand, follow, guns, scoring
 from .models import (CAMERA_TOPDOWN, LAYOUT_GHOST, MODE_HUD, MODE_SBS, MODE_TOPDOWN, Project, Track,
                      camera_of)
 from . import intro as intro_fx
@@ -290,12 +290,13 @@ class HudState:
 
 
 def before_shots(track) -> Dict[int, str]:
-    """What the user has said came before a shot, and "F" where they moved to a new position ("RF" with a reload)."""
-    out = review.pauses(track)
+    """What the user has said came before a shot, "G" where another weapon was taken up, and "F" where
+    they moved to a new position ("RF" and "GF" when a reload or a change of weapon was made on the way)."""
+    out = review.before(track)
     for q in review.places(track)[1:]:
         kind = out.get(q.first, "-")
-        if kind in ("R", "-"):
-            out[q.first] = "RF" if kind == "R" else "F"
+        if kind in ("R", "G", "-"):
+            out[q.first] = "F" if kind == "-" else kind + "F"
     return out
 
 
@@ -305,6 +306,8 @@ def split_color(sty: Style, i: int, value: float, med: Optional[float], said: st
         return sty.col("draw")
     if said == "F":
         return sty.col("move")
+    if said in ("G", "GF"):
+        return sty.col("gun")
     if said in ("R", "RF"):
         return sty.col("reload")
     if said in ("T", "J"):
@@ -630,12 +633,51 @@ def el_clock(p, rc: RC, el: Element, s: float, x=None, y=None):
     return w, H
 
 
+GUN_STRIP = 27              # what the weapons add to the timeline's height
+
+
+def _gun_strip(p, rc: RC, x0, x1, y, s, tx):
+    """A section for each weapon, from its first shot to the first one with another."""
+    sty, st = rc.sty, rc.st
+    h, f = 22 * s, sty.font(17 * s, "sb")
+    row = guns.of_shots(rc.track)
+    begin = [0] + [i for i in guns.changes(rc.track) if i < len(st.fired)]
+    if not row[0]:                              # not said from the start: from where it was
+        begin = [i for i in range(len(row)) if row[i]][:1] + begin[1:]
+        begin = [i for i in begin if i < len(st.fired)]
+    for k, i in enumerate(begin):
+        last = k + 1 == len(begin)
+        a = x0 if i == 0 else tx(st.fired[i])
+        b = tx(st.clock) if last else tx(st.fired[begin[k + 1]]) - 2 * s
+        g = row[i]
+        name = guns.title(g, _vt).upper()
+        gh = 14 * s
+        iw, tw = guns.width(g[0], gh), text_w(f, name)
+        room = (x1 if last else b) - a          # nothing comes after the one in use, so it may be wider than its time
+        full, small = iw + tw + 21 * s, iw + 12 * s
+        if room < small:
+            full = small = 0
+        elif room < full:
+            full = small
+        b = max(b, a + full) if last else b
+        if b - a < 1:
+            continue
+        sty.fill(p, a, y, b - a, h, sty.col("panel"), 0)
+        p.fillRect(QRectF(a, y, 3 * s, h), rc.color)
+        if full:
+            guns.draw(p, g[0], a + 8 * s, y + (h - gh) / 2, gh, sty.col("text"))
+        if full > small:
+            draw_text(p, a + 15 * s + iw, y + (h - text_box_h(f)) / 2, name, f, sty.col("text"))
+
+
 def el_shot_timeline(p, rc: RC, el: Element, s: float, x=None, y=None):
     sty, st, pr = rc.sty, rc.st, el.params
     w = pr.get("w", 0.972) * rc.region.width() * el.scale / max(el.scale, 1e-6)
     h = 28 * s
+    strip = pr.get("guns", True) and rc.track.guns and guns.used(rc.track)
+    all_h = h + (GUN_STRIP * s if strip else 0)
     if x is None:
-        return w, h
+        return w, all_h
     sty.fill(p, x, y, w, h, sty.col("panel"), h * 0.5)
     cap = _vt(pr.get("caption", "SHOTS"))
     if pr.get("caption_name"):
@@ -660,10 +702,10 @@ def el_shot_timeline(p, rc: RC, el: Element, s: float, x=None, y=None):
     prev, said = 0.0, before_shots(rc.track)
     for i, (shot, sp) in enumerate(zip(st.fired, st.splits)):
         p.fillRect(QRectF(tx(prev), by, max(1.0, tx(shot) - tx(prev) - 1.5 * s), bh),
-                   sty.col("move") if said.get(i) == "RF" else split_color(sty, i, sp, st.median, said.get(i, "")))
-        if said.get(i) == "RF":                 # a reload on the move: both can be seen
+                   sty.col("move") if said.get(i) in ("RF", "GF") else split_color(sty, i, sp, st.median, said.get(i, "")))
+        if said.get(i) in ("RF", "GF"):         # done on the move: both can be seen
             q = (tx(shot) - tx(prev)) / 3
-            p.fillRect(QRectF(tx(prev) + q, by, q, bh), sty.col("reload"))
+            p.fillRect(QRectF(tx(prev) + q, by, q, bh), sty.col("reload" if said[i] == "RF" else "gun"))
         prev = shot
     p.setPen(QPen(QColor(255, 255, 255, 70), max(1.0, 1.2 * s)))
     sec = 1
@@ -689,6 +731,48 @@ def el_shot_timeline(p, rc: RC, el: Element, s: float, x=None, y=None):
         p.setBrush(sty.col("final") if st.finished else rc.color)
         p.drawPolygon(QPolygonF([QPointF(px_ - 6 * s, y - 7 * s), QPointF(px_ + 6 * s, y - 7 * s),
                                  QPointF(px_, y + 1 * s)]))
+        if strip:
+            _gun_strip(p, rc, x0, x1, y + h + 5 * s, s, tx)
+    return w, all_h
+
+
+def el_guns(p, rc: RC, el: Element, s: float, x=None, y=None):
+    """What was done with each weapon. The hits belong to the finished run, so they come after the last shot."""
+    sty, st, pr = rc.sty, rc.st, el.params
+    all_ = guns.used(rc.track) if rc.track.guns else []
+    if not all_:
+        return 0, 0
+    fi, fv = sty.font(16 * s, "sb"), sty.font(24 * s, "xb")
+    names = [guns.title(g, _vt).upper() for g in all_]
+    pic = max(guns.width(g[0], 20 * s) for g in all_)
+    cols = [("shots", _vt("SHOTS"), 66 * s)] if pr.get("shots", True) else []
+    cols += [("split", _vt("AVG SPLIT"), 92 * s)] if pr.get("split", True) else []
+    cols += [(k, k, 40 * s) for k in "ACDM"] if pr.get("hits", True) else []
+    cols = [(k, t, max(cw, text_w(fi, t) + 16 * s)) for k, t, cw in cols]
+    first = 12 * s + pic + 10 * s + max(text_w(fi, n) for n in names) + 10 * s
+    w, rh = first + sum(c[2] for c in cols) + 6 * s, 34 * s
+    h = 34 * s + 24 * s + rh * len(all_) + 6 * s
+    if x is None:
+        return w, h
+    sty.tag(p, x, y, 28 * s, _vt(pr.get("label", N_("WEAPONS"))), rc.color, sty.col("ink"), 19 * s)
+    y2 = y + 34 * s
+    sty.fill(p, x, y2, w, h - 34 * s, sty.col("panel"), 8 * s)
+    sty.brackets(p, QRectF(x, y2, w, h - 34 * s), rc.color, 10 * s, 2 * s, 3 * s)
+    at = x + first
+    for _, t, cw in cols:
+        draw_text(p, at + cw / 2, y2 + 5 * s, t, fi, sty.col("label"), Qt.AlignHCenter)
+        at += cw
+    for r, q in enumerate(guns.facts(rc.track, len(st.fired))):
+        yy = y2 + 24 * s + r * rh
+        ink = sty.col("text") if q["shots"] else with_alpha(sty.col("text"), 90)
+        guns.draw(p, q["gun"][0], x + 12 * s, yy + (rh - 20 * s) / 2, 20 * s, ink)
+        draw_text(p, x + 22 * s + pic, yy + (rh - text_box_h(fi)) / 2, names[r], fi, ink)
+        at = x + first
+        for k, _, cw in cols:
+            v = str(q["shots"]) if k == "shots" else (f"{q['split']:.2f}" if q["split"] is not None else "–") if k == "split" \
+                else str(q["hits"][k]) if q["hits"] and st.finished else "–"
+            draw_text(p, at + cw / 2, yy + (rh - text_box_h(fv)) / 2, v, fv, ink, Qt.AlignHCenter)
+            at += cw
     return w, h
 
 
@@ -997,7 +1081,7 @@ RENDERERS = {"name_plate": el_name_plate, "clock": el_clock, "shot_timeline": el
              "splits_list": el_splits_list, "stats_bar": el_stats_bar, "metric": el_metric, "text": el_text,
              "logo": el_logo, "sponsors": el_sponsors, "shape": el_shape, "gap": el_gap,
              "hf_gauge": el_hf_gauge,
-             "reload": _el_compare("reload"),
+             "reload": _el_compare("reload"), "guns": el_guns,
              **{f"cmp_{q}": _el_compare(q) for q in ("shots", "lead", "parts", "fields", "curve")}}
 
 
@@ -1117,6 +1201,20 @@ def _anchor_row(rc: RC, live: List[Element], rects: dict, scales: dict, base: fl
                                  r.width(), r.height())
 
 
+def _clear_strip(rc: RC, live: List[Element], rects: dict, scales: dict):
+    """What stands right under the timeline gives way when the weapons are shown there."""
+    for line in live:
+        if line.kind != "shot_timeline" or not line.params.get("guns", True) or not (rc.track.guns and guns.used(rc.track)):
+            continue
+        r, s = rects[line.id], scales[line.id]
+        strip = QRectF(r.left(), r.bottom() - GUN_STRIP * s, r.width(), GUN_STRIP * s)
+        for el in live:
+            q = rects[el.id]
+            if el is not line and el.kind != "shape" and el.valign != "bottom" and q.height() > 0 \
+                    and strip.top() - 3 * s <= q.top() < strip.bottom() and q.left() < strip.right() and q.right() > strip.left():
+                rects[el.id] = q.translated(0, strip.bottom() + 3 * s - q.top())
+
+
 # Elements that never take part in an animation that moves the whole element. A panel that
 # fills up during the run has to stay where it is, or every new entry drags the box with it.
 STILL_KINDS = ("splits_list",)
@@ -1181,6 +1279,7 @@ def draw_elements(p: QPainter, rc: RC, elements: List[Element], hits=None, selec
         scales[el.id] = base * (el.scale if el.kind not in ("shape",) else 1.0)
         rects[el.id] = element_rect(rc, el, scales[el.id])
     _anchor_row(rc, live, rects, scales, base)
+    _clear_strip(rc, live, rects, scales)
     live = _make_room(rc, live, rects, scales, base)
     # The intro plays over the elements along the top of the picture, left to right. The
     # splits panel is not one of them, even though it begins inside that band: it is a list

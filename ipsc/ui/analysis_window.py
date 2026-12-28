@@ -13,12 +13,13 @@ from PySide6.QtWidgets import (QApplication, QComboBox, QDialog, QFormLayout, QF
                                QSpinBox, QTableWidget, QTableWidgetItem, QTabWidget, QVBoxLayout, QWidget)
 
 from ..i18n import N_, lower_first, named, tr as _tr
-from .. import compare, overlay, review, scoring
+from .. import compare, guns, overlay, review, scoring
 from ..review import Bench, WhatIf
+from .gun_picker import ICON, OwnGuns, choices
 from .journal_tab import JournalTab
 
 COLORS = {"A": "#e6e2d6", "C": "#d9b85c", "D": "#e08a4a", "M": "#ec5f52", "N": "#ec5f52", "X": "#7fa3d1", "": "#777d88"}
-TIME_COLORS = {"first": "#8c939c", "split": "#7fb069", "transition": "#d6b25e", "move": "#6f8fb8", "reload": "#b58ad0", "jam": "#ec5f52"}
+TIME_COLORS = {"first": "#8c939c", "split": "#7fb069", "transition": "#d6b25e", "move": "#6f8fb8", "reload": "#b58ad0", "gun": "#3cc4b6", "jam": "#ec5f52"}
 GOOD, BAD, DIM, FIRST, SECOND = "#6cc78a", "#ec5f52", "#9aa1ad", "#d6b25e", "#7fa3d1"
 KEYS = {Qt.Key_A: "A", Qt.Key_C: "C", Qt.Key_D: "D", Qt.Key_M: "M", Qt.Key_N: "N", Qt.Key_X: "X"}
 
@@ -49,7 +50,7 @@ class ShotStrip(QWidget):
         super().__init__(parent)
         self.kinds, self.gaps, self.places, self.never, self.sure, self.changed = [], [], [], set(), [], set()
         self.sel = -1
-        self.pauses, self.maybe, self.sorts, self.divided = {}, [], [], False
+        self.pauses, self.maybe, self.sorts, self.divided, self.change = {}, [], [], False, {}
         self.rects = []
         p = QSizePolicy(QSizePolicy.Expanding, QSizePolicy.Minimum)
         p.setHeightForWidth(True)
@@ -57,7 +58,8 @@ class ShotStrip(QWidget):
         self.setFocusPolicy(Qt.StrongFocus)
 
     def show_run(self, kinds, gaps, places, sure=None, never=(), changed=(), sel=-1, pauses=None, maybe=(), sorts=(),
-                 divided=False):
+                 divided=False, change=()):
+        self.change = dict(change)
         self.divided = divided
         self.sorts = list(sorts)
         self.pauses, self.maybe = dict(pauses or {}), list(maybe)
@@ -133,16 +135,19 @@ class ShotStrip(QWidget):
             p.drawRoundedRect(r.adjusted(1.5, 1.5, -1.5, -1.5), 5, 5)
             p.setPen(col)
             p.setFont(big)
-            p.drawText(r.adjusted(0, 3, 0, -18), Qt.AlignCenter, {"X": "+", "": "?"}.get(kind, kind))
+            p.drawText(r.adjusted(0, 11 if i in self.change else 3, 0, -16 if i in self.change else -18), Qt.AlignCenter, {"X": "+", "": "?"}.get(kind, kind))
             p.setFont(small)
             p.setPen(QColor(DIM))
             p.drawText(r.adjusted(0, 30, 0, -4), Qt.AlignCenter, num(self.gaps[i]))
             said = self.pauses.get(i, "")
             if i and i < len(self.sorts):                           # the time before it, in the colour it has below
                 tone = QColor(TIME_COLORS[self.sorts[i]])
-                tone.setAlpha(255 if said in ("S", "T", "R", "J") or self.divided and self.sorts[i] == "move" else 90)
+                tone.setAlpha(255 if said in ("S", "T", "R", "J") or i in self.change or self.divided and self.sorts[i] == "move" else 90)
                 p.fillRect(QRectF(r.left() + 9, r.bottom() - 6, r.width() - 18, 3), tone)
-            if said in ("R", "J") or i in self.maybe:               # a corner that says what the pause was
+            if i in self.change and said != "J":                    # another weapon from here
+                gw = guns.width(self.change[i][0], 9)
+                guns.draw(p, self.change[i][0], r.center().x() - gw / 2, r.top() + 5, 9, QColor(TIME_COLORS["gun"]))
+            elif said in ("R", "J") or i in self.maybe:               # a corner that says what the pause was
                 tag = QRectF(r.right() - 19, r.top() + 3, 16, 16)
                 tone = QColor(TIME_COLORS["jam" if said == "J" else "reload"])
                 p.setPen(QPen(tone, 1.2))
@@ -479,6 +484,18 @@ class AnalysisWindow(QDialog):
         row.addStretch(0)
         v.addLayout(row)
         row = QHBoxLayout()
+        self.gun_lbl = QLabel(_tr("Weapon from this shot:"))
+        self.gun = QComboBox()
+        self.gun.setIconSize(ICON)
+        self.gun.setSizeAdjustPolicy(QComboBox.AdjustToContents)
+        self.gun.setToolTip(_tr("For stages with more than one weapon. It holds until the next change, so only say it on the "
+                                "first shot and where they change."))
+        self.gun.activated.connect(self._gun_chosen)
+        row.addWidget(self.gun_lbl)
+        row.addWidget(self.gun)
+        row.addStretch(1)
+        v.addLayout(row)
+        row = QHBoxLayout()
         self.b_join, self.b_auto = (QPushButton(q) for q in (
             _tr("Join with the position before"), _tr("Find positions again")))
         for b, fn in ((self.b_join, lambda t: review.join_at(t, self._start_of(self.sel))), (self.b_auto, self._auto)):
@@ -499,6 +516,20 @@ class AnalysisWindow(QDialog):
         self.place_table = table([_tr("Position"), _tr("Shots"), _tr("Needed"), _tr("Extra"), _tr("To first shot"), _tr("Average split"), _tr("Transitions"),
                                   _tr("Shooting"), _tr("To leaving"), _tr("Hits")])
         v.addWidget(self.place_table)
+        self.gun_head = QLabel(_tr("<b>Weapon by weapon</b>"))
+        v.addWidget(self.gun_head)
+        self.gun_table = table([_tr("Weapon"), _tr("Shots"), _tr("Average split"), _tr("Transitions"), "A", "C", "D", "M"], 0)
+        self.gun_table.setIconSize(ICON)
+        v.addWidget(self.gun_table)
+        row = QHBoxLayout()
+        self.gun_note = QLabel()
+        self.gun_note.setWordWrap(True)
+        self.b_gun_use = QPushButton(_tr("Use these hits as the result"))
+        self.b_gun_use.setAutoDefault(False)
+        self.b_gun_use.clicked.connect(lambda: self._change(N_("hits for each weapon"), guns.use_hits))
+        row.addWidget(self.gun_note, 1)
+        row.addWidget(self.b_gun_use)
+        v.addLayout(row)
         v.addWidget(QLabel(_tr("<b>Where the time went</b>")))
         self.bar = TimeBar()
         v.addWidget(self.bar)
@@ -531,6 +562,68 @@ class AnalysisWindow(QDialog):
         if i:
             self._change(N_("the time before a shot"), lambda t: review.say_before(t, i, k))
 
+    def _gun_chosen(self, k):
+        gun, i = self.gun.itemData(k), self.sel
+        if gun == "own":
+            d = OwnGuns(self)
+            d.exec()
+            gun = d.added
+            d.deleteLater()
+            if gun is None:
+                self._load_review()
+                return
+        self._change(N_("weapon"), lambda t: guns.use_from(t, i, tuple(gun) if gun else None))
+
+    def _load_guns(self, t, i, hf):
+        begin, row, pr = guns.starts(t), guns.of_shots(t), self.main.project
+        self.gun.clear()
+        was = row[i - 1] if i else None
+        self.gun.addItem(_tr("Not said") if was is None else _tr("The same as before ({0})", guns.title(was)), None)
+        for g in choices(pr.tracks):
+            self.gun.addItem(guns.icon(g[0]), guns.title(g), list(g))
+        self.gun.insertSeparator(self.gun.count())
+        self.gun.addItem(_tr("Own weapons…"), "own")
+        self.gun.setCurrentIndex(max(0, next((k for k in range(self.gun.count()) if i in begin
+                                              and self.gun.itemData(k) == list(begin[i])), 0)))
+        has = bool(t.guns and guns.used(t))
+        self.gun_head.setVisible(has)
+        self.gun_table.setVisible(has)
+        off = has and hf and guns.off(t)
+        done = review.gun_changes(t) if has else []
+        self.gun_note.setVisible(bool(off or done))
+        self.b_gun_use.setVisible(off)
+        self.gun_note.setText(" ".join(q for q in (
+            _tr("Weapon changes: ") + ", ".join(_tr("{0} s on the move", num(r["time"])) if r["moving"] else f"{num(r['time'])} s"
+                                                 for r in done) + "." if done else "",
+            _tr("<span style='color:{0}'>The hits for the weapons together are not the stage's hits.</span>", COLORS["C"])
+            if off else "") if q))
+        if not has:
+            return
+        rows = guns.facts(t)
+        for c in range(4, 8):
+            self.gun_table.setColumnHidden(c, not hf)
+        fill(self.gun_table, [[guns.title(q["gun"]), q["shots"], num(q["split"]), num(q["transition"]), "", "", "", ""] for q in rows])
+        for k, q in enumerate(rows):
+            self.gun_table.item(k, 0).setIcon(guns.icon(q["gun"][0]))
+            for c, kind in enumerate(guns.HITS, 4):
+                s = self.gun_table.cellWidget(k, c)
+                if s is None:
+                    s = QSpinBox()
+                    s.setRange(0, 999)
+                    s.setKeyboardTracking(False)
+                    s.valueChanged.connect(lambda n, k=k, kind=kind: self._gun_hits(k, kind, n))
+                    self.gun_table.setCellWidget(k, c, s)
+                s.blockSignals(True)
+                s.setValue((q["hits"] or {}).get(kind, 0))
+                s.blockSignals(False)
+
+    def _gun_hits(self, k, kind, n):
+        def put(t):
+            all_ = guns.used(t)
+            if k < len(all_):
+                guns.set_hits(t, all_[k], kind, n)
+        QTimer.singleShot(0, lambda: self._change(N_("hits for each weapon"), put))
+
     def _next_maybe(self):
         may = review.maybe_reloads(self.track)
         if may:
@@ -551,7 +644,8 @@ class AnalysisWindow(QDialog):
         has = bool(now)
         for q in (self.strip, self.shot_lbl, self.kinds, self.b_join, self.b_auto, self.agree, self.b_use,
                   self.place_table, self.bar, self.bar_note, self.pause_lbl, *self.b_pause.values(), self.rounds_lbl,
-                  self.rounds, self.maybe_lbl, self.b_next):
+                  self.rounds, self.maybe_lbl, self.b_next, self.gun_lbl, self.gun, self.gun_head, self.gun_table, self.gun_note,
+                  self.b_gun_use):
             q.setVisible(has)
         self.none.setVisible(not has)
         if not has:
@@ -561,12 +655,13 @@ class AnalysisWindow(QDialog):
         hf = scoring.is_hit_factor(self.main.project.sport)
         self.strip.show_run(guess if hf else said, g, now, [bool(k) for k in said], sel=self.sel,
                             pauses=review.pauses(t), maybe=review.maybe_reloads(t), sorts=review.sorts(t, now),
-                            divided=t.place_by_hand)
+                            divided=t.place_by_hand, change=guns.changes(t))
         i = self.sel
+        self._load_guns(t, i, hf)
         what, may = review.pauses(t).get(i, ""), review.maybe_reloads(t)
         for k, b in self.b_pause.items():
             b.setChecked(what == k or k == "F" and 0 < i == self._start_of(i))
-            b.setEnabled(i > 0)
+            b.setEnabled(i > 0 and not (k in "STR" and i in self.strip.change))      # it was a change of weapon
         self.rounds.blockSignals(True)
         self.rounds.setValue(t.rounds_in_gun)
         self.rounds.blockSignals(False)
@@ -684,7 +779,8 @@ class AnalysisWindow(QDialog):
                                        ("transition_pct", _tr("Transitions faster by"), 30, 1.0, " %"),
                                        ("move_s", _tr("Each change of position faster by"), 20, 0.1, " s"),
                                        ("first_s", _tr("First shot faster by"), 20, 0.05, " s"),
-                                       ("reload_s", _tr("Each reload standing faster by"), 20, 0.1, " s")):
+                                       ("reload_s", _tr("Each reload standing faster by"), 20, 0.1, " s"),
+                                       ("gun_s", _tr("Each weapon change standing faster by"), 20, 0.1, " s")):
             s, lab = QSlider(Qt.Horizontal), QLabel()
             s.setRange(0, hi)
             lab.setMinimumWidth(52)
@@ -692,6 +788,8 @@ class AnalysisWindow(QDialog):
             h.addWidget(s, 1)
             h.addWidget(lab)
             f.addRow(name, h)
+            if key == "gun_s":
+                self.gun_row = (f, h)
             s.valueChanged.connect(lambda n, key=key, k=k: self._what_set(key, n * k))
             self.sl[key] = (s, lab, k, unit)
         self.sp = {}
@@ -815,6 +913,7 @@ class AnalysisWindow(QDialog):
                 say += _tr("<br>Stage result {0} % instead of {1} %", num(c1, 1), num(c0, 1))
                 say += _tr(", place {0} instead of {1} of {2} in the division.", r1, r0, of) if of else "."
         self.what_say.setText(say)
+        self.gun_row[0].setRowVisible(self.gun_row[1], "gun" in b.sorts)
         now = {i for i, (a, c) in enumerate(zip(kinds, b.kinds)) if a != c}
         self.what_strip.show_run(kinds, b.gaps, b.places, [bool(k) for k in kinds], w.never, now, self.sel)
         if self.sel < len(kinds):

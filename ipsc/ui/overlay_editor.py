@@ -24,7 +24,7 @@ IMAGE_FILTER = _tr("Images (*.png *.jpg *.jpeg *.svg *.webp *.bmp)")
 COLOR_LABELS = {
     "shooter1": _tr("Shooter 1"), "shooter2": _tr("Shooter 2"), "panel": _tr("Panels"), "card": _tr("End card"), "text": _tr("Text"),
     "label": _tr("Labels"), "ink": _tr("Text on coloured tags"), "shot": _tr("Shot flash / misses"), "fast": _tr("Faster split"),
-    "normal": _tr("Normal split"), "slow": _tr("Slow split"), "transition": _tr("Transition"), "reload": _tr("Reload"), "move": _tr("Movement"), "draw": _tr("Draw"),
+    "normal": _tr("Normal split"), "slow": _tr("Slow split"), "transition": _tr("Transition"), "reload": _tr("Reload"), "move": _tr("Movement"), "gun": _tr("Weapon change"), "draw": _tr("Draw"),
     "final": _tr("Final time"), "best": _tr("Fastest split"), "zone_a": _tr("Target zone A / −0"), "zone_c": _tr("Target zone C / −1"),
     "zone_d": _tr("Target zone D / −3"),
 }
@@ -492,6 +492,7 @@ class OverlayEditor(QDialog):
                              x=0.5, y=0.8, align="center"),
             "shape": dict(params={"name": "bar", "w": 0.3, "h": 0.06, "fill": "panel"}, x=0.35, y=0.45),
             "stats_bar": dict(params={"slots": ["shots", "shot_time", "split"]}, x=0.5, y=0.6, align="center"),
+            "guns": dict(params={"label": "WEAPONS"}, x=0.986, y=0.42, align="right"),
             "reload": dict(params={"label": "RELOAD"}, x=0.986, y=0.42, align="right"),
             "hf_gauge": dict(params={"style": "speedometer"}, x=0.986, y=0.16, align="right"),
         }.get(kind, dict(x=0.4, y=0.4))
@@ -680,6 +681,7 @@ class OverlayEditor(QDialog):
             f.addRow(_tr("Caption"), line(_vt(P.get("caption", "SHOTS")), setp("caption")))
             f.addRow(check(P.get("caption_name", False), setp("caption_name"), _tr("Use the shooter's name as caption")))
             f.addRow(check(P.get("reloads", True), setp("reloads"), _tr("Show an R where a reload was marked")))
+            f.addRow(check(P.get("guns", True), setp("guns"), _tr("Show the weapons under it, when they have been marked")))
         elif k == "splits_list":
             f.addRow(_tr("Rows"), ispin(P.get("rows", 10), 1, 30, setp("rows")))
         elif k == "stats_bar":
@@ -724,6 +726,15 @@ class OverlayEditor(QDialog):
                           "hits and penalties you entered are spread over the shots: an estimate on the way, and "
                           "exactly your hit factor at the last shot.<br>Shown once the stage has shots and hits, "
                           "in sports scored by hit factor.</small>"))
+            note.setWordWrap(True)
+            f.addRow(note)
+        elif k == "guns":
+            f.addRow(_tr("Label"), line(_vt(P.get("label", "WEAPONS")), setp("label")))
+            f.addRow(check(P.get("shots", True), setp("shots"), _tr("Shots")))
+            f.addRow(check(P.get("split", True), setp("split"), _tr("Average split")))
+            f.addRow(check(P.get("hits", True), setp("hits"), _tr("Hits, after the last shot")))
+            note = QLabel(_tr("<small>Say which weapon was used under Analysis (Ctrl+J), or by right-clicking a shot in the "
+                              "main window. The box is shown once that has been done.</small>"))
             note.setWordWrap(True)
             f.addRow(note)
         elif k == "reload":

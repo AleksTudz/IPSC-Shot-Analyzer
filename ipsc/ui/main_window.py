@@ -19,7 +19,7 @@ from PySide6.QtWidgets import (QAbstractItemView, QApplication, QCheckBox, QComb
 from ..i18n import N_, tr as _tr
 from .. import __stage__, __version__
 from .. import (applog, autofind, autosave, box_track, detect, faultlines, follow, history as hist, journal, learn, media,
-                people, refind, register, retro, review, scoring, topdown_track, track_memory)
+                guns, people, refind, register, retro, review, scoring, topdown_track, track_memory)
 from .. import settings as app_settings
 from ..media import AUDIO_SR
 from .. import export as export_mod
@@ -30,6 +30,7 @@ from ..naming import video_name
 from ..overlay import Composer, compose_edit_view
 from ..theme import COMPARE_KINDS
 from .analysis_window import TIME_COLORS
+from .gun_picker import OwnGuns, choices
 from .audio import AudioPlayback
 from .grabber import FrameGrabber
 from .score_panel import ScorePanel
@@ -41,7 +42,7 @@ from .video_view import VideoView
 
 
 PREVIEW_W = 1280
-SORT_KEYS = {"split": "S", "transition": "T", "reload": "R", "jam": "J"}
+SORT_KEYS = {"split": "S", "transition": "T", "reload": "R", "jam": "J"}          # a change of weapon has no key: it is said by the weapon
 REJECT_LABEL = {"quiet": _tr("✕ too quiet"), "recoil": _tr("✕ no recoil"), "ai": _tr("✕ AI: not a shot"),
                 "count": _tr("✕ quieter bang"), "review": _tr("✕ you: not a shot"), "echo": _tr("✕ echo")}
 
@@ -2078,7 +2079,7 @@ class MainWindow(QMainWindow):
         """What the time before shot `i` was, as under Review in the analysis window."""
         tr, m = self.active_track(), QMenu(self)
         said = review.pauses(tr).get(i, "")
-        starts = {p.first for p in review.places(tr)}
+        starts, changed = {p.first for p in review.places(tr)}, guns.changes(tr)
 
         def say(k):
             self.begin_edit(N_("the time before a shot"))
@@ -2090,8 +2091,31 @@ class MainWindow(QMainWindow):
             a.setData(k)
             a.setCheckable(True)
             a.setChecked(i > 0 and (i in starts if k == "F" else said == k))
-            a.setEnabled(i > 0)
+            a.setEnabled(i > 0 and not (k in "STR" and i in changed))
             a.triggered.connect(lambda _=False, k=k: say(k))
+        m.addSeparator()
+        sub, begin, row = m.addMenu(_tr("Weapon from this shot")), guns.starts(tr), guns.of_shots(tr)
+        was = row[i - 1] if 0 < i <= len(row) else None
+
+        def take(gun):
+            self.begin_edit(N_("weapon"))
+            guns.use_from(tr, i, gun)
+            self.refresh()
+
+        def make():
+            d = OwnGuns(self)
+            d.exec()
+            if d.added:
+                take(d.added)
+            d.deleteLater()
+        for g in [None] + choices(self.project.tracks):
+            a = sub.addAction(guns.title(g) if g else _tr("Not said") if was is None else _tr("The same as before ({0})", guns.title(was)))
+            a.setData(guns.key(g) if g else "same")
+            a.setCheckable(True)
+            a.setChecked(begin.get(i) == g)
+            a.triggered.connect(lambda _=False, g=g: take(g))
+        sub.addSeparator()
+        sub.addAction(_tr("Own weapons…")).triggered.connect(make)
         return m
 
     # ============================================================== refresh
@@ -2124,6 +2148,7 @@ class MainWindow(QMainWindow):
         self.table.setRowCount(len(valid))
         prev = tr.beep_time
         sorts, said = review.sorts(tr) if tr.beep_time is not None else [], review.pauses(tr)
+        before = review.before(tr)
         for r, s in enumerate(valid):
             i = tr.shots.index(s)
             c = tr.shot_conf[i] if i < len(tr.shot_conf) else -1
@@ -2134,10 +2159,10 @@ class MainWindow(QMainWindow):
                 it = QTableWidgetItem(v)
                 it.setData(Qt.UserRole, i)
                 if col == 2 and 0 < r < len(sorts):
-                    kind = "reload" if said.get(r) == "R" else sorts[r]         # also one made on the move
+                    kind = {"R": "reload", "G": "gun"}.get(before.get(r), sorts[r])       # also one made on the move
                     it.setForeground(QColor(TIME_COLORS[kind]))
-                    what = _tr("Movement") if kind == "move" else _tr(review.PAUSES[SORT_KEYS[kind]])
-                    sure = tr.place_by_hand if kind == "move" else SORT_KEYS[kind] == said.get(r)
+                    what = _tr("Movement") if kind == "move" else _tr("Weapon change") if kind == "gun" else _tr(review.PAUSES[SORT_KEYS[kind]])
+                    sure = tr.place_by_hand if kind == "move" else kind == "gun" or SORT_KEYS[kind] == said.get(r)
                     it.setToolTip((what if sure else _tr("{0}, as the app sees it", what)) + "\n" + _tr("Right-click to change it"))
                 self.table.setItem(r, col, it)
             if i == self.selected:
