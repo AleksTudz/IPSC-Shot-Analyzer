@@ -20,8 +20,10 @@ In English, Swedish, German, Italian, French and Spanish.
 ![python](https://img.shields.io/badge/python-3.15-blue)
 ![platform](https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-lightgrey)
 
-## What's new in 1.50.0
+## What's new in 1.51.0
 
+* **Results from Shoot'n Score It without an account.** Time, points and placing come from the match link, and the hits by
+  pasting the Scores table. The API key and login are gone, and what older versions kept of them is cleared away.
 * **The app tells you when there is a new version**, when it starts. Open the download page, read what is new, or ignore
   that version. See [Updates](#updates).
 * **More than one weapon on a stage**, for SRA and multigun: say which weapon was used from which shot, and it is shown
@@ -160,7 +162,8 @@ Choose size and quality, trim the clip, and pick how the overlay and the result 
 
 ### Results from Shoot'n Score It
 
-Paste the match link, pick shooter and stage, and time, points, hit factor and placing are filled in. No account is needed for public results.
+Paste the match link, pick shooter and stage, and time, points, hit factor and placing are filled in. No account is needed. The
+hits are read from the Scores table when you paste it in.
 
 <img src="docs/images/ssi.png" width="560" alt="Results from Shoot'n Score It">
 
@@ -229,10 +232,10 @@ Paste the match link, pick shooter and stage, and time, points, hit factor and p
   are punched into the target as bullet holes.
 
 ### Fitting into how you already work
-* **Shoot'n Score It** – paste a match link to pull in times, points and hits, with or without an API key.
+* **Shoot'n Score It** – paste a match link to pull in times, points and placing, and paste the Scores table for the hits. No account needed.
 * **Saved shooters** – name, club, division, class, power factor and logos remembered between stages.
 * **Settings** – one place for detection defaults, the AI, sound output and quality, export defaults, the
-  default overlay, saved shooters and your Shoot'n Score It account.
+  default overlay and saved shooters.
 * Projects are saved as a single file you can reopen and keep correcting.
 
 ## Install
@@ -338,7 +341,6 @@ only shows what you need while correcting shots:
 | Export | Default output preset, resolution, frame rate, quality or target file size, lead-in and lead-out, result screen length and effects, bullet holes, ghost visibility |
 | Overlay | Overlay theme for new stages, save the open stage's overlay as a theme |
 | Saved shooters | Edit or delete saved shooters |
-| Shoot'n Score It | API key, email, log out |
 
 Settings are kept in `settings.json` in the app data folder (`%APPDATA%\IPSC Shot Analyzer`). The sensitivity and
 shortest split on the analysis page start at the defaults from Settings and can still be changed per video. The grey
@@ -673,9 +675,6 @@ The app reads what you pasted - nothing is fetched. It then:
 Both shapes of copy work: the labelled form (`Name 1. … HF 6.2702 TIME 15.47 … A 17 C 4 …`) and a plain
 tab-separated table. Decimal commas are fine. If nothing in the text looks like a score row it says so rather
 than guessing.
-
-For a fully automatic import, use **My SSI account** instead: the API returns the same breakdown without any
-copying.
 
 ## Stage wins
 
@@ -1140,17 +1139,16 @@ Double-click any dashed marker to count it as a shot after all.
 In *Stage setup*, **Fetch results from Shoot'n Score It…**: paste the match link
 (e.g. `https://shootnscoreit.com/event/22/27524/`), press *Fetch match*, pick the shooter and the stage.
 
-**Public results – no account needed.** For matches whose results are public, the app reads SSI's
-public results pages and fills in the stage **time, points, division, club and Major/Minor**, plus the
-stage name. The hit breakdown (A/C/D/M, no-shoots, procedurals) isn't on the public pages: type it in.
+No account is needed. For matches whose results are public, the app reads SSI's public results pages and fills in the stage
+**time, points, hit factor, division, Major/Minor and placing**, plus the match and stage name. The hits (A/C/D/M, no-shoots,
+procedurals) aren't on those pages: open the stage page in your own browser, copy the Scores table and use **Paste scores
+from the stage page…**, or type them in.
 
-**My SSI account – also the hits.** With your own API key (Account settings on shootnscoreit.com) and
-SSI login, everything is filled in, including A/C/D/M, no-shoots, procedurals and DQ. The password is used
-once to log in and never saved; the API key and login are kept in the system keyring. On a computer without
-a keyring (some Linux set-ups) they are never written to disk, and are forgotten when the app closes.
+The app reads only what you ask for, one page at a time, and remembers what it fetched. Rounds fired isn't in SSI's results
+(hits ≠ rounds), so enter that yourself. IPSC-style matches only.
 
-Either way the app reads only what you ask for, one page at a time, and remembers what it fetched.
-Rounds fired isn't in SSI's results (hits ≠ rounds), so enter that yourself. IPSC-style matches only.
+Up to version 1.50 you could also use an API key and an SSI login. That has been taken out, and a key and login kept by an
+older version are cleared from your computer the first time a newer one starts.
 
 ## Top-down / drone video
 

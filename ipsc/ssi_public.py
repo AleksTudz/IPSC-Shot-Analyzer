@@ -1,12 +1,11 @@
-"""Public Shoot'n Score It results – no account or API key needed.
+"""Public Shoot'n Score It results – no account needed.
 
 Uses the results pages that SSI shows to anyone for matches with public results:
   /ipsc/results/match/{id}/selection/        list of stages and their result pages
   /ipsc/results/stage/{stage}/…/             per-stage table: time, points, hit factor, name, division, club
 
 These pages have the stage time, points and hit factor, but NOT the hit breakdown
-(A/C/D/M, no-shoots, procedurals) – that needs the API (your own SSI account + API key),
-which returns all of it. Use the "Use my SSI account" mode for hits.
+(A/C/D/M, no-shoots, procedurals). Those are pasted in by the user, see ssi_paste.py.
 
 Checked, in case it comes up again: the hit breakdown is NOT on any page this module may read.
 Neither /ipsc/results/stage/{id}/combined/ nor the per-division /ipsc/results/stage/{id}/div/{d}/
@@ -25,12 +24,11 @@ crawlers:
 
 That is the site asking automated clients to stay off those paths, and this app would be one. The
 robots.txt comments say the blocks went up because crawlers were costing a login-gated scoring site
-real bandwidth. Ignoring it risks getting the user's address or account blocked, and the data is
-available to them by a route the site does sanction.
+real bandwidth. Ignoring it risks getting the user's address blocked.
 
-So: hits come from the API (ssi.py), which returns ascore/bscore/cscore/dscore/miss/penalty/
-procedural for every scorecard. A human reading that stage page in their own browser is of course
-fine - it just cannot be this module doing it.
+So: a human reads that stage page in their own browser, copies the table and pastes it into the app.
+It just cannot be this module fetching it. (Up to 1.50 the hits could also come from SSI's API with the
+user's own key. It was taken out, as it gave nothing that can't be had this way.)
 
 Pages are read politely: on request only, one at a time, each page fetched once per session.
 Columns are found by their header text, not by position, so small layout changes don't break it.
@@ -48,9 +46,24 @@ from typing import Dict, List, Optional, Tuple
 
 from . import net
 from .i18n import tr as _tr
-from .ssi import SSIError, parse_match_url
 
 BASE = "https://shootnscoreit.com"
+MATCH_URL_RE = re.compile(r"shootnscoreit\.com/event/(\d+)/(\d+)", re.I)
+
+
+class SSIError(Exception):
+    """Anything that went wrong talking to SSI, with a message fit for the user."""
+
+
+def parse_match_url(url: str) -> Tuple[int, str]:
+    """'https://shootnscoreit.com/event/22/26547/' -> (22, '26547')."""
+    m = MATCH_URL_RE.search(url or "")
+    if not m:
+        raise SSIError(_tr("That doesn't look like a Shoot'n Score It match link.\n"
+                       "It should look like https://shootnscoreit.com/event/22/12345/"))
+    return int(m.group(1)), m.group(2)
+
+
 TIMEOUT = 25.0
 USER_AGENT = "IPSC-Shot-Analyzer (desktop; reads public results on request)"
 
@@ -288,7 +301,7 @@ class PublicClient:
                     html = r.read().decode("utf-8", "replace")
             except urllib.error.HTTPError as e:
                 if e.code in (401, 403):
-                    raise SSIError(_tr("These results aren't public – use your SSI account and API key instead.")) from e
+                    raise SSIError(_tr("These results aren't public. Open the stage page in your browser and paste the scores instead.")) from e
                 if e.code == 404:
                     raise SSIError(_tr("Shoot'n Score It has no public results at that link.")) from e
                 if e.code in (429, 503):

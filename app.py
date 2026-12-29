@@ -163,6 +163,12 @@ def main():
     from ipsc.ui.update_dialog import may_start
     if not may_start():
         sys.exit(0)
+    import threading
+
+    from ipsc import ssi_forget
+    from ipsc.learn import data_dir
+    from ipsc.ui.ssi_dialog import SETTINGS_FILE
+    threading.Thread(target=ssi_forget.forget, args=(data_dir() / SETTINGS_FILE,), daemon=True).start()
     w = MainWindow()
     w.show()
     w.look_for_update(asked=False)

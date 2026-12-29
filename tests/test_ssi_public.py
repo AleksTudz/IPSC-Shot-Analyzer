@@ -14,7 +14,14 @@ os.environ["XDG_DATA_HOME"] = tempfile.mkdtemp()
 os.environ["APPDATA"] = os.environ["XDG_DATA_HOME"]
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from ipsc import ssi_public as P              # noqa: E402
-from ipsc.ssi import SSIError                 # noqa: E402
+from ipsc.ssi_public import SSIError          # noqa: E402
+
+assert P.parse_match_url("https://shootnscoreit.com/event/22/26547/") == P.parse_match_url("shootnscoreit.com/event/22/26547") == (22, "26547")
+try:
+    P.parse_match_url("https://example.com/x")
+    raise AssertionError
+except SSIError:
+    pass
 
 HEAD = ['', 'STAGE<br>%', 'STAGE<br>PTS', 'HIT<br>FACTOR', 'PTS', 'TIME', 'First name', 'Last name', 'DIV', 'CAT', 'Club']
 ROWS = {
@@ -130,7 +137,6 @@ shots = {}
 
 
 def run_dialog(self):
-    assert self.public and not self.acc_box.isVisibleTo(self), "public mode when no API key is saved"
     self.url.setText(URL)
     self.fetch_match()
     t0 = time.time()
@@ -174,6 +180,7 @@ sh2 = d.f1.track.shooter
 d.f1.apply()
 assert sh2.stage_place >= 1 and sh2.combined_place >= 1, \
     f"a fetched stage should know where they came ({sh2.stage_place}, {sh2.combined_place})"
+assert ssi_dialog.Last().url == URL and list(ssi_dialog.Last().picked.values()) == [["Åsa", "Öberg"]], "remembered for next time"
 out = Path(tempfile.mkdtemp())
 shots["dlg"].save(str(out / "public_dialog.png"))
 print(f"Stage setup (public): time 10.52 s, 60 pts, Open Major, club, match + stage 2 'Gropen', "

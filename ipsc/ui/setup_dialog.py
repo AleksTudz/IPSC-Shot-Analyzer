@@ -48,8 +48,8 @@ class ShooterForm(QGroupBox):
         row.addWidget(self.del_saved)
         lay.addRow(_tr("Saved shooter"), row)
         ssi_btn = QPushButton(_tr("Fetch results from Shoot'n Score It…"))
-        ssi_btn.setToolTip(_tr("Paste the match link, pick the shooter and stage: hits, points, time and DQ "
-                           "are filled in for you."))
+        ssi_btn.setToolTip(_tr("Paste the match link, pick the shooter and stage: time, points and placing are "
+                               "filled in for you."))
         ssi_btn.clicked.connect(self._fetch_ssi)
         lay.addRow(_tr("Match results"), ssi_btn)
         paste_btn = QPushButton(_tr("Paste scores from the stage page…"))
@@ -272,8 +272,6 @@ class ShooterForm(QGroupBox):
         if dlg.public_row is not None:
             self.apply_ssi_public(dlg.match, dlg.stage, dlg.public_row,
                                   getattr(dlg, "public_rows", []))
-        elif dlg.card is not None:
-            self.apply_ssi(dlg.match, dlg.stage, dlg.competitor, dlg.card)
 
     def _paste_scores(self):
         from .paste_dialog import PasteScoresDialog
@@ -348,42 +346,9 @@ class ShooterForm(QGroupBox):
                 self._placings = None
         hf = _tr(" · HF {0:.4f}", row.hit_factor) if row.hit_factor else ""
         self.ssi_note.setText(_tr("✓ Public results from Shoot'n Score It: stage {0} – {1:g} pts, {2:.2f} "
-                                  "s{3}. The public result pages carry no A/C/D breakdown, so type the hits "
-                                  "in below - or re-import with “Use my SSI account”, which pulls A/C/D/M, "
-                                  "no-shoots and procedurals automatically. Enter rounds fired yourself.",
+                                  "s{3}. The hits aren't on those pages: use “Paste scores from the stage page…”, or "
+                                  "type them in below. Enter rounds fired yourself.",
                                   stage.number, row.points or 0, row.time or 0, hf))
-        self.ssi_note.setVisible(True)
-
-    def apply_ssi(self, match, stage, comp, card):
-        """Fill the form from a Shoot'n Score It scorecard."""
-        from .. import ssi
-        if not scoring.is_hit_factor(self.dlg.sport.currentText()):
-            self.dlg.sport.setCurrentText("IPSC")
-        tmp = Shooter()
-        ssi.apply_scorecard(tmp, comp, card)
-        for w, v in ((self.first, tmp.first_name), (self.last, tmp.last_name)):
-            w.blockSignals(True)
-            w.setText(v)
-            w.blockSignals(False)
-        self.display.setText(tmp.display_name)
-        self._display_touched = False
-        if comp.division:
-            self.disc.setCurrentText(comp.division)
-        self.pf.setCurrentText(tmp.power_factor)
-        for attr in ("alpha", "charlie", "delta", "mike", "no_shoot", "procedurals"):
-            self.spins[attr].setValue(getattr(tmp, attr))
-        if card.points is not None:
-            self.auto.setChecked(False)
-            self.score.setValue(card.points)
-        if card.time is not None:
-            self.otime.setValue(card.time)
-        self.dq.setChecked(card.dq)
-        if not self.dlg.stage.text().strip():
-            self.dlg.stage.setText(_tr("Stage {0}", stage.number) + (f" – {stage.name}" if stage.name else ""))
-        hf = _tr(" · HF {0:.4f}", card.hit_factor) if card.hit_factor else ""
-        self.ssi_note.setText(_tr("✓ From Shoot'n Score It: {0}, stage {1} – {2}A {3}C {4}D {5}M, {6:.2f} "
-                                  "s{7}. Enter rounds fired yourself (SSI only has hits).",
-                                  match.name, stage.number, card.a, card.c, card.d, card.miss, card.time or 0, hf))
         self.ssi_note.setVisible(True)
 
     def _delete_saved(self):

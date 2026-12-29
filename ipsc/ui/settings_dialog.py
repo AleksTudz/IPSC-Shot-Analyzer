@@ -16,8 +16,7 @@ from .. import settings as app_settings
 from .. import i18n, learn
 from ..learn import data_dir
 
-PAGES = [N_("General"), N_("Detection"), N_("AI shot model"), N_("Sound"), N_("Export"), N_("Overlay"), N_("Saved shooters"),
-         N_("Shoot'n Score It")]
+PAGES = [N_("General"), N_("Detection"), N_("AI shot model"), N_("Sound"), N_("Export"), N_("Overlay"), N_("Saved shooters")]
 
 
 def themes_dir() -> Path:
@@ -73,7 +72,7 @@ class SettingsDialog(QDialog):
         row.addWidget(self.stack, 1)
         outer.addLayout(row, 1)
         for name, build in zip(PAGES, (self._general, self._detection, self._ai, self._sound, self._export,
-                                       self._overlay, self._shooters, self._ssi)):
+                                       self._overlay, self._shooters)):
             self.nav.addItem(QListWidgetItem(_tr(name)))
             w = QWidget()
             lay = QVBoxLayout(w)
@@ -397,30 +396,6 @@ class SettingsDialog(QDialog):
         lay.addWidget(_note(_tr("Shooters are added when you press OK in Stage setup (with 'Remember this shooter').")))
         self._fill_shooters()
 
-    def _ssi(self, lay):
-        from .ssi_dialog import credentials
-        self.creds = credentials()
-        f = QFormLayout()
-        self.api_key = QLineEdit(self.creds.api_key)
-        self.api_key.setEchoMode(QLineEdit.PasswordEchoOnEdit)
-        self.api_key.setPlaceholderText(_tr("Only needed for the hit breakdown (A/C/D/M)"))
-        self.email = QLineEdit(self.creds.email)
-        f.addRow(_tr("API key"), self.api_key)
-        f.addRow(_tr("Email"), self.email)
-        lay.addLayout(f)
-        r = QHBoxLayout()
-        self.ssi_state = QLabel()
-        r.addWidget(self.ssi_state, 1)
-        self.b_logout = QPushButton(_tr("Log out"))
-        self.b_logout.clicked.connect(self._ssi_logout)
-        r.addWidget(self.b_logout)
-        lay.addLayout(r)
-        lay.addWidget(_note(_tr("Public results need no account. Your password is never saved. ") + (
-            _tr("The API key and the login are kept in the system keyring.") if self.creds.remembers() else
-            _tr("This computer has no keyring to keep them safe in, so the API key and the login are forgotten "
-            "when the app closes."))))
-        self._ssi_refresh()
-
     # ---------------------------------------------------------------------------- actions
     def _refresh_ai(self):
         m = self.main
@@ -542,15 +517,6 @@ class SettingsDialog(QDialog):
             self.roster.save()
             self._fill_shooters()
 
-    def _ssi_refresh(self):
-        logged = bool(self.creds.refresh_token)
-        self.ssi_state.setText(_tr("✓ Logged in") if logged else _tr("Not logged in (you're asked for your password when needed)"))
-        self.b_logout.setVisible(logged)
-
-    def _ssi_logout(self):
-        self.creds.forget_login()
-        self._ssi_refresh()
-
     # ---------------------------------------------------------------------------- OK
     def accept(self):
         s = self.s
@@ -585,13 +551,6 @@ class SettingsDialog(QDialog):
         s.export_preset = self.preset.currentData()
         s.ghost_opacity = self.ghost.value() / 100
         s.default_theme = self.def_theme.currentData() or ""
-        # SSI account
-        key, mail = self.api_key.text().strip(), self.email.text().strip()
-        if (key, mail) != (self.creds.api_key, self.creds.email):
-            if mail != self.creds.email:
-                self.creds.refresh_token = ""
-            self.creds.api_key, self.creds.email = key, mail
-            self.creds.save()
         try:
             s.save()
         except OSError as e:

@@ -34,7 +34,7 @@ else:
               if "binaries" in d or "binaries" in f]
     print("[spec] no vendor/ffmpeg - falling back to the imageio-ffmpeg copy, which is much larger")
 
-# sound output (PortAudio) and the system keyring need their own data and back-ends
+# sound output (PortAudio) and the system keyring (only used to clear away old logins) need their own data and back-ends
 for pkg in ("sounddevice", "_sounddevice_data"):
     try:
         b, d, h = collect_all(pkg)

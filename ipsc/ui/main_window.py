@@ -887,7 +887,7 @@ class MainWindow(QMainWindow):
                 from .ssi_dialog import SSIImportDialog
                 d = SSIImportDialog(t.shooter.first_name, t.shooter.last_name, dlg)
                 if d.exec():
-                    got = d.public_row.time if d.public_row is not None else (d.card.time if d.card else None)
+                    got = d.public_row.time if d.public_row is not None else None
                     if got:
                         tm.setValue(got)
             ssi_b.clicked.connect(fetch)

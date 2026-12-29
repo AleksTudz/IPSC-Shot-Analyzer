@@ -13,6 +13,13 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ---
 
+## [1.51.0] - 2026-12-29 - Public beta
+
+### Removed
+- **The Shoot'n Score It API**: the API key, the login and their page in Settings. Time, points and placing still come from
+  the match's public results, and the hits by pasting the Scores table from the stage page. No account is needed.
+- An API key and login kept by an older version are cleared from the computer the first time this one starts.
+
 ## [1.50.0] - 2026-12-29 - Public beta
 
 ### Added

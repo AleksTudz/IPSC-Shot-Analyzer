@@ -4,5 +4,5 @@ opencv-contrib-python>=5.1
 numpy>=2.5
 scipy>=1.18
 imageio-ffmpeg>=0.5
-keyring>=25
+keyring>=25          # only to clear away logins kept by versions up to 1.50, see ssi_forget.py
 sounddevice>=0.5
