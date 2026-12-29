@@ -15,6 +15,7 @@ from PySide6.QtWidgets import (QApplication, QComboBox, QDialog, QFormLayout, QF
 from ..i18n import N_, lower_first, named, tr as _tr
 from .. import compare, guns, overlay, review, scoring
 from ..review import Bench, WhatIf
+from .aim_tab import AimTab
 from .gun_picker import ICON, OwnGuns, choices
 from .journal_tab import JournalTab
 
@@ -345,9 +346,16 @@ class AnalysisWindow(QDialog):
         self.tabs.addTab(self._compare_tab(), _tr("Compare"))
         self.over_time = JournalTab(main)
         self.tabs.addTab(scrolled(self.over_time), _tr("Over time"))
-        self.tabs.currentChanged.connect(lambda i: i == 3 and self.over_time.reload())
+        self.aim = AimTab(self)
+        self.tabs.addTab(scrolled(self.aim), _tr("Transitions"))
+        self.tabs.tabBar().moveTab(4, 1)                # beside Review
+        self.tabs.currentChanged.connect(lambda i: self._tab(self.over_time) == i and self.over_time.reload())
         v.addWidget(self.tabs, 1)
         self.reload()
+
+    def _tab(self, inner):
+        """Where a tab is, by what is in it."""
+        return next(i for i in range(self.tabs.count()) if self.tabs.widget(i) is inner or self.tabs.widget(i).isAncestorOf(inner))
 
     # ------------------------------------------------------------------ the stage
     @property
@@ -381,11 +389,12 @@ class AnalysisWindow(QDialog):
         self.head.setText("   ".join(x for x in (
             pr.stage_name or "", _tr("{0:g} points", t.shooter.score) if hf else "", f"{t.result_time():.2f} s" if t.result_time() else "",
             _tr("hit factor {0:.4f}", t.hit_factor()) if hf and t.hit_factor() else "") if x))
-        self.tabs.setTabVisible(1, hf)
-        self.tabs.setTabVisible(2, n > 1)
+        self.tabs.setTabVisible(2, hf)
+        self.tabs.setTabVisible(3, n > 1)
         shots = len(t.sorted_shots()) if t.beep_time is not None else 0
         self.sel = max(0, min(self.sel, shots - 1))
         self._load_review()
+        self.aim.load()
         if hf:
             self._load_what()
         if n > 1:
@@ -400,7 +409,7 @@ class AnalysisWindow(QDialog):
     def keyPressEvent(self, e):
         tab = self.tabs.currentIndex()
         k = KEYS.get(e.key())
-        if tab in (0, 1) and not e.modifiers() & (Qt.ControlModifier | Qt.AltModifier):
+        if tab in (0, 2) and not e.modifiers() & (Qt.ControlModifier | Qt.AltModifier):
             if k:
                 self._kind(k) if tab == 0 else self._what_kind(k)
                 return

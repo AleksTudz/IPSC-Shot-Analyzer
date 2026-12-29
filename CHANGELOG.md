@@ -13,6 +13,17 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ---
 
+## [1.52.0] - 2026-12-30 - Public beta
+
+### Added
+- **Transitions in three parts**, for head camera videos: how long you stay on the target after the last shot, how long the
+  gun is on its way, and how long it is on the next target before you fire. Click on the gun once under *Analysis ▸
+  Transitions*, and the app follows it from shot to shot.
+- The pictures from the two moments are shown beside each transition, so you can see if they are right, and drag them to
+  where they belong if they aren't. What can't be measured says why.
+- Your usual time for each part, the transitions that were slower than that, and what they cost.
+- *Over time* has the three parts as well, and tells you if short times on target give you poorer hits.
+
 ## [1.51.0] - 2026-12-29 - Public beta
 
 ### Removed

@@ -20,8 +20,10 @@ In English, Swedish, German, Italian, French and Spanish.
 ![python](https://img.shields.io/badge/python-3.15-blue)
 ![platform](https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-lightgrey)
 
-## What's new in 1.51.0
+## What's new in 1.52.0
 
+* **Transitions in three parts**, for head camera videos: leaving the target, moving the gun, and on the next target before
+  the shot. Click on the gun once and the app follows it. See [Transitions](#transitions).
 * **Results from Shoot'n Score It without an account.** Time, points and placing come from the match link, and the hits by
   pasting the Scores table. The API key and login are gone, and what older versions kept of them is cleared away.
 * **The app tells you when there is a new version**, when it starts. Open the download page, read what is new, or ignore
@@ -774,6 +776,33 @@ window: click a shot, and the film goes there.
 **On the video**, under *Add* in the overlay editor: *Shots by position*, and under *Comparison between shooters* who
 leads, where the time goes, figures you choose, and the lead through the stage. *All of it, laid out* adds them all
 and unticks what stands where they go.
+
+### Transitions
+
+*Analysis ▸ Transitions* shows what the time between two targets went to:
+
+* **Leaving the target**: from the last shot until the gun has left the target.
+* **Moving the gun**: until it has come to rest on the next one. A gun that is in line but still on its way up or down isn't
+  there yet.
+* **On target before the shot**: until you fire.
+
+It works for head camera videos. Press *Measure the transitions…*, click on the back of the gun or on the red dot sight in
+the picture, and wait: it takes a few seconds for each transition. Then choose one in the table to see the pictures from the
+two moments. If one of them is wrong, drag its handle on the bar. What you put right stays when you measure again.
+
+<img src="docs/images/transitions.png" width="820" alt="A transition in three parts">
+
+Transitions, movements and reloads are told apart as in *Review*, so mark them there first if the app has guessed wrong.
+
+**How exact is it?** About one or two frames: 0.02 to 0.03 s at 60 frames a second, and 0.03 to 0.07 s at 30. Film at 60 or
+more if you can. Use a film without anything drawn on it, not one that has already been exported from the app.
+
+**When it can't be measured** it says so instead of guessing: when the gun was out of sight, when the picture was too dark
+or blurred, when the gun hardly moved, or when it drifted slowly with no clear start or end.
+
+With at least four measured, you also see your usual times and which part had the most to win. A longer way is allowed to take
+longer. *Over time* follows the three parts from stage to stage, and shows whether a short time on target gives you poorer
+hits, once there are enough marked shots to say so.
 
 ## Hit factor gauge
 

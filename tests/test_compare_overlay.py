@@ -242,5 +242,5 @@ assert overlay.before_shots(tr)[i] == "T"
 assert overlay.split_color(sty, 3, 0.2, 0.4, "T") == sty.col("transition") != fast == overlay.split_color(sty, 3, 0.2, 0.4, "S")
 m.project = Project(mode="hud", tracks=[Project().tracks[0]])
 w.reload()
-assert not w.none.isHidden() and not w.tabs.isTabVisible(2)
+assert not w.none.isHidden() and not w.tabs.isTabVisible(3)
 print("compared on the video")

@@ -22,6 +22,7 @@ from typing import Dict, Iterable, List, Optional, Sequence, Tuple
 from .i18n import tr as _tr
 from . import guns, review, scoring
 from .models import MODE_SBS, Project, Shooter, Track
+from . import aim
 from .review import Bench, WhatIf
 
 FILE_NAME = "training_log.json"
@@ -44,6 +45,7 @@ class Entry:
     marks: List[str] = field(default_factory=list)         # what each was, "" = not said
     pauses: Dict[str, str] = field(default_factory=dict)   # shot number: "R", "J", "S" or "T"
     guns: Dict[str, List[str]] = field(default_factory=dict)      # shot number: the weapon used from there
+    aim: Dict[str, List[float]] = field(default_factory=dict)     # shot number: leaving, moving, on target, how far
     starts: List[int] = field(default_factory=list)        # the first shot of each position
     needs: List[int] = field(default_factory=list)
     hits: Dict[str, int] = field(default_factory=dict)
@@ -113,7 +115,8 @@ def entry_of(project: Project, track: Track, path: str = "") -> Optional[Entry]:
         match=project.match_name, stage_no=str(project.stage_no or ""), stage=project.stage_name, division=sh.discipline,
         path=path, shots=[round(q, 3) for q in rel], marks=review.marks(track),
         pauses={str(i): k for i, k in review.pauses(track).items() if k in "RJST"},
-        guns={str(i): list(g) for i, g in guns.starts(track).items()}, starts=[p.first for p in now],
+        guns={str(i): list(g) for i, g in guns.starts(track).items()},
+        aim={str(i): [round(v, 3) for v in (p.leave, p.move, p.hold, p.way)] for i, p in aim.of(track).items() if p.ok}, starts=[p.first for p in now],
         needs=[p.needed for p in now],
         hits={"A": sh.alpha, "C": sh.charlie, "D": sh.delta, "M": sh.mike, "N": sh.no_shoot, "P": sh.procedurals},
         major=(sh.power_factor or "").lower() == "major", score=float(sh.score), time=float(track.result_time()),
@@ -261,6 +264,9 @@ FIGURES = {
     "first": Figure(_tr("First shot"), " s", 2, True, False),
     "split": Figure(_tr("Average split"), " s", 2, True, False),
     "transition": Figure(_tr("Average transition"), " s", 2, True, False),
+    "aim_leave": Figure(_tr("Transitions: leaving the target"), " s", 2, True, True),
+    "aim_move": Figure(_tr("Transitions: moving the gun"), " s", 2, True, False),
+    "aim_hold": Figure(_tr("Transitions: on target before the shot"), " s", 2, True, False),
     "move": Figure(_tr("Average time between positions"), " s", 2, True, False),
     "reload": Figure(_tr("Average reload"), " s", 2, True, True),
     "gun": Figure(_tr("Average weapon change"), " s", 2, True, True),
@@ -288,6 +294,7 @@ def figures(e: Entry) -> Dict[str, Optional[float]]:
         "first": g[0] if g else None, "split": avg(by("split")), "transition": avg(by("transition")),
         "move": avg(by("move")), "reload": avg([r["time"] for r in review.reloads(t, now)]),
         "gun": avg([r["time"] for r in review.gun_changes(t, now)]),
+        **{f"aim_{k}": avg([v[n] for v in e.aim.values()]) for n, k in enumerate(("leave", "move", "hold"))},
     }
 
 
@@ -312,6 +319,7 @@ def _var(v):
 
 TRAIN = {"alpha": _tr("More alphas"), "penalties": _tr("Fewer misses and penalties"), "extra": _tr("Fewer extra shots"),
          "split": _tr("10 % faster splits"), "transition": _tr("10 % faster transitions"),
+         "aim_leave": _tr("0.05 s sooner off each target"), "aim_hold": _tr("0.05 s less on target before firing"),
          "move": _tr("0.3 s faster each time you change position"), "reload": _tr("0.3 s faster reloads, standing still"),
          "gun": _tr("0.3 s faster weapon changes, standing still"),
          "first": _tr("0.2 s faster first shot"), "jam": _tr("No malfunctions")}
@@ -342,12 +350,15 @@ def to_train(entries: Sequence[Entry]) -> List[dict]:
         else:                                   # how many is known, which ones is not: the usual pause for each
             n = f["extra"] or 0
             rows["extra"] = p0 / max(0.1, t0 - min(n * b.usual, 0.5 * t0))
+        for n, k in ((0, "aim_leave"), (2, "aim_hold")):         # only where it has been measured
+            if e.aim:
+                rows[k] = p0 / max(0.1, t0 - sum(min(0.05, v[n]) for v in e.aim.values()))
         for k, h in rows.items():
             gains[k].append(100 * (h / h0 - 1))
     out = []
     for k, v in gains.items():
         if v and mean(v) > 0.05:
-            out.append({"key": k, "name": TRAIN[k], "gain": mean(v), "on": sum(x > 0.05 for x in v), "of": used})
+            out.append({"key": k, "name": TRAIN[k], "gain": mean(v), "on": sum(x > 0.05 for x in v), "of": len(v)})
     return sorted(out, key=lambda r: -r["gain"])
 
 
@@ -379,10 +390,11 @@ def _rows(entries):
         now = review.places(t)
         kinds, g = review.sorts(t, now), review.gaps(t)
         n = len(kinds)
+        holds = {int(i): v[2] for i, v in e.aim.items()}
         for i, (k, m) in enumerate(zip(kinds, e.marks)):
             yield {"stage": e.id, "mark": m, "before": k, "gap": g[i], "late": i >= 2 * n / 3, "early": i < n / 3,
                    "after_reload": e.pauses.get(str(i)) == "R",
-                   "second": i > 0 and e.marks[i - 1] not in "ACD", "place": sum(p.first <= i for p in now)}
+                   "hold": holds.get(i), "second": i > 0 and e.marks[i - 1] not in "ACD", "place": sum(p.first <= i for p in now)}
 
 
 HABITS = (
@@ -391,6 +403,8 @@ HABITS = (
      _tr("the first shot in a new position"), _tr("the other shots")),
     ("transition", "poor", lambda r: r["before"] == "transition", lambda r: r["before"] == "split",
      _tr("the first shot on a new target"), _tr("the shot after it")),
+    ("hold", "poor", lambda r: r["short"] is True, lambda r: r["short"] is False,
+     _tr("the first shot on a target after a short time on it"), _tr("those after a longer time")),
     ("late", "poor", lambda r: r["late"], lambda r: not r["late"], _tr("the last third of the run"), _tr("the rest of it")),
     ("first", "poor", lambda r: r["before"] == "first", lambda r: r["before"] != "first", _tr("the very first shot"), _tr("the others")),
     ("reload", "poor", lambda r: r["after_reload"], lambda r: not r["after_reload"], _tr("the first shot after a reload"), _tr("the others")),
@@ -403,6 +417,9 @@ HABITS = (
 def habits(entries: Sequence[Entry]) -> dict:
     """What the marked stages say about where the poor hits and the extra shots come."""
     rows = list(_rows(entries))
+    known = sorted(r["hold"] for r in rows if r["hold"] is not None)
+    for r in rows:                                  # short and long are by the shooter's own usual
+        r["short"] = None if r["hold"] is None else r["hold"] < known[len(known) // 2]
     stages = len({r["stage"] for r in rows})
     out = {"stages": stages, "shots": len(rows), "enough": stages >= MIN_STAGES and len(rows) >= MIN_SHOTS, "found": [],
            "even": []}
