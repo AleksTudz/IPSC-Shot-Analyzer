@@ -16,7 +16,6 @@ from __future__ import annotations
 
 import json
 import re
-import ssl
 import threading
 import time
 import urllib.error
@@ -25,6 +24,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from typing import Dict, List, Optional, Tuple
 
+from . import net
 from .i18n import tr as _tr
 
 GRAPHQL_URL = "https://shootnscoreit.com/graphql/"
@@ -310,7 +310,7 @@ class SSIClient:
                 raise SSIError(_tr("Shoot'n Score It asked us to slow down – try again in {0} s.", int(wait) + 1))
             req = urllib.request.Request(self.url, data=body, headers=headers, method="POST")
             try:
-                with urllib.request.urlopen(req, timeout=TIMEOUT, context=ssl.create_default_context()) as r:
+                with urllib.request.urlopen(req, timeout=TIMEOUT, context=net.context()) as r:
                     raw = r.read()
             except urllib.error.HTTPError as e:
                 if e.code in (429, 502, 503, 504):

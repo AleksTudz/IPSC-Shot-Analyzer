@@ -431,6 +431,7 @@ class MainWindow(QMainWindow):
         act(m, _tr("Open log folder"), self.open_log_folder)
         act(m, _tr("Copy diagnostics"), self.copy_diagnostics)
         m.addSeparator()
+        act(m, _tr("Look for a new version…"), lambda: self.look_for_update())
         act(m, _tr("About IPSC Shot Analyzer {0} {1}", __version__, __stage__), self.show_about)
 
     def _update_enabled(self):
@@ -469,6 +470,12 @@ class MainWindow(QMainWindow):
         except OSError:
             pass
         QDesktopServices.openUrl(QUrl.fromLocalFile(str(p.parent)))
+
+    def look_for_update(self, asked: bool = True):
+        if not hasattr(self, "updater"):
+            from .update_dialog import Checker
+            self.updater = Checker(self)
+        self.updater.start(asked)
 
     def show_about(self):
         QMessageBox.about(self, "IPSC Shot Analyzer",

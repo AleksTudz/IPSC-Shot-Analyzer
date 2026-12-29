@@ -1663,5 +1663,20 @@
 "Weapon changes standing": "Waffenwechsel im Stand",
 "0.3 s faster weapon change": "0.3 s schnellerer Waffenwechsel",
 "0.3 s faster on each of {} weapon changes": "0.3 s schneller bei jedem von {} Waffenwechseln",
-"Weapons (shots, splits and hits for each)": "Waffen (Schüsse, Splits und Treffer je Waffe)"
+"Weapons (shots, splits and hits for each)": "Waffen (Schüsse, Splits und Treffer je Waffe)",
+"Look for a new version…": "Nach neuer Version suchen…",
+"New version": "Neue Version",
+"Update needed": "Aktualisierung erforderlich",
+"<h3>This version can no longer be used</h3>": "<h3>Diese Version kann nicht mehr verwendet werden</h3>",
+"<h3>Version {0} is available</h3>": "<h3>Version {0} ist verfügbar</h3>",
+"You have {0}. Install version {1} to go on using the app. Your stages, settings and training log are kept.": "Du hast {0}. Installiere Version {1}, um die App weiter zu nutzen. Deine Stages, Einstellungen und dein Trainingslog bleiben erhalten.",
+"You have {0}. Your stages, settings and training log are kept when you update.": "Du hast {0}. Deine Stages, Einstellungen und dein Trainingslog bleiben beim Aktualisieren erhalten.",
+"Open the download page": "Downloadseite öffnen",
+"See what's new": "Neuerungen ansehen",
+"Ignore this version": "Diese Version überspringen",
+"You won't be told again until there is a newer one": "Du wirst erst bei einer noch neueren wieder benachrichtigt",
+"Fetching…": "Wird abgerufen…",
+"Couldn't fetch it. It is on the download page too.": "Konnte nicht abgerufen werden. Du findest es auch auf der Downloadseite.",
+"Couldn't reach GitHub. Check your internet connection.": "GitHub ist nicht erreichbar. Prüfe deine Internetverbindung.",
+"You have the latest version, {0}.": "Du hast die neueste Version, {0}."
 }

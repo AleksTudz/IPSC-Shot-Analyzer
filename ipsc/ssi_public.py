@@ -38,7 +38,6 @@ Columns are found by their header text, not by position, so small layout changes
 from __future__ import annotations
 
 import re
-import ssl
 import threading
 import unicodedata
 import urllib.error
@@ -47,6 +46,7 @@ from dataclasses import dataclass, field
 from html.parser import HTMLParser
 from typing import Dict, List, Optional, Tuple
 
+from . import net
 from .i18n import tr as _tr
 from .ssi import SSIError, parse_match_url
 
@@ -284,7 +284,7 @@ class PublicClient:
         req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT, "Accept": "text/html"})
         with PublicClient._lock:                     # one page at a time
             try:
-                with urllib.request.urlopen(req, timeout=TIMEOUT, context=ssl.create_default_context()) as r:
+                with urllib.request.urlopen(req, timeout=TIMEOUT, context=net.context()) as r:
                     html = r.read().decode("utf-8", "replace")
             except urllib.error.HTTPError as e:
                 if e.code in (401, 403):

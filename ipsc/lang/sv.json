@@ -1663,5 +1663,20 @@
 "Weapon changes standing": "Vapenbyten på stället",
 "0.3 s faster weapon change": "0.3 s snabbare vapenbyte",
 "0.3 s faster on each of {} weapon changes": "0.3 s snabbare vid vart och ett av {} vapenbyten",
-"Weapons (shots, splits and hits for each)": "Vapen (skott, splittar och träffar för varje)"
+"Weapons (shots, splits and hits for each)": "Vapen (skott, splittar och träffar för varje)",
+"Look for a new version…": "Sök efter ny version…",
+"New version": "Ny version",
+"Update needed": "Uppdatering krävs",
+"<h3>This version can no longer be used</h3>": "<h3>Den här versionen går inte längre att använda</h3>",
+"<h3>Version {0} is available</h3>": "<h3>Version {0} finns att hämta</h3>",
+"You have {0}. Install version {1} to go on using the app. Your stages, settings and training log are kept.": "Du har {0}. Installera version {1} för att fortsätta använda appen. Dina stages, inställningar och din träningslogg finns kvar.",
+"You have {0}. Your stages, settings and training log are kept when you update.": "Du har {0}. Dina stages, inställningar och din träningslogg finns kvar när du uppdaterar.",
+"Open the download page": "Öppna nedladdningssidan",
+"See what's new": "Se vad som är nytt",
+"Ignore this version": "Hoppa över den här versionen",
+"You won't be told again until there is a newer one": "Du får inget nytt meddelande förrän det finns en ännu nyare",
+"Fetching…": "Hämtar…",
+"Couldn't fetch it. It is on the download page too.": "Det gick inte att hämta. Det står också på nedladdningssidan.",
+"Couldn't reach GitHub. Check your internet connection.": "Det gick inte att nå GitHub. Kontrollera internetanslutningen.",
+"You have the latest version, {0}.": "Du har den senaste versionen, {0}."
 }

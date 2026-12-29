@@ -1663,5 +1663,20 @@
 "Weapon changes standing": "Changements d'arme à l'arrêt",
 "0.3 s faster weapon change": "Changement d'arme plus rapide de 0.3 s",
 "0.3 s faster on each of {} weapon changes": "0.3 s de moins à chacun des {} changements d'arme",
-"Weapons (shots, splits and hits for each)": "Armes (tirs, splits et impacts pour chacune)"
+"Weapons (shots, splits and hits for each)": "Armes (tirs, splits et impacts pour chacune)",
+"Look for a new version…": "Rechercher une nouvelle version…",
+"New version": "Nouvelle version",
+"Update needed": "Mise à jour nécessaire",
+"<h3>This version can no longer be used</h3>": "<h3>Cette version ne peut plus être utilisée</h3>",
+"<h3>Version {0} is available</h3>": "<h3>La version {0} est disponible</h3>",
+"You have {0}. Install version {1} to go on using the app. Your stages, settings and training log are kept.": "Vous avez la {0}. Installez la version {1} pour continuer à utiliser l'application. Vos stages, vos réglages et votre journal sont conservés.",
+"You have {0}. Your stages, settings and training log are kept when you update.": "Vous avez la {0}. Vos stages, vos réglages et votre journal sont conservés lors de la mise à jour.",
+"Open the download page": "Ouvrir la page de téléchargement",
+"See what's new": "Voir les nouveautés",
+"Ignore this version": "Ignorer cette version",
+"You won't be told again until there is a newer one": "Vous ne serez plus averti avant qu'il y en ait une plus récente",
+"Fetching…": "Récupération…",
+"Couldn't fetch it. It is on the download page too.": "Impossible de les récupérer. Elles sont aussi sur la page de téléchargement.",
+"Couldn't reach GitHub. Check your internet connection.": "Impossible de joindre GitHub. Vérifiez votre connexion Internet.",
+"You have the latest version, {0}.": "Vous avez la dernière version, {0}."
 }

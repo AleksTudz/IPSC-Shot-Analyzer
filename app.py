@@ -1,4 +1,5 @@
 """IPSC Shot Analyzer – desktop entry point."""
+import json
 import os
 import sys
 
@@ -109,7 +110,15 @@ def selftest() -> int:
     except Exception as e:  # noqa: BLE001
         check("shooter tracking", False, f"{type(e).__name__}: {e}"[:90])
     check("window", w.isVisible())
-    from ipsc import i18n
+    from ipsc import i18n, net
+    n = net.context().cert_store_stats()["x509_ca"]
+    check("secure connections", n > 0, f"{n} certificates")
+    from ipsc import updates
+    try:                                        # told, not required: a build machine may be out of requests
+        got = updates.read(json.loads(updates._get(updates.API, 15).decode("utf-8")), "0.0.1").latest
+        print("  info looking for a new version:", f"latest is {updates.name(got.version)}" if got else "no release for this computer")
+    except Exception as e:  # noqa: BLE001
+        print(f"  info looking for a new version: {type(e).__name__}: {e}"[:160])
     check("languages", all(len(i18n.table(c)) > 1000 for c in i18n.LANGUAGES if c != "en"),
           ", ".join(f"{c} {len(i18n.table(c))}" for c in i18n.LANGUAGES if c != "en"))
     try:
@@ -151,8 +160,12 @@ def main():
     from ipsc import i18n
     i18n.install_qt(app)
     dark_palette(app)
+    from ipsc.ui.update_dialog import may_start
+    if not may_start():
+        sys.exit(0)
     w = MainWindow()
     w.show()
+    w.look_for_update(asked=False)
     if len(sys.argv) > 1 and os.path.isfile(sys.argv[1]) and sys.argv[1].endswith(".json"):
         from ipsc.models import Project
         with open(sys.argv[1], encoding="utf8") as fh:

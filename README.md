@@ -5,8 +5,9 @@ start-beep detection, shot-by-shot timing from the audio, visual confirmation fr
 manual correction, a live HUD, movement traces for top-down footage, a two-shooter comparison and an end screen
 with the score.
 
-Everything runs on your own computer: no account, no upload, no internet connection needed (the only
-optional online feature is fetching your results from Shoot'n Score It).
+Everything runs on your own computer: no account, no upload, no internet connection needed. The app goes online for two
+things: when it starts, it asks GitHub if there is a newer version, and if you ask it to, it fetches your results from
+Shoot'n Score It. Nothing about you or your videos is sent.
 
 In English, Swedish, German, Italian, French and Spanish.
 
@@ -19,8 +20,10 @@ In English, Swedish, German, Italian, French and Spanish.
 ![python](https://img.shields.io/badge/python-3.15-blue)
 ![platform](https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-lightgrey)
 
-## What's new in 1.49.0
+## What's new in 1.50.0
 
+* **The app tells you when there is a new version**, when it starts. Open the download page, read what is new, or ignore
+  that version. See [Updates](#updates).
 * **More than one weapon on a stage**, for SRA and multigun: say which weapon was used from which shot, and it is shown
   with a silhouette under the shot timeline. The time to change weapon, and shots, splits and hits for each one, are
   worked out by themselves. See [Analysis](#analysis).
@@ -340,6 +343,27 @@ only shows what you need while correcting shots:
 Settings are kept in `settings.json` in the app data folder (`%APPDATA%\IPSC Shot Analyzer`). The sensitivity and
 shortest split on the analysis page start at the defaults from Settings and can still be changed per video. The grey
 line under *Find beep + shots* shows which options are on; click *Settings…* there to change them.
+
+## Updates
+
+When the app starts, it asks GitHub for the list of published versions. If there is a newer one with a file for your
+computer, you can **open the download page**, **see what's new** since the version you have, or **ignore this version**,
+and then you aren't told again until there is an even newer one. Close the window to be reminded next time. You can also
+look yourself under **Help ▸ Look for a new version…**. Without internet the app starts as usual.
+
+Now and then an update may be **mandatory**, for instance if an older version has a serious fault. Older versions then
+don't start until they have been updated. Your stages, settings and training log are kept. Versions before 1.50.0 don't
+look for updates at all.
+
+**When publishing a release:** to make it mandatory, write this on a line of its own in the release notes on GitHub:
+
+```
+MANDATORY UPDATE
+```
+
+Every version from 1.50.0 on that is older than that release then refuses to start. It can be added to a release that is
+already out, and taken away again. It has effect on a computer once the release has a file for it, so nobody is locked out
+while the files are still being built.
 
 ## Languages
 

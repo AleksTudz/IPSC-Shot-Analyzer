@@ -13,6 +13,17 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ---
 
+## [1.50.0] - 2026-12-29 - Public beta
+
+### Added
+- **The app tells you when there is a new version.** It asks GitHub when it starts, and lets you open the download page, see
+  what is new since your version, or ignore that version. Also under *Help ▸ Look for a new version*.
+- **Mandatory updates.** A release can be marked as mandatory, and older versions, from this one on, then don't start until
+  they have been updated.
+
+### Fixed
+- Secure connections use the computer's own certificates when a packaged app doesn't find any.
+
 ## [1.49.0] - 2026-12-28 - Public beta
 
 ### Added
