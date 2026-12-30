@@ -91,8 +91,10 @@ class UpdateDialog(QDialog):
         self.reject()
 
 
-def may_start() -> bool:
-    """Before the window opens. False: this version is closed, and the user has been told."""
+def may_start(before_telling=None) -> bool:
+    """Before the window opens. False: this version is closed, and the user has been told.
+
+    before_telling: called when the message is about to show, to get the loading screen out of its way."""
     news = updates.closed()
     if news is None:
         return True
@@ -106,6 +108,8 @@ def may_start() -> bool:
         news = got[0]
         if news.required is None:
             return True
+    if before_telling:
+        before_telling()
     UpdateDialog(news).exec()
     return False
 

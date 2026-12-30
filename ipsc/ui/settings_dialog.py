@@ -14,7 +14,7 @@ from PySide6.QtWidgets import (QCheckBox, QComboBox, QDialog, QDialogButtonBox, 
 from ..i18n import N_, tr as _tr
 from .. import settings as app_settings
 from .. import i18n, learn
-from ..learn import data_dir
+from ..folders import data_dir
 
 PAGES = [N_("General"), N_("Detection"), N_("AI shot model"), N_("Sound"), N_("Export"), N_("Overlay"), N_("Saved shooters")]
 

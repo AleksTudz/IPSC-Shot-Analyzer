@@ -11,7 +11,7 @@ import os
 from dataclasses import asdict, dataclass, field, fields
 from typing import Optional
 
-from .learn import data_dir
+from .folders import data_dir
 
 FILE_NAME = "settings.json"
 

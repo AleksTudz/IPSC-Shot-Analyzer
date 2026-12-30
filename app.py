@@ -6,7 +6,19 @@ import sys
 from PySide6.QtGui import QColor, QIcon, QPalette
 from PySide6.QtWidgets import QApplication
 
-from ipsc.ui.main_window import MainWindow
+# Nothing heavy here: the loading screen has to show before numpy, OpenCV and scipy are loaded.
+
+
+def asset(*names: str) -> str:
+    """The first of these files in assets, or "" if none is there. See app_icon."""
+    roots = [getattr(sys, "_MEIPASS", ""), os.path.dirname(os.path.abspath(sys.argv[0])),
+             os.path.dirname(os.path.abspath(__file__))]
+    for root in [r for r in roots if r]:
+        for name in names:
+            p = os.path.join(root, "assets", name)
+            if os.path.exists(p):
+                return p
+    return ""
 
 
 def app_icon() -> QIcon:
@@ -15,14 +27,21 @@ def app_icon() -> QIcon:
     Frozen builds unpack their data beside the executable or into _MEIPASS; from a checkout it sits
     next to this file. An empty QIcon is harmless if none of them is there.
     """
-    roots = [getattr(sys, "_MEIPASS", ""), os.path.dirname(os.path.abspath(sys.argv[0])),
-             os.path.dirname(os.path.abspath(__file__))]
-    for root in [r for r in roots if r]:
-        for name in ("icon.ico", "icon.png"):
-            p = os.path.join(root, "assets", name)
-            if os.path.exists(p):
-                return QIcon(p)
-    return QIcon()
+    p = asset("icon.ico", "icon.png")
+    return QIcon(p) if p else QIcon()
+
+
+def loading_screen():
+    """On the screen already, or None: the app starts just as well without it."""
+    try:
+        from ipsc.ui.loading import LoadingScreen
+        s = LoadingScreen(asset("icon.svg"))
+        s.begin()
+        return s
+    except Exception:  # noqa: BLE001
+        from ipsc import applog
+        applog.exception("the loading screen couldn't be shown")
+        return None
 
 
 def dark_palette(app: QApplication):
@@ -51,6 +70,10 @@ def selftest() -> int:
     app = QApplication(sys.argv[:1])
     app.setWindowIcon(app_icon())
     dark_palette(app)
+    splash = loading_screen()
+    if splash:
+        splash.load()
+    from ipsc.ui.main_window import MainWindow
     w = MainWindow()
     w.show()
     app.processEvents()
@@ -110,6 +133,9 @@ def selftest() -> int:
     except Exception as e:  # noqa: BLE001
         check("shooter tracking", False, f"{type(e).__name__}: {e}"[:90])
     check("window", w.isVisible())
+    check("loading screen", bool(splash and splash.painted and splash.target.isValid() and min(splash.fonts) >= 0))
+    if splash:
+        splash.finish()
     from ipsc import i18n, net
     n = net.context().cert_store_stats()["x509_ca"]
     check("secure connections", n > 0, f"{n} certificates")
@@ -138,39 +164,49 @@ def selftest() -> int:
 def main():
     if "--selftest" in sys.argv:
         sys.exit(selftest())
-    from ipsc import applog, settings as _st
-    # Crashes are recorded whatever the setting says; verbose adds the commentary. Started
-    # before the window, so a failure while building it still lands in the log.
+    from ipsc import applog, i18n
+    # Crashes are recorded whatever the setting says. Started before the window, so a failure while building it
+    # still lands in the log.
     applog.install_excepthook()
-    try:
-        applog.setup(bool(_st.get().verbose_log))
-    except Exception:
-        applog.setup(False)
-    app = QApplication(sys.argv)
-    app.setApplicationName("IPSC Shot Analyzer")
-    app.setWindowIcon(app_icon())
+    applog.setup(False)
     if sys.platform.startswith("win"):
         # without its own AppUserModelID Windows groups the window under python.exe and shows that
-        # icon in the taskbar instead of ours
+        # icon in the taskbar instead of ours. It has to be set before the first window.
         try:
             import ctypes
             ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("app.ipsc.shotanalyzer")
         except Exception:
             pass
-    from ipsc import i18n
+    app = QApplication(sys.argv)
+    app.setApplicationName("IPSC Shot Analyzer")
+    app.setWindowIcon(app_icon())
     i18n.install_qt(app)
     dark_palette(app)
+    splash = loading_screen()
     from ipsc.ui.update_dialog import may_start
-    if not may_start():
+    if not may_start(before_telling=splash.hide if splash else None):
         sys.exit(0)
+    if splash:
+        splash.load()
+    from ipsc import settings as _st
+    try:
+        if _st.get().verbose_log:               # writes down the version of every part, and so loads them
+            applog.setup(True)
+    except Exception:  # noqa: BLE001 - unreadable settings: the window will say so
+        pass
     import threading
 
     from ipsc import ssi_forget
-    from ipsc.learn import data_dir
+    from ipsc.folders import data_dir
+    from ipsc.ui.main_window import MainWindow
     from ipsc.ui.ssi_dialog import SETTINGS_FILE
     threading.Thread(target=ssi_forget.forget, args=(data_dir() / SETTINGS_FILE,), daemon=True).start()
     w = MainWindow()
+    if splash:
+        splash.reached(1.0)
     w.show()
+    if splash:
+        splash.finish()
     w.look_for_update(asked=False)
     if len(sys.argv) > 1 and os.path.isfile(sys.argv[1]) and sys.argv[1].endswith(".json"):
         from ipsc.models import Project

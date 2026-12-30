@@ -20,7 +20,7 @@ from typing import Dict, List, Optional
 
 import numpy as np
 
-from .learn import data_dir
+from .folders import data_dir
 
 STORE = "track_memory.json"
 MAX_SHOOTERS = 200

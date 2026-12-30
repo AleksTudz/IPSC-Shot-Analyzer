@@ -30,7 +30,7 @@ _verbose = False
 
 
 def log_dir() -> Path:
-    from .learn import data_dir
+    from .folders import data_dir
     return data_dir()
 
 

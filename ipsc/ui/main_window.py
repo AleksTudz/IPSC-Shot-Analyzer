@@ -2594,7 +2594,7 @@ class MainWindow(QMainWindow):
                 QApplication.processEvents()
                 time.sleep(0.01)
         ok, report = self.sound.test_tone(wait)
-        from ..learn import data_dir
+        from ..folders import data_dir
         if ok:
             QMessageBox.information(self, _tr("Test sound"), _tr("A short tone was played through:\n{0}\n\nDidn't hear "
                                                             "it? Check the volume and that this is the speaker "

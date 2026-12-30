@@ -126,7 +126,7 @@ def entry_of(project: Project, track: Track, path: str = "") -> Optional[Entry]:
 class Log:
     def __init__(self, path: Optional[Path] = None):
         if path is None:
-            from .learn import data_dir
+            from .folders import data_dir
             path = data_dir() / FILE_NAME
         self.path = Path(path)
         self.entries: Dict[str, Entry] = {}

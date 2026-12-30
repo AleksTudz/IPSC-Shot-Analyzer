@@ -32,7 +32,7 @@ _video: Optional[str] = None
 
 def _saved(key: str) -> str:
     try:
-        from .learn import data_dir                  # only here: learn uses this module
+        from .folders import data_dir
         return str(json.loads((data_dir() / "settings.json").read_text(encoding="utf-8")).get(key) or "")
     except Exception:                                # noqa: BLE001 - no settings yet, or not readable
         return ""

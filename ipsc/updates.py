@@ -22,7 +22,7 @@ from dataclasses import dataclass
 from typing import List, Optional, Tuple
 
 from . import __version__, net
-from .learn import data_dir
+from .folders import data_dir
 
 # By number and not by name: a user name on GitHub can be changed, and the old one taken over by somebody else.
 REPO = 1505620188

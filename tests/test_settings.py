@@ -53,7 +53,7 @@ d.like_last.setChecked(False)
 assert d.quality_snd.currentData() is False          # standard playback unless chosen
 d.quality_snd.setCurrentIndex(1)
 d.accept()
-from ipsc.learn import data_dir  # noqa: E402
+from ipsc.folders import data_dir  # noqa: E402
 saved = json.loads((data_dir() / "settings.json").read_text())
 assert (saved["sensitivity"], saved["min_split_ms"], saved["ask_timer"], saved["preroll"], saved["max_height"]) == \
     (65, 110, False, 4.0, 720)

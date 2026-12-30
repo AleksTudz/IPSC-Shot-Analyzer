@@ -11,7 +11,6 @@ from __future__ import annotations
 import hashlib
 import json
 import os
-import sys
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Dict, List, Optional, Sequence, Tuple
@@ -21,6 +20,7 @@ from scipy import signal
 
 from .i18n import tr as _tr
 from . import detect
+from .folders import data_dir
 from .media import AUDIO_SR
 
 AUDIO_FEATURES = ["rel_peak", "rise", "decay", "low", "mid", "high", "air", "centroid", "flatness_tail",
@@ -170,18 +170,6 @@ def train(X: np.ndarray, y: np.ndarray, names: List[str], l2: float = 5.0, iters
 # ---------------------------------------------------------------------------
 # storage
 # ---------------------------------------------------------------------------
-def data_dir() -> Path:
-    if sys.platform.startswith("win"):
-        base = Path(os.environ.get("APPDATA", Path.home()))
-    elif sys.platform == "darwin":
-        base = Path.home() / "Library" / "Application Support"
-    else:
-        base = Path(os.environ.get("XDG_DATA_HOME", Path.home() / ".local" / "share"))
-    d = base / "IPSC Shot Analyzer"
-    d.mkdir(parents=True, exist_ok=True)
-    return d
-
-
 class Brain:
     """Stored examples + trained models: one general model per video type (HUD / other), plus a
     personal model per shooter that weights that shooter's own corrected stages higher."""

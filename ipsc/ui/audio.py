@@ -30,7 +30,7 @@ DEVICE_BUFFER = 0.5  # Qt engine: sound-card buffer
 
 def _log(msg: str):
     try:
-        from ..learn import data_dir
+        from ..folders import data_dir
         with open(data_dir() / "audio.log", "a", encoding="utf-8") as fh:
             fh.write(time.strftime("%Y-%m-%d %H:%M:%S ") + msg.rstrip() + "\n")
     except Exception:  # noqa: BLE001 – logging must never break playback

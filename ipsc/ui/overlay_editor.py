@@ -15,7 +15,7 @@ from PySide6.QtWidgets import (QAbstractItemView, QCheckBox, QColorDialog, QComb
 
 from ..i18n import app_language, sentence, tr as _tr, vt as _vt
 from .. import compare, scoring
-from ..learn import data_dir
+from ..folders import data_dir
 from ..overlay import Composer, compose_edit_view
 from ..theme import (CMP_FIELDS, COMPARE_KINDS, DEFAULT_COLORS, ELEMENT_KINDS, GAUGE_SHOWS, GAUGE_STYLES,
                      PART_FIELDS, SHAPES, TARGETS, Asset, Element, Theme, comparison_elements, default_elements, default_theme)

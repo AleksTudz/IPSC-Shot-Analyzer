@@ -13,6 +13,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ---
 
+## [1.53.0] - 2026-12-30 - Public beta
+
+### Added
+- **A loading screen**, up before the heavy parts are loaded. The sound wave shows how far the loading has come. The portable
+  Windows file unpacks itself first, and the loading screen comes after that.
+
 ## [1.52.0] - 2026-12-30 - Public beta
 
 ### Added

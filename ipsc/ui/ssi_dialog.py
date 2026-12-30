@@ -11,7 +11,7 @@ from PySide6.QtWidgets import (QComboBox, QDialog, QDialogButtonBox, QFormLayout
 
 from ..i18n import tr as _tr
 from .. import ssi_public
-from ..learn import data_dir
+from ..folders import data_dir
 
 SETTINGS_FILE = "shootnscoreit.json"
 

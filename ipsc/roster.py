@@ -12,7 +12,7 @@ from pathlib import Path
 from typing import Dict, List, Optional
 
 from .i18n import tr as _tr
-from .learn import data_dir
+from .folders import data_dir
 from .models import Shooter
 from .theme import Asset
 

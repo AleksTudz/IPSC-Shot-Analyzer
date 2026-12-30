@@ -25,7 +25,7 @@ from dataclasses import dataclass
 from typing import Callable, List, Optional
 
 from .i18n import tr as _tr
-from .learn import data_dir
+from .folders import data_dir
 
 RECOVERY_DIRNAME = "recovery"
 BAK_SUFFIX = ".bak"

@@ -20,8 +20,9 @@ In English, Swedish, German, Italian, French and Spanish.
 ![python](https://img.shields.io/badge/python-3.15-blue)
 ![platform](https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-lightgrey)
 
-## What's new in 1.52.0
+## What's new in 1.53.0
 
+* **A loading screen**, with a sound wave that shows how far the loading has come.
 * **Transitions in three parts**, for head camera videos: leaving the target, moving the gun, and on the next target before
   the shot. Click on the gun once and the app follows it. See [Transitions](#transitions).
 * **Results from Shoot'n Score It without an account.** Time, points and placing come from the match link, and the hits by
