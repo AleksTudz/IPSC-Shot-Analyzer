@@ -33,7 +33,7 @@ jobs:
 
       # prove the packaged build really runs before anything is published
       - name: Check the built app starts
-        run: '& "dist\IPSC Shot Analyzer\IPSC Shot Analyzer.exe" --selftest'
+        run: ./tools/selftest.ps1 "dist\IPSC Shot Analyzer\IPSC Shot Analyzer.exe"
 
       # a single Setup.exe: the only thing anyone needs to download
       - name: Build the installer
@@ -54,7 +54,7 @@ jobs:
         run: |
           pyinstaller --noconfirm --clean --distpath dist-onefile --workpath build-onefile ipsc_analyzer.spec
           Rename-Item "dist-onefile\IPSC Shot Analyzer.exe" "IPSC-Shot-Analyzer-portable.exe"
-          & "dist-onefile\IPSC-Shot-Analyzer-portable.exe" --selftest
+          ./tools/selftest.ps1 "dist-onefile\IPSC-Shot-Analyzer-portable.exe"
 
       - name: Report what was built
         shell: bash

@@ -163,6 +163,15 @@ def selftest() -> int:
 
 def main():
     if "--selftest" in sys.argv:
+        to = sys.argv[sys.argv.index("--selftest") + 1:]
+        if to:                                  # a Windows build has no console to print on
+            sys.stdout = sys.stderr = open(to[0], "w", encoding="utf-8", buffering=1)
+            try:
+                sys.exit(selftest())
+            except Exception:  # noqa: BLE001 - or it ends in a box that nobody is there to close
+                import traceback
+                traceback.print_exc()
+                sys.exit(1)
         sys.exit(selftest())
     from ipsc import applog, i18n
     # Crashes are recorded whatever the setting says. Started before the window, so a failure while building it
