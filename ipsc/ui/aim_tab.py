@@ -6,18 +6,21 @@ moment that is wrong is dragged to where it belongs.
 """
 from __future__ import annotations
 
+import copy
 import threading
 
 import cv2
+import numpy as np
 from PySide6.QtCore import QObject, QPointF, QRectF, QSize, Qt, Signal
 from PySide6.QtGui import QColor, QImage, QPainter, QPen, QPixmap
 from PySide6.QtWidgets import (QAbstractItemView, QDialog, QDialogButtonBox, QHBoxLayout, QHeaderView, QLabel, QMessageBox,
                                QProgressBar, QPushButton, QSizePolicy, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget)
 
-from .. import aim
+from .. import aim, aimed
 from ..i18n import N_, tr as _tr
 from ..media import grab_strip, probe
 from ..models import CAMERA_HUD, camera_of
+from .aimed_view import MARK, TargetPicture
 
 COLORS = {"leave": "#6cc78a", "move": "#d6b25e", "hold": "#5fa8e6"}
 DIM = "#9aa1ad"
@@ -214,13 +217,13 @@ class AimTab(QWidget):
         self.filling = False
         v = QVBoxLayout(self)
         self.info = QLabel(_tr("Each transition in three parts: how long you stay on the target after the last shot, how long the gun is on "
-                               "its way, and how long it is on the next target before you fire. Measured by following the gun in a head "
-                               "camera video."))
+                               "its way, and how long it is still before you fire. And how long the aim was on the target. Measured by "
+                               "following the gun in a head camera video, from the beep to the last shot."))
         self.info.setWordWrap(True)
         self.info.setStyleSheet(f"color:{DIM}")
         v.addWidget(self.info)
         row = QHBoxLayout()
-        self.go = QPushButton(_tr("Measure the transitions…"))
+        self.go = QPushButton(_tr("Measure aim and transitions…"))
         self.go.setAutoDefault(False)
         self.go.clicked.connect(self.start)
         self.stop = QPushButton(_tr("Cancel"))
@@ -237,14 +240,14 @@ class AimTab(QWidget):
         self.summary.setWordWrap(True)
         self.summary.setTextFormat(Qt.RichText)
         v.addWidget(self.summary)
-        self.table = QTableWidget(0, 6)
-        self.table.setHorizontalHeaderLabels([_tr("Shots"), _tr("Time"), *(_tr(n) for n in aim.PARTS.values()), ""])
+        self.table = QTableWidget(0, 8)
+        self.table.setHorizontalHeaderLabels([_tr("Shots"), _tr("Time"), *(_tr(n) for n in aim.PARTS.values()), _tr("Aim on target"), _tr("Target size"), ""])
         self.table.verticalHeader().hide()
         self.table.setEditTriggers(QAbstractItemView.NoEditTriggers)
         self.table.setSelectionBehavior(QAbstractItemView.SelectRows)
         self.table.setSelectionMode(QAbstractItemView.SingleSelection)
         self.table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeToContents)
-        self.table.horizontalHeader().setSectionResizeMode(5, QHeaderView.Stretch)
+        self.table.horizontalHeader().setSectionResizeMode(7, QHeaderView.Stretch)
         self.table.setMinimumHeight(190)
         self.table.itemSelectionChanged.connect(self._picked)
         v.addWidget(self.table, 1)
@@ -264,6 +267,15 @@ class AimTab(QWidget):
             c.addWidget(p)
             row.addLayout(c)
             self.pics.append((t, p))
+        c = QVBoxLayout()
+        t = QLabel(_tr("At the shot"))
+        t.setAlignment(Qt.AlignCenter)
+        self.shot = TargetPicture(360, close=False)
+        self.shot.clicked.connect(lambda x, y: self.sel_shot is not None and self.win.aimed_at(self.sel_shot, (x, y)))
+        c.addWidget(t)
+        c.addWidget(self.shot, 0, Qt.AlignCenter)
+        row.addLayout(c)
+        self.pics.append((t, self.shot))
         v.addLayout(row)
         self.hint = QLabel(_tr("Drag the handles if a moment is wrong. The pictures follow."))
         self.hint.setStyleSheet(f"color:{DIM}")
@@ -279,6 +291,10 @@ class AimTab(QWidget):
         self.bar.setVisible(on)
         self.state.setVisible(on)
 
+    def can(self) -> bool:
+        t = self.win.track
+        return camera_of(self.win.main.project, t) == CAMERA_HUD and t.beep_time is not None and len(t.sorted_shots()) >= 4
+
     def start(self):
         t = self.win.track
         if self.worker or t is None:
@@ -293,7 +309,8 @@ class AimTab(QWidget):
         t = self.win.track
         shots, pairs, path = t.sorted_shots(), aim.wanted(t), t.video_path
         self.target = (self.win.main.project, self.win.idx, path, list(spot))
-        self.worker = Worker(lambda prog, stop: aim.measure(path, shots, pairs, spot, prog, stop))
+        old, beep = copy.deepcopy(t.aimed), t.beep_time
+        self.worker = Worker(lambda prog, stop: aimed.measure(path, shots, beep, pairs, spot, old, prog, stop))
         self.worker.progress.connect(lambda x, m: (self.bar.setValue(int(1000 * x)), self.state.setText(m)))
         self.worker.done.connect(self._done)
         self.worker.failed.connect(self._failed)
@@ -325,14 +342,16 @@ class AimTab(QWidget):
         # Another stage may have been opened meanwhile, or this one edited: then it belongs to nothing here.
         if not found or idx >= len(tracks) or tracks[idx].video_path != path:
             return
-        if all(p.why == "gun" for p in found):
+        phases, rows, off = found
+        if not rows:
             QMessageBox.information(self, _tr("Transitions"), _tr(
                 "The gun couldn't be recognised from shot to shot in this video. Try again and point it out at a shot where it "
                 "is easy to see."))
             return
-        self.win.main.begin_edit(N_("transitions measured"))
+        self.win.main.begin_edit(N_("aim and transitions measured"))
         tracks[idx].gun_spot = spot
-        aim.keep(tracks[idx], found)
+        aim.keep(tracks[idx], phases)
+        tracks[idx].aimed, tracks[idx].aim_off = rows, list(off)
         self.win.main.refresh()
 
     # ------------------------------------------------------------------ showing
@@ -340,22 +359,27 @@ class AimTab(QWidget):
         t = self.win.track
         hud = camera_of(self.win.main.project, t) == CAMERA_HUD
         want = aim.wanted(t)
-        self.go.setEnabled(hud and bool(want) and len(t.sorted_shots()) >= 4)
-        got = aim.of(t) if hud else {}
-        self.rows = [(j, got.get(j)) for _, j in want] if got else []
+        self.go.setEnabled(self.can())
+        got, seen = (aim.of(t), aimed.of(t)) if hud else ({}, {})
+        self.seen = seen
+        self.rows = [(j, got.get(j)) for _, j in want] if got or seen else []
         parts = [p for _, p in self.rows if p]
         ok = [p for p in parts if p.ok]
-        self.go.setText(_tr("Measure again…") if got else _tr("Measure the transitions…"))
+        self.go.setText(_tr("Measure again…") if got or seen else _tr("Measure aim and transitions…"))
         if not hud:
             text = _tr("This only works with a head camera. From above, the gun is too small to follow.")
-        elif not want:
+        elif not want and len(t.sorted_shots()) >= 4:
             text = _tr("There are no transitions in this run.")
         elif len(t.sorted_shots()) < 4:
             text = _tr("At least four shots are needed.")
-        elif not got:
+        elif not got and not seen:
             text = _tr("{0} transitions to measure. It takes a few seconds for each.", len(want))
         else:
             text = self._words(ok, len(want))
+            on = list(aimed.first_ones(t, seen).values())
+            if len(on) >= aim.ENOUGH:
+                text += "<br>" + f"<span style='color:{MARK}'>■</span> " + _tr("From the aim coming onto a new target to the shot: usually <b>{0:.2f} s</b>.",
+                                                                              float(np.median(on)))
         self.summary.setText(text)
         shots = t.sorted_shots()
         self.filling = True
@@ -364,16 +388,21 @@ class AimTab(QWidget):
         for r, (j, p) in enumerate(self.rows):
             cells = [f"{j} → {j + 1}", f"{shots[j] - shots[j - 1]:.2f} s"]
             cells += [f"{getattr(p, k):.2f} s" for k in aim.PARTS] if p and p.ok else ["–"] * 3
+            q = seen.get(j)
+            cells += ["–" if q is None or q.held is None else _tr("all the time") if q.whole else f"{q.held:.2f} s",
+                      f"{100 * q.size:.1f} %" if q and q.size else "–"]
             note = _tr("Not measured yet") if p is None else _tr(aim.WHY[p.why]) if p.why else _tr("Put right by hand") if p.by_hand else ""
             for c, s in enumerate(cells + [note]):
                 it = QTableWidgetItem(s)
-                if c == 5:
+                if c == 7:
                     it.setForeground(QColor(DIM))
                 k = list(aim.PARTS)[c - 2] if 2 <= c <= 4 else None
                 w = want_(p, k) if k and p and p.ok and want_ else None
                 if w is not None and getattr(p, k) > w + max(0.05, 0.4 * w):
                     it.setForeground(QColor("#ec7f6f"))
                     it.setToolTip(_tr("{0:.2f} s would be usual for you here", w))
+                if c == 6:
+                    it.setToolTip(_tr("How wide the target is in the picture. A smaller one is further away, or a smaller target."))
                 self.table.setItem(r, c, it)
         self.filling = False
         show = bool(self.rows)
@@ -423,7 +452,8 @@ class AimTab(QWidget):
         a, b = shots[j - 1], shots[j]
         self.one.set(b - a, p.leave if p and p.ok else None, b - a - p.hold if p and p.ok else None)
         self.turn += 1
-        for which, (_, lab) in enumerate(self.pics):
+        self.shot.show_shot(self.win.track, j, self.seen)
+        for which, (_, lab) in enumerate(self.pics[:2]):
             lab.clear()
             if p and p.ok:
                 path = self.win.track.video_path
@@ -433,7 +463,7 @@ class AimTab(QWidget):
 
     def _picture(self, n, which, img):
         if n == self.turn and img is not None:
-            self.pics[which][1].setPixmap(pixmap(img, 400))
+            self.pics[which][1].setPixmap(pixmap(img, 360))
 
     def _by_hand(self, u, v):
         r = self.table.currentRow()

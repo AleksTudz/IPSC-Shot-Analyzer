@@ -20,8 +20,11 @@ In English, Swedish, German, Italian, French and Spanish.
 ![python](https://img.shields.io/badge/python-3.15-blue)
 ![platform](https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-lightgrey)
 
-## What's new in 1.53.0
+## What's new in 1.54.0
 
+* **What each shot was aimed at**, for head camera videos: which target, how large it is in the picture, and how long the aim
+  was on it before the shot. It learns from your corrections. See [What was aimed at](#what-was-aimed-at).
+* **Help ▸ Check the connection…** shows whether the app can get match details from Shoot'n Score It.
 * **A loading screen**, with a sound wave that shows how far the loading has come.
 * **Transitions in three parts**, for head camera videos: leaving the target, moving the gun, and on the next target before
   the shot. Click on the gun once and the app follows it. See [Transitions](#transitions).
@@ -785,9 +788,9 @@ and unticks what stands where they go.
 * **Leaving the target**: from the last shot until the gun has left the target.
 * **Moving the gun**: until it has come to rest on the next one. A gun that is in line but still on its way up or down isn't
   there yet.
-* **On target before the shot**: until you fire.
+* **Gun still before the shot**: until you fire.
 
-It works for head camera videos. Press *Measure the transitions…*, click on the back of the gun or on the red dot sight in
+It works for head camera videos. Press *Measure aim and transitions…*, click on the back of the gun or on the red dot sight in
 the picture, and wait: it takes a few seconds for each transition. Then choose one in the table to see the pictures from the
 two moments. If one of them is wrong, drag its handle on the bar. What you put right stays when you measure again.
 
@@ -804,6 +807,41 @@ or blurred, when the gun hardly moved, or when it drifted slowly with no clear s
 With at least four measured, you also see your usual times and which part had the most to win. A longer way is allowed to take
 longer. *Over time* follows the three parts from stage to stage, and shows whether a short time on target gives you poorer
 hits, once there are enough marked shots to say so.
+
+### What was aimed at
+
+The same click on the gun also finds which target each shot was aimed at, and how long the aim was on it before the shot. Under
+*Review* you see it shot by shot: a ring around the target and a cross about where the gun points.
+
+<img src="docs/images/aimed.png" width="820" alt="The target a shot was aimed at, ringed, under Review">
+
+**How it knows.** The sights can't be seen from a camera on the head. But the gun sits the same way under the line of sight
+every time, so where the targets are, seen from the gun, when shots go off says where it points. That is enough to tell one
+target from the next and when the aim came onto it. It is not enough to tell an alpha from a charlie.
+
+**The shots in the main window decide.** Without a shot there, no target is looked for. Take a shot away or move it, and the
+analysis follows. Nothing before the beep or after the last shot is looked at.
+
+**Correct it, and it learns.** If the wrong target is ringed, click the right one in the picture, or press *No target here*. The
+app then works out again where the gun points and goes through the other shots in the run. What was a target and what wasn't is
+also remembered for later videos. A few corrections only tip the scales; it takes a dozen or more to count for much. *Forget*
+clears what it has learned.
+
+**What it's used for:**
+
+* *What if*: what it would give to fire sooner once the aim is on a new target.
+* *Compare*: the time for two shooters side by side, when both have head camera videos.
+* *Over time*: the time from stage to stage, with large and small targets apart (small is under 5 % of the picture's width), and
+  whether a short time or a small target gives you poorer hits, once there are enough marked shots to say so.
+
+**How far to trust it.** Three runs were measured six times each, with the click on the gun in a slightly different spot and with
+a copy of the video compressed much harder. The same target was chosen every time. Nine times in ten how long the aim was on a
+new target came out within one frame (0.03 s), but now and then it differed by up to 0.1 s, and some shots had a time in one
+measurement and none in another. So look at the usual value over a run or several, rather than at a single shot. Shots
+where the gun or the target isn't in the picture are left out.
+
+It finds octagonal targets and round plates, also when they overlap. Other shapes you can click yourself, but then the time may
+not be measured. The size is how large the target looks, so only compare videos from the same camera and lens setting.
 
 ## Hit factor gauge
 
@@ -1176,6 +1214,18 @@ from the stage page…**, or type them in.
 
 The app reads only what you ask for, one page at a time, and remembers what it fetched. Rounds fired isn't in SSI's results
 (hits ≠ rounds), so enter that yourself. IPSC-style matches only.
+
+**Does it work from here?** *Help ▸ Check the connection…* reads a match for real, the same way as when you fetch results, and
+shows how far it gets: the internet, Shoot'n Score It and the match details. It uses the last match you fetched, a link you
+paste, or an older match if there is none. If your match can't be read but another one can, it says so, since the match's
+results are then usually not public. Nothing in your stage is changed.
+
+**Is the app blocked?** Windows lets programs out to the internet unless something says otherwise, so the app needs no
+permission to start with. But a rule in Windows Firewall, an antivirus program or a work computer can stop it. If the match can't
+be reached, the check looks for a rule in Windows Firewall against the app, and tries whether another program on the computer
+(*curl*, which comes with Windows and macOS) gets through. If it does and the app doesn't, the app is being blocked, and you
+see which file to allow. The portable file and the installed app are different files to a firewall, and so may a new version
+be if it is saved under another name. The check only reads; it never changes the firewall.
 
 Up to version 1.50 you could also use an API key and an SSI login. That has been taken out, and a key and login kept by an
 older version are cleared from your computer the first time a newer one starts.

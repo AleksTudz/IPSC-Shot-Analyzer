@@ -6,6 +6,8 @@ The what-if runs change nothing but themselves.
 """
 from __future__ import annotations
 
+import copy
+
 from PySide6.QtCore import QPointF, QRectF, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QFont, QPainter, QPainterPath, QPen
 from PySide6.QtWidgets import (QApplication, QComboBox, QDialog, QFormLayout, QFrame, QGridLayout, QHBoxLayout,
@@ -13,9 +15,11 @@ from PySide6.QtWidgets import (QApplication, QComboBox, QDialog, QFormLayout, QF
                                QSpinBox, QTableWidget, QTableWidgetItem, QTabWidget, QVBoxLayout, QWidget)
 
 from ..i18n import N_, lower_first, named, tr as _tr
-from .. import compare, guns, overlay, review, scoring
+from .. import aimed, compare, guns, overlay, review, scoring
+from ..models import CAMERA_HUD, camera_of
 from ..review import Bench, WhatIf
 from .aim_tab import AimTab
+from .aimed_view import AimedView
 from .gun_picker import ICON, OwnGuns, choices
 from .journal_tab import JournalTab
 
@@ -321,6 +325,12 @@ class Kinds(QWidget):
             b.setChecked(k == kind)
 
 
+def aimed_row(pic, track, i):
+    """Whether this picture shows that shot: the corrections are put in the picture's own places."""
+    q = aimed.of(track).get(i)
+    return pic.q if pic.q is not None and q is not None and pic.q.row["t"] == q.row["t"] else None
+
+
 class AnalysisWindow(QDialog):
     def __init__(self, main):
         super().__init__(main)
@@ -344,6 +354,7 @@ class AnalysisWindow(QDialog):
         self.tabs.addTab(self._review_tab(), _tr("Review"))
         self.tabs.addTab(self._what_tab(), _tr("What if"))
         self.tabs.addTab(self._compare_tab(), _tr("Compare"))
+        self.redo, self.redoing = set(), None
         self.over_time = JournalTab(main)
         self.tabs.addTab(scrolled(self.over_time), _tr("Over time"))
         self.aim = AimTab(self)
@@ -449,6 +460,10 @@ class AnalysisWindow(QDialog):
         self.kinds = Kinds()
         self.kinds.picked.connect(self._kind)
         v.addWidget(self.kinds)
+        self.aimed = AimedView()
+        self.aimed.corrected.connect(lambda spot: self.aimed_at(self.sel, spot))
+        self.aimed.measure.connect(self._measure_aim)
+        self.aimed.forget.connect(self._forget_targets)
         row = QHBoxLayout()
         self.pause_lbl = QLabel(_tr("The time before this shot:"))
         row.addWidget(self.pause_lbl)
@@ -513,6 +528,7 @@ class AnalysisWindow(QDialog):
             row.addWidget(b)
         row.addStretch(1)
         v.addLayout(row)
+        v.addWidget(self.aimed)
         self.agree = QLabel()
         self.agree.setWordWrap(True)
         self.b_use = QPushButton(_tr("Use the marked hits as the result"))
@@ -548,6 +564,59 @@ class AnalysisWindow(QDialog):
         v.addWidget(self.none)
         v.addStretch(1)
         return scrolled(w)
+
+    # ------------------------------------------------------------------ what was aimed at
+    def _measure_aim(self):
+        self.tabs.setCurrentIndex(self._tab(self.aim))
+        self.aim.start()
+
+    def _forget_targets(self):
+        aimed.taste().forget()
+        self._load_review()
+
+    def aimed_at(self, i, spot):
+        """The user has pointed out the target for a shot, or said that there was none."""
+        t = self.track
+        if i not in aimed.of(t) or self.aim.worker:
+            return
+        img = next((p.img for p in (self.aimed.pic, self.aim.shot) if p.img is not None and p.q is aimed_row(p, t, i)), None)
+        redo = []
+        self._change(N_("target put right"), lambda t: redo.extend(aimed.correct(t, i, spot, img)))
+        self.redo |= {t.aimed[n]["t"] for n in redo}
+        self._time_again()
+
+    def _time_again(self):
+        """The moments that a correction has made unknown, found anew behind the scenes. One at a time."""
+        t = self.track
+        if self.redoing or not self.redo or t is None or len(t.gun_spot) != 3:
+            return
+        from .main_window import Worker
+        which, self.redo = [n for n, r in enumerate(t.aimed) if r["t"] in self.redo], set()
+        args = (t.video_path, t.sorted_shots(), t.beep_time, list(t.gun_spot), copy.deepcopy(t.aimed), list(t.aim_off), which)
+        w = Worker(lambda prog, stop: aimed.again(*args, prog, stop))
+        self.redoing = (w, t.video_path, which)
+        w.done.connect(self._timed)
+        w.failed.connect(lambda _: self._timed(None))
+        self.main.workers.append(w)
+        w.start()
+
+    def _timed(self, rows):
+        (w, path, which), self.redoing = self.redoing, None
+        if w in self.main.workers:
+            self.main.workers.remove(w)
+        w.wait(3000)
+        for t in self.main.project.tracks if rows and self.main.project else ():
+            if t.video_path != path:
+                continue
+            for n in which:
+                # taken back or corrected again meanwhile: then it is no longer about this target
+                r = next((r for r in t.aimed if r["t"] == rows[n]["t"] and r["pick"] == rows[n]["pick"]), None)
+                if r is not None:
+                    r.update({q: rows[n].get(q) for q in ("since", "from", "lost")})
+        if self.redo:
+            self._time_again()
+        else:
+            self.main.refresh()
 
     def _start_of(self, i):
         return next((p.first for p in review.places(self.track) if p.first <= i < p.last), 0)
@@ -651,6 +720,7 @@ class AnalysisWindow(QDialog):
         t = self.track
         now = review.places(t)
         has = bool(now)
+        self.aimed.setVisible(False)
         for q in (self.strip, self.shot_lbl, self.kinds, self.b_join, self.b_auto, self.agree, self.b_use,
                   self.place_table, self.bar, self.bar_note, self.pause_lbl, *self.b_pause.values(), self.rounds_lbl,
                   self.rounds, self.maybe_lbl, self.b_next, self.gun_lbl, self.gun, self.gun_head, self.gun_table, self.gun_note,
@@ -666,6 +736,9 @@ class AnalysisWindow(QDialog):
                             pauses=review.pauses(t), maybe=review.maybe_reloads(t), sorts=review.sorts(t, now),
                             divided=t.place_by_hand, change=guns.changes(t))
         i = self.sel
+        aimed.learn(t)                      # also when a correction has been undone
+        hud = camera_of(self.main.project, t) == CAMERA_HUD
+        self.aimed.load(t, i, aimed.of(t) if hud else {}, self.aim.can() if hasattr(self, "aim") else False)
         self._load_guns(t, i, hf)
         what, may = review.pauses(t).get(i, ""), review.maybe_reloads(t)
         for k, b in self.b_pause.items():
@@ -789,7 +862,8 @@ class AnalysisWindow(QDialog):
                                        ("move_s", _tr("Each change of position faster by"), 20, 0.1, " s"),
                                        ("first_s", _tr("First shot faster by"), 20, 0.05, " s"),
                                        ("reload_s", _tr("Each reload standing faster by"), 20, 0.1, " s"),
-                                       ("gun_s", _tr("Each weapon change standing faster by"), 20, 0.1, " s")):
+                                       ("gun_s", _tr("Each weapon change standing faster by"), 20, 0.1, " s"),
+                                       ("aim_s", _tr("Sooner once the aim is on a new target by"), 10, 0.05, " s")):
             s, lab = QSlider(Qt.Horizontal), QLabel()
             s.setRange(0, hi)
             lab.setMinimumWidth(52)
@@ -799,6 +873,8 @@ class AnalysisWindow(QDialog):
             f.addRow(name, h)
             if key == "gun_s":
                 self.gun_row = (f, h)
+            if key == "aim_s":
+                self.aim_row = (f, h)
             s.valueChanged.connect(lambda n, key=key, k=k: self._what_set(key, n * k))
             self.sl[key] = (s, lab, k, unit)
         self.sp = {}
@@ -923,6 +999,7 @@ class AnalysisWindow(QDialog):
                 say += _tr(", place {0} instead of {1} of {2} in the division.", r1, r0, of) if of else "."
         self.what_say.setText(say)
         self.gun_row[0].setRowVisible(self.gun_row[1], "gun" in b.sorts)
+        self.aim_row[0].setRowVisible(self.aim_row[1], bool(b.held))
         now = {i for i, (a, c) in enumerate(zip(kinds, b.kinds)) if a != c}
         self.what_strip.show_run(kinds, b.gaps, b.places, [bool(k) for k in kinds], w.never, now, self.sel)
         if self.sel < len(kinds):
@@ -1048,6 +1125,13 @@ class AnalysisWindow(QDialog):
             if g and abs(g) > 0.004:
                 cols[(len(rows), 1 if g > 0 else 2)] = GOOD
             rows.append([_tr(name), ta, tb, d])
+        on = [list(aimed.first_ones(t).values()) for t in c.tracks]
+        if any(on):
+            a, b = (sum(v) / len(v) if v else None for v in on)
+            if a is not None and b is not None and abs(a - b) > 0.004:
+                cols[(len(rows), 1 if a < b else 2)] = GOOD
+            rows.append([_tr("Aim on a new target before the shot"), num(a, 2, " s"), num(b, 2, " s"),
+                         "–" if a is None or b is None else num(a - b, 2, "", True)])
         if scoring.is_hit_factor(self.main.project.sport):
             for name, fn, d in ((_tr("Hits  A / C / D / M"), lambda s: f"{s.alpha} / {s.charlie} / {s.delta} / {s.mike}", None),
                                 (_tr("No-shoots and procedurals"), lambda s: s.no_shoot + s.procedurals, 0),

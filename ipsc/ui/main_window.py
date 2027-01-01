@@ -421,6 +421,7 @@ class MainWindow(QMainWindow):
         act(m, _tr("Normal speed"), lambda: self.speed_ctl.set_speed(1.0), ["0", "\\", "Keypad+0"])
         m = self.menuBar().addMenu(_tr("&Help"))
         act(m, _tr("Test sound…"), lambda: self.open_settings("Sound"))
+        act(m, _tr("Check the connection…"), self.check_connection)
         act(m, _tr("How to use"), self.show_help)
         m.addSeparator()
         self.act_verbose = QAction(_tr("Verbose logging"), self, checkable=True)
@@ -2581,6 +2582,10 @@ class MainWindow(QMainWindow):
             if app_settings.get().use_ai and app_settings.get().auto_teach:
                 self.teach_ai(silent=True)       # an exported stage is a checked stage: learn from it
         self._run(job, done, _tr("Exporting video…"), cancellable=True)
+
+    def check_connection(self):
+        from .connection_dialog import ConnectionDialog
+        ConnectionDialog(self).exec()
 
     def show_help(self):
         QMessageBox.information(self, _tr("How to use"), HELP)

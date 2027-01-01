@@ -161,6 +161,10 @@ class Track:
     # gun, as [the shot, x, y] in picture widths.
     aim: List[list] = field(default_factory=list)
     gun_spot: List[float] = field(default_factory=list)
+    # Which target each shot was aimed at, and when the aim came onto it (aimed.py), and where the gun points, from
+    # where it is seen.
+    aimed: List[dict] = field(default_factory=list)
+    aim_off: List[float] = field(default_factory=list)
     log_id: str = ""                     # this run in the training log (journal.py)
     what_ifs: List[dict] = field(default_factory=list)        # saved what-if runs
     rejected: List[float] = field(default_factory=list)   # loud bangs ignored: no gun recoil (HUD)

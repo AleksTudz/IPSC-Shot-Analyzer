@@ -200,16 +200,31 @@ def _learn(frames: Sequence[np.ndarray], spots: Sequence[Optional[Tuple[float, f
     return gun
 
 
-def find_gun(frames: Sequence[np.ndarray], at: Tuple[float, float], src: int = 0,
-             spread: float = 0.16) -> Optional[Gun]:
+ROUND = ((0, 0, 1), (0, 0, 1.35), (-.009, 0, 1), (.009, 0, 1), (0, .012, 1), (0, -.012, 1), (0, .012, 1.35), (0, 0, .8))
+
+
+def find_gun(frames: Sequence[np.ndarray], at: Tuple[float, float], src: int = 0, cancel=None) -> Optional[Gun]:
     """The gun, from a picture just before each shot. at: where the user pointed it out, in picture widths, in
-    picture number src."""
+    picture number src.
+
+    A click is never exact, and some spots on a gun are easier to know again than others. If the one clicked won't do, those
+    next to it are tried, a little larger and smaller too."""
+    for dx, dy, size in ROUND:
+        if cancel and cancel():
+            return None
+        gun = _find_gun(frames, (at[0] + dx, at[1] + dy), src, size)
+        if gun is not None:
+            return gun
+    return None
+
+
+def _find_gun(frames, at, src: int, size: float = 1.0, spread: float = 0.16) -> Optional[Gun]:
     if len(frames) < 4:
         return None
     x, y = at
     # The first look is one picture. Matched to the others, it gives a spot in each to learn from.
     W = frames[0].shape[1]
-    pw, ph = int(PATCH[0] * W), int(PATCH[1] * W)
+    pw, ph = int(PATCH[0] * W * size), int(PATCH[1] * W * size)
     g = [cv2.cvtColor(f, cv2.COLOR_BGR2GRAY) for f in frames]
     X, Y = int(np.clip(x * W - pw / 2, 0, W - pw)), int(np.clip(y * W - ph / 2, 0, g[0].shape[0] - ph))
     look = g[src][Y:Y + ph, X:X + pw]
@@ -387,10 +402,83 @@ def lag(sets: Sequence[Tuple[float, np.ndarray, List[np.ndarray]]], gun: Gun, fp
     return float(np.clip(mid, -0.10, 0.10))
 
 
+@dataclass
+class Met:
+    """The gun in a run, learned once and used for everything."""
+    gun: Optional[Gun]
+    lag: float = 0.0                # the bang is heard this much after the shot is seen
+    fps: float = 30.0
+
+
+class Film:
+    """The run read once, from the beep to the last shot, and looked at many times. Opening a video for each shot takes
+    longer than everything else together."""
+
+    MOST = 2600                     # frames. Longer runs are read bit by bit as before, to go easy on the memory
+    now: Optional["Film"] = None
+
+    def __init__(self, path, lo, hi, fps, say=None, stop=None):
+        self.path, self.lo, self.hi, self.t, self.jpg = path, lo, hi, [], []
+        for t, g in iter_frames(path, lo, hi, width=1280, src_fps=fps):
+            if stop and stop():
+                break
+            self.t.append(t)
+            self.jpg.append(cv2.imencode(".jpg", g, [cv2.IMWRITE_JPEG_QUALITY, 93])[1])
+            if say:
+                say(min(1.0, (t - lo) / max(0.1, hi - lo)), _tr("Reading the run"))
+
+    @classmethod
+    def load(cls, path, lo, hi, fps, say=None, stop=None):
+        cls.now = None
+        if (hi - lo) * fps <= cls.MOST:
+            f = cls(path, lo, hi, fps, say, stop)
+            cls.now = f if f.t else None
+
+    def get(self, a, b, width):
+        for t, j in zip(self.t, self.jpg):
+            if a - 1e-4 <= t <= b + 1e-4:
+                g = cv2.imdecode(j, cv2.IMREAD_COLOR)
+                yield t, g if width == g.shape[1] else cv2.resize(g, (width, int(round(width * g.shape[0] / g.shape[1] / 2)) * 2),
+                                                                  interpolation=cv2.INTER_AREA)
+
+
+def frames(path, a, b, width, fps):
+    """(time, picture) from a to b, from the run as read if it is there."""
+    f = Film.now
+    if f is not None and f.path == path and f.lo <= a + 1e-3 and b <= f.hi + 1e-3:
+        yield from f.get(a, b, width)
+    else:
+        for t, g in iter_frames(path, a, b, width=width, src_fps=fps):
+            yield t, g.copy()
+
+
+def _read(path, a, b, fps, lo, hi):
+    """Frames from a to b, and never from before the beep or after the last shot."""
+    got = list(frames(path, max(lo, a), min(hi, b), WIDTH, fps))
+    return np.array([t for t, _ in got]), [g for _, g in got]
+
+
+def meet(path: str, shots: Sequence[float], at: Sequence[float], beep: float = 0.0, progress=None, cancel=None) -> Met:
+    """Learn the gun. at: where it is just before one of the shots, as (the shot's time, x, y) in picture widths."""
+    say, stop = progress or (lambda v, m="": None), cancel or (lambda: False)
+    fps = float(min(probe(path).fps or 30.0, 120.0))
+    sets = []
+    for n, s in enumerate(shots):
+        if stop():
+            return Met(None, 0.0, fps)
+        say(n / len(shots), _tr("Looking for the gun"))
+        t, f = _read(path, s - 0.17, s + 0.09, fps, beep, shots[-1] + 0.5 / fps)
+        if f:
+            sets.append((s, t, f))
+    before = [f[int(np.argmin(np.abs(t - (s - LOOK))))] for s, t, f in sets]
+    gun = find_gun(before, (at[1], at[2]), min(range(len(sets)), key=lambda k: abs(sets[k][0] - at[0])), stop) if sets else None
+    return Met(gun, lag(sets, gun, fps) if gun else 0.0, fps)
+
+
 def measure(path: str, shots: Sequence[float], pairs: Sequence[Tuple[int, int]], at: Sequence[float],
             progress: Optional[Callable[[float, str], None]] = None, cancel: Optional[Callable[[], bool]] = None,
-            avoid: Sequence[Tuple[float, float, float, float]] = (),
-            detail: Optional[dict] = None) -> List[Phases]:
+            avoid: Sequence[Tuple[float, float, float, float]] = (), detail: Optional[dict] = None, met: Optional[Met] = None,
+            beep: float = 0.0) -> List[Phases]:
     """The parts of the time between each pair of shots (indexes into shots, seconds into the video).
 
     avoid: parts of the picture to keep out of it, such as something already drawn on the video.
@@ -401,29 +489,13 @@ def measure(path: str, shots: Sequence[float], pairs: Sequence[Tuple[int, int]],
     shots, pairs = list(shots), list(pairs)
     if not pairs:
         return []
-    fps = float(min(probe(path).fps or 30.0, 120.0))
-
-    def read(a, b):
-        t, f = [], []
-        for q, g in iter_frames(path, max(0.0, a), b, width=WIDTH, src_fps=fps):
-            t.append(q)
-            f.append(g.copy())
-        return np.array(t), f
-
-    sets = []
-    for n, s in enumerate(shots):
-        if stop():
-            return []
-        say(0.30 * n / len(shots), _tr("Looking for the gun"))
-        t, f = read(s - 0.17, s + 0.09)
-        if f:
-            sets.append((s, t, f))
-    before = [f[int(np.argmin(np.abs(t - (s - LOOK))))] for s, t, f in sets]
-    gun = find_gun(before, (at[1], at[2]), min(range(len(sets)), key=lambda k: abs(sets[k][0] - at[0]))) if sets else None
+    if met is None:
+        met = meet(path, shots, at, beep, lambda v, m="": say(0.30 * v, m), stop)
+    if stop():
+        return []
+    gun, off, fps = met.gun, met.lag, met.fps
     if gun is None:
         return [Phases(shots[i], shots[j], why="gun") for i, j in pairs]
-    off = lag(sets, gun, fps)
-    sets = []
     if detail is not None:
         detail.update(gun=gun, lag=off, fps=fps, paths={})
     out: List[Phases] = []
@@ -435,7 +507,7 @@ def measure(path: str, shots: Sequence[float], pairs: Sequence[Tuple[int, int]],
         if b - a > LONGEST:
             out.append(Phases(shots[i], shots[j], why="long"))
             continue
-        t, fr = read(a - 0.14, b + 0.08)
+        t, fr = _read(path, a - 0.14, b + 0.08, fps, beep, shots[-1] + 0.5 / fps)
         ph = _one(t, fr, a, b, fps, gun, avoid, detail, (i, j)) if len(fr) > 6 else Phases(a, b, why="scene")
         ph.a, ph.b = shots[i], shots[j]
         out.append(ph)
@@ -546,7 +618,7 @@ def of(track) -> Dict[int, Phases]:
     return out
 
 
-PARTS = {"leave": N_("Leaving the target"), "move": N_("Moving the gun"), "hold": N_("On target before the shot")}
+PARTS = {"leave": N_("Leaving the target"), "move": N_("Moving the gun"), "hold": N_("Gun still before the shot")}
 ENOUGH = 4                          # fewer measured than this say nothing about someone's usual
 
 

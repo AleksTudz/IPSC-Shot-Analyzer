@@ -366,6 +366,7 @@ class WhatIf:
     first_s: float = 0.0
     reload_s: float = 0.0                               # each reload standing still
     gun_s: float = 0.0                                  # each change of weapon standing still
+    aim_s: float = 0.0                                  # sooner, each time the aim is on a new target
     no_jam: bool = False                                # the malfunctions never happened
     no_shoot: int = 0                                   # more or fewer than there were
     procedurals: int = 0
@@ -389,6 +390,8 @@ class Bench:
         self.gaps, self.sorts = gaps(track), sorts(track, self.places)
         self.starts = {p.first for p in self.places}
         rest = inner(track, self.places)
+        from . import aimed                                     # it uses this module
+        self.held = aimed.first_ones(track)
         self.usual = median(rest) if rest else 0.5              # between two shots when nothing goes wrong
         self.time = track.result_time()
         self.points = max(float(self.sh.score), 0.0)
@@ -412,9 +415,10 @@ class Bench:
                 elif j < len(self.gaps) and j not in self.starts and j not in never:
                     saved += self.gaps[j]
                 continue
-            saved += {"first": min(w.first_s, g), "move": min(w.move_s, g), "split": g * w.split_pct / 100,
+            less = {"first": min(w.first_s, g), "move": min(w.move_s, g), "split": g * w.split_pct / 100,
                       "transition": g * w.transition_pct / 100, "reload": min(w.reload_s, g), "gun": min(w.gun_s, g),
                       "jam": max(0.0, g - self.usual) if w.no_jam else 0.0}[k]
+            saved += min(g, less + min(w.aim_s, self.held.get(i, 0.0)))
         t = max(0.1, self.time - saved)
         pts = max(0.0, pts)
         return pts, t, (0.0 if self.sh.dq else pts / t)
@@ -462,6 +466,8 @@ class Bench:
         if "jam" in self.sorts:
             add(few(self.sorts.count("jam"), _tr("Without the malfunction"), _tr("Without the {} malfunctions")), no_jam=True)
         add(_tr("0.2 s faster first shot"), first_s=0.2)
+        if self.held:
+            add(_tr("0.05 s sooner once the aim is on a new target"), aim_s=0.05)
         was = self.real()[2]
         rows = [(name, w, self.run(w)[2] - was) for name, w in out]
         return sorted((r for r in rows if r[2] > 1e-6), key=lambda r: -r[2])

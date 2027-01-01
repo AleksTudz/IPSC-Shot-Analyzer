@@ -35,6 +35,19 @@ jobs:
       - name: Check the built app starts
         run: ./tools/selftest.ps1 "dist\IPSC Shot Analyzer\IPSC Shot Analyzer.exe"
 
+      # block the app for real, and see that Help > Check the connection says so
+      - name: Check that a firewall is noticed
+        run: |
+          $exe = (Resolve-Path "dist\IPSC Shot Analyzer\IPSC Shot Analyzer.exe").Path
+          $env:IPSC_BLOCKED = "no"
+          ./tools/selftest.ps1 $exe
+          Set-NetFirewallProfile -All -Enabled True
+          New-NetFirewallRule -DisplayName "Build test" -Direction Outbound -Action Block -Program $exe | Out-Null
+          try {
+            $env:IPSC_BLOCKED = "yes"
+            ./tools/selftest.ps1 $exe
+          } finally { Remove-NetFirewallRule -DisplayName "Build test" }
+
       # a single Setup.exe: the only thing anyone needs to download
       - name: Build the installer
         run: |

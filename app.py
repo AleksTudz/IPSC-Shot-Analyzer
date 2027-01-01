@@ -157,6 +157,14 @@ def selftest() -> int:
     except Exception as e:               # noqa: BLE001
         ok = False
         print(f"FAIL close-up person model: {e}")
+    if os.environ.get("IPSC_BLOCKED"):          # the build's firewall test: "no", and then "yes" with a rule in place
+        from ipsc import connection
+        a = connection.check()
+        print("  info connection:", a.say, "|", a.detail)
+        for s in a.steps:
+            print("      ", s.name, s.ok, s.say.replace("\n", " "))
+        if os.environ["IPSC_BLOCKED"] == "yes":
+            check("a firewall rule is noticed", not a.ok and a.steps[1].ok is False and "has a rule" in a.steps[1].say)
     print("self-test passed" if ok else "self-test FAILED")
     return 0 if ok else 1
 

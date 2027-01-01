@@ -13,6 +13,25 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ---
 
+## [1.54.0] - 2027-01-01 - Public beta
+
+### Added
+- **What each shot was aimed at**, for head camera videos: which target, how large it is in the picture, and how long the aim
+  was on it before the shot. Click on the gun once and it's all measured together with the transitions.
+- It shows throughout the analysis: shot by shot under *Review*, in the table under *Transitions*, as a slider under *What
+  if*, side by side under *Compare*, and from stage to stage under *Over time*, with large and small targets apart.
+- **It learns from corrections.** Click the right target if the wrong one is ringed, or say that there wasn't one. The rest of
+  the run is gone through again with that, and it helps in later videos too. You can make it forget.
+- **Help ▸ Check the connection…** reads a match from Shoot'n Score It and shows whether the app can get match details, and if
+  not, what stops it: no internet, the site, or a firewall on the computer that blocks this very app.
+
+### Changed
+- The shots in the main window decide: a shot that is taken away there has no target, and one that is moved takes its times
+  with it. Only the time from the beep to the last shot is looked at.
+- "On target before the shot" is now called "Gun still before the shot", which is what it measures.
+- Measuring is faster, since the video is read once.
+- The click on the gun doesn't have to be exact: if that spot is hard to follow, those next to it are tried.
+
 ## [1.53.0] - 2026-12-30 - Public beta
 
 ### Added
