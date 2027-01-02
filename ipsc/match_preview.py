@@ -22,7 +22,7 @@ import numpy as np
 from . import applog
 from .i18n import tr as _tr
 from . import overlays, transitions
-from .match import KIND_CLIP, KIND_STAGE, Entry, Intro, Match, card_words
+from .match import KIND_CLIP, KIND_STAGE, Entry, Intro, Match, card_words, title_card
 from .transitions import Join
 from .media import FrameReader, probe
 from .models import Project
@@ -61,7 +61,7 @@ class Timeline:
         t = 0.0
         if self.m.intro.enabled:
             n = max(0.5, float(self.m.intro.seconds or 4.0))
-            self.slots.append(Slot(None, 0.0, n, self.m.intro.title or _tr("Title card"), "intro"))
+            self.slots.append(Slot(None, 0.0, n, title_card(self.m).title or _tr("Title card"), "intro"))
             t = n
         for e in self.m.ordered():
             join = e.join
@@ -316,7 +316,7 @@ class Preview:
             # and scrubbing across the card shows the animation rather than a still of it
             from .intro_card import render_bgr
             n = max(0.5, float(self.m.intro.seconds or 4.0))
-            return render_bgr(self.m.intro, w, h, min(1.0, off / n))
+            return render_bgr(title_card(self.m), w, h, min(1.0, off / n))
         if slot.kind == "card":
             from .intro_card import render_bgr
             return render_bgr(self.card(slot.owner), w, h, min(1.0, off / max(0.1, slot.length)), back=self.behind(slot.owner))

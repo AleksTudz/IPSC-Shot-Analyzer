@@ -24,7 +24,7 @@ from PySide6.QtWidgets import (QAbstractItemView, QCheckBox, QComboBox, QDialog,
                                QWidget)
 
 from ..i18n import N_, tr as _tr
-from .. import applog, autosave, history as hist, outputs
+from .. import applog, autosave, history as hist, match_preset, outputs
 from .. import audio_track, waveform
 from ..match import KIND_CLIP, KIND_STAGE, SUFFIX, Match, default_name
 from ..models import Project
@@ -153,6 +153,43 @@ class MatchExportDialog(QDialog):
         if p is not None:
             m.export.max_height = p.height
             m.export.aspect = p.aspect
+
+
+class PresetDialog(QDialog):
+    """What the preset is called, and which clips go along."""
+
+    def __init__(self, match: Match, parent=None):
+        super().__init__(parent)
+        self.setWindowTitle(_tr("Save as preset"))
+        self.setMinimumWidth(460)
+        f = QFormLayout(self)
+        self.name = QLineEdit(match.club or match.name)
+        f.addRow(_tr("Name"), self.name)
+        what = QLabel(_tr("The preset keeps the title card with its sponsors, the transitions, the stage cards, the music and the export "
+                          "choices, but not the stages. The match's name, club and date in the titles are filled in with the next one's."))
+        what.setWordWrap(True)
+        f.addRow(what)
+        self.clips = []
+        for e in match.entries:
+            if e.kind == KIND_CLIP:
+                at = match_preset.where(match, e)
+                c = QCheckBox(f"{e.display()}  ({_tr('first') if at == 0 else _tr('last') if at == match_preset.LAST else _tr('after stage {0}', at)})")
+                c.setChecked(at in (0, match_preset.LAST))
+                self.clips.append((c, e))
+        if self.clips:
+            f.addRow(QLabel(_tr("Clips to take along, such as an intro and an outro:")))
+            for c, _e in self.clips:
+                f.addRow(c)
+        bb = QDialogButtonBox(QDialogButtonBox.Save | QDialogButtonBox.Cancel)
+        bb.accepted.connect(self.accept)
+        bb.rejected.connect(self.reject)
+        f.addRow(bb)
+        ok = bb.button(QDialogButtonBox.Save)
+        ok.setEnabled(bool(self.name.text().strip()))
+        self.name.textChanged.connect(lambda t: ok.setEnabled(bool(t.strip())))
+
+    def chosen(self):
+        return [e for c, e in self.clips if c.isChecked()]
 
 
 class MatchWindow(QMainWindow):
@@ -294,6 +331,13 @@ class MatchWindow(QMainWindow):
         act(m, _tr("Save match as…"), lambda: self.save(True), "Ctrl+Shift+S")
         m.addSeparator()
         act(m, _tr("Export match…"), self.export)
+        ps = self.menuBar().addMenu(_tr("&Presets"))
+        ps.aboutToShow.connect(lambda: self._fill_presets(ps))
+        self.presets_menu = ps
+        b = QPushButton(_tr("Presets"))
+        b.setToolTip(_tr("Keep the title card, sponsors, transitions, cards, music and export choices for the next match"))
+        b.setMenu(ps)
+        row.insertWidget(row.count() - 1, b)
         e = self.menuBar().addMenu(_tr("&Edit"))
         self.act_undo = act(e, _tr("Undo"), self.undo, "Ctrl+Z")
         self.act_redo = act(e, _tr("Redo"), self.redo, "Ctrl+Shift+Z")
@@ -486,6 +530,7 @@ class MatchWindow(QMainWindow):
                     self.table.setCellWidget(r, col, sp)
             else:
                 for col in (3, 4):
+                    self.table.removeCellWidget(r, col)          # left by a clip that stood here before
                     it = QTableWidgetItem("—")
                     it.setToolTip(_tr("A stage is trimmed in its own export settings."))
                     self.table.setItem(r, col, it)
@@ -599,6 +644,7 @@ class MatchWindow(QMainWindow):
         f.addRow(row(self.intro_on, _tr("   On screen"), self.intro_secs))
 
         self.intro_title = QLineEdit()
+        self.intro_title.setToolTip(_tr("{0} are filled in from the match", "{match} {club} {date}"))
         self.intro_title.textEdited.connect(lambda t: self._intro_set("title", t.strip()))
         self.title_size = num(20, 400, " %", 5)
         self.title_size.valueChanged.connect(lambda v: self._intro_set("title_size", float(v) / 100.0))
@@ -1190,6 +1236,69 @@ class MatchWindow(QMainWindow):
         self.history = hist.History()
         self.saver.set_path(None)
         self._refresh()
+
+    # ------------------------------------------------------------- presets
+    def _fill_presets(self, menu):
+        menu.clear()
+        menu.addAction(_tr("Save this match as a preset…"), self.save_preset)
+        menu.addSeparator()
+        got = match_preset.names()
+        for text, slot in ((_tr("New match from"), self.new_from_preset), (_tr("Use on this match"), self.use_preset),
+                           (_tr("Delete"), self.delete_preset)):
+            sub = menu.addMenu(text)
+            sub.setEnabled(bool(got))
+            for name in got:
+                sub.addAction(name.replace("&", "&&"), lambda n=name, s=slot: s(n))
+
+    def save_preset(self):
+        dlg = PresetDialog(self.m, self)
+        if dlg.exec() != QDialog.Accepted:
+            return
+        name = dlg.name.text().strip()
+        if match_preset.file_for(name).exists() and QMessageBox.question(
+                self, _tr("Save as preset"), _tr("Replace the preset “{0}”?", name)) != QMessageBox.Yes:
+            return
+        try:
+            match_preset.save(name, self.m, dlg.chosen())
+        except OSError as e:
+            applog.quiet("a match preset couldn't be saved", major=True)
+            QMessageBox.critical(self, _tr("Save as preset"), _tr("Couldn't write the file:\n{0}", e))
+            return
+        self.status.setText(_tr("Saved the preset “{0}”. Presets ▸ New match from uses it.", name))
+
+    def _preset(self, name):
+        try:
+            return match_preset.load(name)
+        except Exception as e:  # noqa: BLE001
+            applog.quiet("a match preset couldn't be read", major=True)
+            QMessageBox.critical(self, _tr("Presets"), _tr("Couldn't read the preset:\n{0}", e))
+            return None
+
+    def new_from_preset(self, name):
+        d = self._preset(name)
+        if d is None or not self.confirm_close():
+            return
+        self.m, self.path = Match(), ""
+        self.history = hist.History()
+        self.saver.set_path(None)
+        match_preset.apply(d, self.m)
+        self._refresh()
+        self.status.setText(_tr("Made from “{0}”. Fill in the match and add its stages.", name))
+
+    def use_preset(self, name):
+        d = self._preset(name)
+        if d is None:
+            return
+        self.begin_edit(N_("preset"))
+        match_preset.apply(d, self.m)
+        self.commit_edit()
+        self._refresh()
+        self.status.setText(_tr("“{0}” is used. Undo brings back what it was.", name))
+
+    def delete_preset(self, name):
+        if QMessageBox.question(self, _tr("Presets"), _tr("Delete the preset “{0}”? Matches made with it aren't changed.",
+                                                          name)) == QMessageBox.Yes:
+            match_preset.delete(name)
 
     def open_match(self):
         if not self.confirm_close():

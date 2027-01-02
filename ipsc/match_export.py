@@ -24,7 +24,7 @@ import numpy as np
 from .i18n import tr as _tr
 from . import applog, outputs, transitions, vertical, waveform
 
-from .match import KIND_CLIP, KIND_STAGE, Entry, Match
+from .match import KIND_CLIP, KIND_STAGE, Entry, Match, title_card
 from .export import export_video, has_audio
 from .media import _popen_kwargs, ffmpeg_exe, probe
 from .models import Project
@@ -219,7 +219,7 @@ def render_clip(entry: Entry, match: Match, out_path: str, post=None, fades: str
 def render_intro(match: Match, out_path: str, card=None, back=None, post=None) -> str:
     """The title card, drawn by the same renderer the preview uses, frame by frame. Or the card that introduces a
     stage, over a picture from it."""
-    card = card or match.intro
+    card = card or title_card(match)
     from .intro_card import render
     from .overlay import qimage_to_rgb
 

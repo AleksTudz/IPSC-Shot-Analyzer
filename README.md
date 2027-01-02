@@ -27,8 +27,10 @@ The app is free. If it has helped you and you want to support the work on it:
 
 <a href="https://buymeacoffee.com/alekstudz"><img src="https://img.buymeacoffee.com/button-api/?text=Buy%20me%20a%20coffee&amp;emoji=&amp;slug=alekstudz&amp;button_colour=FFDD00&amp;font_colour=000000&amp;font_family=Poppins&amp;outline_colour=000000&amp;coffee_colour=ffffff" height="50" alt="Buy me a coffee"></a>
 
-## What's new in 1.58.0
+## What's new in 1.59.0
 
+* **Match presets**: save the title card, sponsors, transitions, stage cards, music, intro and outro, and use them for the next match. See
+  [Match presets](#match-presets).
 * **Transitions between the clips in a match film**, and a card that introduces each stage. See [Transitions and stage
   cards](#transitions-and-stage-cards).
 * **A result screen of your own**: move each piece of it, use your own picture, or leave it out. See [A result screen of your
@@ -606,6 +608,21 @@ Choose a clip or a stage and open the tab **Transition & card**. All of it is of
   `{rounds}` `{shooter}` `{division}`. So you can set up one card and press *Use for every stage*.
 * **Result screen** leaves a stage's result screen out of this film. The stage itself isn't changed.
 * **How the film ends** gives the very end a transition too, for example through black.
+
+### Match presets
+
+When a match film looks as you want it, choose **Presets ▸ Save this match as a preset…**. For the next match, choose **Presets ▸ New
+match from**, fill in its name and add its stages. They get the same transitions and cards, in the same order, and with more stages than
+last time the rest get what most of them have. An outro stays last.
+
+* **Kept**: the title card with its picture and sponsors, the transitions, the stage cards, which result screens are left out, the music,
+  how the film ends, the export choices, and the clips you tick, such as an intro and an outro.
+* **Not kept**: the stages, and what is set in each of them, such as its overlay. For overlays, each shooter has [a folder of their
+  own](#your-own-design-and-one-for-each-format).
+* The match's name, club and date in the titles become `{match}`, `{club}` and `{date}`, so that the next match gets its own.
+* Pictures, logos and music are copied to the preset and work even if you move the originals. Clips are not copied, since they can be very
+  large. If one has been moved, use *Relink…*.
+* **Use on this match** gives a match you have already made the preset. Its stages and your own clips stay, and it can be undone.
 
 ### Exporting a match
 

@@ -21,7 +21,7 @@ from __future__ import annotations
 
 import json
 import os
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, replace
 from typing import Dict, List, Optional
 
 from . import applog
@@ -38,6 +38,7 @@ KIND_STAGE = "stage"      # a .ipsc.json the editor can open
 KIND_CLIP = "clip"        # a video file, passed through untouched
 
 SUFFIX = ".ipscmatch.json"
+LAST = 999                # Entry.after for a clip that comes when all the stages have been shown
 
 
 def _rel(path: str, base_dir: str) -> str:
@@ -67,6 +68,7 @@ class Entry:
     card: "Intro" = field(default_factory=lambda: stage_card())        # introduces it, when switched on
     card_join: Join = field(default_factory=lambda: Join(kind="fade", ms=500))      # from the card into it
     result: str = ""          # the result screen: "" as the stage has it, or "none"
+    after: int = -1           # a clip from a match preset: how many stages it comes after. -1 for any other
 
     def span(self) -> tuple:
         """(start, length) for ffmpeg, or (start, None) when it runs to the end."""
@@ -184,6 +186,7 @@ class Match:
     audio: Audio = field(default_factory=Audio)
     export: ExportSettings = field(default_factory=ExportSettings)
     closing: Join = field(default_factory=Join)      # how the film ends
+    styles: List[dict] = field(default_factory=list)  # from a match preset: how each new stage is introduced
     history: str = ""         # undo steps since the last deliberate save
     base_dir: str = ""        # where the match file lives; not saved, set on load
 
@@ -191,8 +194,34 @@ class Match:
     def add_stage(self, path: str, title: str = "") -> Entry:
         e = Entry(kind=KIND_STAGE, path=_rel(path, self.base_dir), title=title or _stage_title(path),
                   number=_stage_number(path))
-        self.entries.append(e)
+        n = sum(q.kind == KIND_STAGE for q in self.entries)
+        self.dress(e, n)
+        self.entries.insert(self.place_for(n, stage=True), e)
         return e
+
+    def place_for(self, n: int, stage: bool = False) -> int:
+        """Where something that comes after `n` stages goes. A new stage goes in before the preset's outro."""
+        seen = at = 0
+        for i, q in enumerate(self.entries):
+            if q.kind == KIND_STAGE:
+                seen += 1
+                if seen > n:
+                    return i
+                at = i + 1
+            elif q.after < 0 or (q.after <= n if not stage else q.after <= seen):
+                at = i + 1
+        return at
+
+    def dress(self, entry: Entry, n: int) -> None:
+        """Give a stage the transition and the card that the preset has for the n:th one. With more stages than the preset
+        had, the rest get what most of them have."""
+        if not self.styles:
+            return
+        said = [json.dumps(q, sort_keys=True) for q in self.styles[1:] or self.styles]
+        d = self.styles[n] if n < len(self.styles) else json.loads(max(said, key=said.count))
+        entry.join, entry.card_join = transitions.from_dict(d.get("join")), transitions.from_dict(d.get("card_join"))
+        entry.card = Intro(**{k: v for k, v in (d.get("card") or {}).items() if k in Intro.__annotations__})
+        entry.result = "none" if d.get("result") == "none" else ""
 
     def add_clip(self, path: str, label: str = "") -> Entry:
         e = Entry(kind=KIND_CLIP, path=_rel(path, self.base_dir), label=label,
@@ -260,13 +289,15 @@ class Match:
                                    trim_out=float(ed.get("trim_out", 0.0) or 0.0),
                                    gain=float(ed.get("gain", 1.0) if ed.get("gain") is not None else 1.0),
                                    join=transitions.from_dict(ed.get("join")),
-                                   result="none" if ed.get("result") == "none" else ""))
+                                   result="none" if ed.get("result") == "none" else "",
+                                   after=int(ed.get("after", -1) if ed.get("after") is not None else -1)))
             e = m.entries[-1]
             if ed.get("card"):
                 e.card = Intro(**{k: v for k, v in ed["card"].items() if k in Intro.__annotations__})
             if ed.get("card_join"):
                 e.card_join = transitions.from_dict(ed["card_join"])
         m.closing = transitions.from_dict(d.get("closing"))
+        m.styles = [q for q in d.get("styles") or [] if isinstance(q, dict)]
         # Matches saved before stages carried their number get it now, by reading the stage
         # files themselves - a few small JSON reads, and the alternative is a list of names
         # with no numbers in it until every stage is re-added by hand.
@@ -304,6 +335,18 @@ class Match:
     def load(path: str) -> "Match":
         with open(path, encoding="utf-8") as f:
             return Match.from_json(f.read(), os.path.dirname(os.path.abspath(path)))
+
+
+def title_words(text: str, match: Match) -> str:
+    """The title card's text with the match's own name, club and date in it."""
+    for k, v in (("match", match.name), ("club", match.club), ("date", match.date)):
+        text = (text or "").replace("{" + k + "}", v or "")
+    return text.strip(" ·-–,") if text else ""
+
+
+def title_card(match: Match) -> Intro:
+    i = match.intro
+    return replace(i, title=title_words(i.title, match), subtitle=title_words(i.subtitle, match)) if "{" in i.title + i.subtitle else i
 
 
 def card_words(text: str, entry: Entry, match: Match, project=None) -> str:

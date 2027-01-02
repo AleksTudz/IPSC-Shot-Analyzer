@@ -13,6 +13,18 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ---
 
+## [1.59.0] - 2027-01-02 - Public beta
+
+### Added
+- **Match presets.** Save a match film's make-up and use it for the next match: title card, sponsor logos, transitions, stage cards,
+  music, intro and outro clips, how the film ends, and the export choices. Then only the stages are new. *Presets* in the match window.
+- New stages get the preset's transition and card by themselves, and go in before its outro.
+- A preset can be used on a match that is already made, and undone in one step.
+- `{match}`, `{club}` and `{date}` in the title card are filled in from the match.
+
+### Fixed
+- In a match, a stage that took a clip's place in the list kept the clip's *From* and *To* boxes, and changing them trimmed the clip.
+
 ## [1.58.0] - 2027-01-02 - Public beta
 
 Everything here is optional. Without it, your films and stages look as they did.
