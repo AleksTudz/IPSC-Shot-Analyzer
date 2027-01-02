@@ -30,6 +30,7 @@ from ..match import KIND_CLIP, KIND_STAGE, SUFFIX, Match, default_name
 from ..models import Project
 from ..match_preview import Preview, Timeline, forget
 from .export_dialog import ExportDialog  # noqa: F401  (kept for parity of output settings)
+from .part_tab import PartTab
 from .timeline_widget import TimelineWidget
 
 VIDEO_FILTER = _tr("Video (*.mp4 *.mov *.m4v *.avi *.mkv);;All files (*)")
@@ -243,9 +244,11 @@ class MatchWindow(QMainWindow):
             h.setSectionResizeMode(c, QHeaderView.ResizeToContents)
         self.table.itemDoubleClicked.connect(lambda _i: self.open_selected())
         self.table.itemChanged.connect(self._renamed)   # once; _refresh guards with _loading
-        self.table.currentCellChanged.connect(lambda r, *_: self.timeline.select(r))
+        self.table.currentCellChanged.connect(self._row_chosen)
         tabs = QTabWidget()
         tabs.addTab(self.table, _tr("Clips && stages"))
+        self.part = PartTab(self)
+        tabs.addTab(self.part, _tr("Transition && card"))
         tabs.addTab(self._title_panel(), _tr("Title card"))
         tabs.addTab(self._audio_panel(), _tr("Audio"))
         tabs.setMaximumHeight(312)      # the title card form needs the room; less clips its rows
@@ -499,6 +502,8 @@ class MatchWindow(QMainWindow):
             miss = QTableWidgetItem(_tr("missing") if not e.exists(self.m.base_dir) else "")
             self.table.setItem(r, 6, miss)
         self._loading = False       # _renamed ignores everything until this point
+        r = self._row()
+        self.part.load(self.m.entries[r] if 0 <= r < len(self.m.entries) else None)
         self._warm_later()          # get the sound ready in the background, before play is pressed
         i = self.m.intro
         self.intro_on.setChecked(bool(i.enabled))
@@ -1135,6 +1140,20 @@ class MatchWindow(QMainWindow):
         self.begin_edit(what)
         self.commit_edit()
         self._refresh()
+
+    def _row_chosen(self, r: int, *_):
+        self.timeline.select(r)
+        if not self._loading:
+            self.part.load(self.m.entries[r] if 0 <= r < len(self.m.entries) else None)
+
+    def part_changed(self, entry):
+        """A transition, a card or a result screen was changed: show it, without building the whole list again."""
+        t = self.timeline.playhead
+        self._drop_preview()
+        self.timeline.rebuild()
+        self._warm_later()
+        self.timeline.playhead = min(t, max(0.0, self.timeline.tl.total - 0.001)) if self.timeline.tl else 0.0
+        self._scrubbed(self.timeline.playhead)
 
     def _picked(self, i: int):
         if 0 <= i < self.table.rowCount():

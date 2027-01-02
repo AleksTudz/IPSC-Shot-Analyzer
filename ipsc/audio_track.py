@@ -88,8 +88,10 @@ def signature(match: Match, timeline) -> tuple:
     a = match.audio
     return (round(timeline.total, 3),
             tuple((s.kind, s.label, round(s.start, 3), round(s.length, 3),
-                   float(getattr(s.entry, "gain", 1.0)) if s.entry is not None else 0.0)
+                   float(getattr(s.entry, "gain", 1.0)) if s.entry is not None else 0.0,
+                   round(s.half, 3) if s.join is not None and s.join.sound else 0.0)
                   for s in timeline.slots),
+            round(timeline.close_s, 3) if match.closing.sound else 0.0,
             a.path, round(float(a.gain), 4), round(float(a.clips), 4),
             round(float(a.master), 4), round(float(a.start), 3),
             round(float(a.trim_in), 3), round(float(a.trim_out), 3), bool(a.loop),
@@ -147,7 +149,7 @@ def build(match: Match, timeline, progress: Optional[Callable[[float, str], None
         # the beep) is silent for that much and then plays; the picture does the same.
         lead = max(0.0, -off)
         got = _decode(src, max(0.0, off), max(0.0, s.length - lead))
-        _place(acc, got, int((s.start + lead) * RATE), gain)
+        _place(acc, _through(got, timeline, i, lead), int((s.start + lead) * RATE), gain)
 
     if a.path and os.path.exists(a.path):
         if progress:
@@ -161,6 +163,27 @@ def build(match: Match, timeline, progress: Optional[Callable[[float, str], None
     if progress:
         progress(1.0, _tr("Ready"))
     return np.clip(acc, -_PEAK, _PEAK).astype(np.int16)
+
+
+def _through(part: np.ndarray, timeline, i: int, lead: float = 0.0) -> np.ndarray:
+    """A part's sound, going down and up with the transitions at its ends."""
+    from .transitions import sound_gain
+    s, slots = timeline.slots[i], timeline.slots
+    ends = [(0.0, s.half)] if s.join is not None else []
+    tail = timeline.close_s if i == len(slots) - 1 else slots[i + 1].half if slots[i + 1].join is not None else 0.0
+    ends += [(s.length - tail, s.length)] if tail > 0 else []
+    for a, b in ends:
+        k0, k1 = max(0, int((a - lead) * RATE)), min(len(part), int((b - lead) * RATE))
+        if k1 - k0 < 2:
+            continue
+        got = [timeline.mixing(i, min(s.length - 1e-4, t)) for t in (a, (a + b) / 2, b - 1e-4)]
+        g = [sound_gain(m[0], m[1]) if m else 1.0 for m in got]
+        if min(g) >= 1.0:
+            continue
+        if not part.flags.writeable:
+            part = part.copy()
+        part[k0:k1] = (part[k0:k1] * np.interp(np.linspace(0, 1, k1 - k0), (0, .5, 1), g)[:, None]).astype(np.int16)
+    return part
 
 
 def _music(a, total: float) -> np.ndarray:

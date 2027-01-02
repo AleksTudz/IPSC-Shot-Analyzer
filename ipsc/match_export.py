@@ -19,8 +19,10 @@ import subprocess
 import tempfile
 from typing import Callable, List, Optional, Tuple
 
+import numpy as np
+
 from .i18n import tr as _tr
-from . import applog, outputs, vertical, waveform
+from . import applog, outputs, transitions, vertical, waveform
 
 from .match import KIND_CLIP, KIND_STAGE, Entry, Match
 from .export import export_video, has_audio
@@ -87,11 +89,13 @@ def _encode_args(crf: int) -> List[str]:
 
 def render_stage(entry: Entry, match: Match, out_path: str,
                  progress: Optional[Callable[[float, str], None]] = None,
-                 cancel: Optional[Callable[[], bool]] = None) -> str:
+                 cancel: Optional[Callable[[], bool]] = None, post=None, fades: str = "") -> str:
     """One stage, rendered with the match's output settings rather than its own."""
     path = entry.abs_path(match.base_dir)
     with open(path, encoding="utf-8") as f:
         pr = Project.from_json(f.read())
+    if entry.result:
+        pr.theme.end.mode = entry.result
     w, h, fps = spec_for(match)
     # the match decides the shape; everything else about the stage is left alone
     pr.export.max_height = h if getattr(match.export, "aspect", "") != "9:16" else 0
@@ -102,15 +106,15 @@ def render_stage(entry: Entry, match: Match, out_path: str,
     # fps is pinned, not capped: a 24 fps stage beside a 30 fps title card cannot be joined by
     # copying streams, and the join produces a file that stops at the first boundary
     gain = float(entry.gain) * _level(match.audio, "clips")
-    if abs(gain - 1.0) < 1e-6:
+    if abs(gain - 1.0) < 1e-6 and not fades:
         export_video(pr, out_path, progress=progress, cancel=cancel, force_audio=True, force_fps=fps,
-                     allow_gpu=False)
+                     allow_gpu=False, post=post)
         return out_path
     raw = out_path + ".raw.mp4"
     export_video(pr, raw, progress=progress, cancel=cancel, force_audio=True, force_fps=fps,
-                     allow_gpu=False)
+                     allow_gpu=False, post=post)
     try:
-        apply_gain(raw, gain, out_path)
+        apply_gain(raw, gain, out_path, fades)
     finally:
         try:
             os.remove(raw)
@@ -139,19 +143,19 @@ def _level(obj, name: str, default: float = 1.0) -> float:
         return float(default)
 
 
-def apply_gain(path: str, gain: float, out_path: str) -> str:
+def apply_gain(path: str, gain: float, out_path: str, fades: str = "") -> str:
     """Change a finished part's sound level without touching its picture.
 
     The video is copied, so this costs an audio re-encode and nothing else - which is why a stage
     can have its level set without being rendered again.
     """
-    _run([ffmpeg_exe(), "-y", "-v", "error", "-i", path, "-c:v", "copy", "-af", _vol(gain),
+    _run([ffmpeg_exe(), "-y", "-v", "error", "-i", path, "-c:v", "copy", "-af", _vol(gain) + (fades and "," + fades),
           "-c:a", "aac", "-b:a", f"{AUDIO_KBPS}k", "-ar", str(AUDIO_RATE), "-ac", str(AUDIO_CH),
           "-movflags", "+faststart", out_path], _tr("setting the sound level"))
     return out_path
 
 
-def render_clip(entry: Entry, match: Match, out_path: str) -> str:
+def render_clip(entry: Entry, match: Match, out_path: str, post=None, fades: str = "") -> str:
     """A video that is not a stage: trimmed, levelled, fitted to the match's shape, never cropped."""
     src = entry.abs_path(match.base_dir)
     w, h, fps = spec_for(match)
@@ -167,24 +171,59 @@ def render_clip(entry: Entry, match: Match, out_path: str) -> str:
     if length:
         cmd += ["-t", f"{length:.3f}"]
     cmd += ["-f", "lavfi", "-i", f"anullsrc=r={AUDIO_RATE}:cl=stereo"]
-    gain = float(entry.gain) * _level(match.audio, "clips")
-    if has_audio(src):
-        cmd += ["-filter_complex", f"[0:v]{vf}[v];[0:a]{_vol(gain)},aresample={AUDIO_RATE}[a]",
-                "-map", "[v]", "-map", "[a]"]
-    else:
-        cmd += ["-filter_complex", f"[0:v]{vf}[v]", "-map", "[v]", "-map", "1:a"]
-    cmd += _encode_args(int(match.export.crf or 20)) + ["-shortest", "-movflags", "+faststart", out_path]
-    _run(cmd, _tr("preparing “{0}”", entry.label or entry.title))
+    vol = _vol(float(entry.gain) * _level(match.audio, "clips")) + (fades and "," + fades)
+    what = _tr("preparing “{0}”", entry.label or entry.title)
+    tail = _encode_args(int(match.export.crf or 20)) + ["-shortest", "-movflags", "+faststart", out_path]
+    sound = ["-filter_complex", f"[0:a]{vol},aresample={AUDIO_RATE}[a]", "-map", "[a]"] if has_audio(src) else ["-map", "1:a"]
+    if post is None:
+        if has_audio(src):
+            cmd += ["-filter_complex", f"[0:v]{vf}[v];[0:a]{vol},aresample={AUDIO_RATE}[a]", "-map", "[v]", "-map", "[a]"]
+        else:
+            cmd += ["-filter_complex", f"[0:v]{vf}[v]", "-map", "[v]", "-map", "1:a"]
+        _run(cmd + tail, what)
+        return out_path
+    # through here a picture at a time, for the transitions at its ends
+    size = w * h * 3
+    take = cmd[:1] + ["-v", "error"] + cmd[4:cmd.index("-f")] + ["-vf", vf, "-an", "-f", "rawvideo", "-pix_fmt", "rgb24", "-"]
+    give = cmd + ["-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{w}x{h}", "-r", f"{fps:g}", "-i", "-", "-map", "2:v"] + sound + tail
+    # the picture first, as in every other part: the parts are joined stream by stream, in order
+    with tempfile.TemporaryFile() as said:
+        a = subprocess.Popen(take, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, **_popen_kwargs())
+        b = subprocess.Popen(give, stdin=subprocess.PIPE, stderr=said, **_popen_kwargs())
+        try:
+            n = 0
+            while True:
+                raw = a.stdout.read(size)
+                if len(raw) < size:
+                    break
+                b.stdin.write(memoryview(np.ascontiguousarray(post(np.frombuffer(raw, np.uint8).reshape(h, w, 3), n / fps))))
+                n += 1
+            b.stdin.close()
+            if b.wait() != 0:
+                raise OSError("encoder")
+        except OSError:
+            b.wait()
+            said.seek(0)
+            err = said.read().decode("utf8", "ignore").strip().splitlines()
+            raise RuntimeError(_tr("{0} failed: {1}", what, err[-1] if err else _tr("ffmpeg gave no reason"))) from None
+        finally:
+            for q in (a, b):
+                if q.poll() is None:
+                    q.kill()
+                q.wait()
+            a.stdout.close()
     return out_path
 
 
-def render_intro(match: Match, out_path: str) -> str:
-    """The title card, drawn by the same renderer the preview uses, frame by frame."""
+def render_intro(match: Match, out_path: str, card=None, back=None, post=None) -> str:
+    """The title card, drawn by the same renderer the preview uses, frame by frame. Or the card that introduces a
+    stage, over a picture from it."""
+    card = card or match.intro
     from .intro_card import render
     from .overlay import qimage_to_rgb
 
     w, h, fps = spec_for(match)
-    secs = max(0.5, float(match.intro.seconds or 4.0))
+    secs = max(0.5, float(card.seconds or 4.0))
     total = max(1, int(round(secs * fps)))
 
     cmd = [ffmpeg_exe(), "-y", "-v", "error", "-f", "rawvideo", "-pix_fmt", "rgb24",
@@ -194,8 +233,8 @@ def render_intro(match: Match, out_path: str) -> str:
     proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stderr=subprocess.PIPE, **_popen_kwargs())
     try:
         for k in range(total):
-            frame = render(match.intro, w, h, k / max(1, total - 1))
-            proc.stdin.write(qimage_to_rgb(frame).tobytes())
+            rgb = qimage_to_rgb(render(card, w, h, k / max(1, total - 1), back=back))
+            proc.stdin.write((post(rgb, k / fps) if post else rgb).tobytes())
         proc.stdin.close()
         err = proc.stderr.read().decode("utf8", "ignore")
         if proc.wait() != 0:
@@ -331,6 +370,73 @@ def add_bed(video: str, match: Match, out_path: str) -> str:
     return out_path
 
 
+class Joiner:
+    """Works out, for each part of the film, what its transitions do to its pictures and its sound."""
+
+    def __init__(self, match: Match):
+        from .match_preview import Preview, Timeline, forget
+        forget()
+        self.m = match
+        self.w, self.h, _fps = spec_for(match)
+        self.upright = getattr(match.export, "aspect", "") == "9:16"
+        self.tl = Timeline(match)
+        self.pv = Preview(match, height=self.h if not self.upright else 1080)
+
+    def close(self):
+        self.pv.close()
+
+    def _shape(self, frame, w, h):
+        from .match_preview import fitted
+        if self.upright and frame.shape[1] > frame.shape[0]:
+            return vertical.to_vertical(frame, w, h)
+        return fitted(frame, w, h)
+
+    def _part(self, i: int, last: bool):
+        """A neighbour's first or last picture (RGB), in the film's shape."""
+        s = self.tl.slots[i]
+        if s.kind == KIND_CLIP and self.upright:                   # a clip is fitted, not laid over a blur
+            from .match_preview import fitted
+            got = self.pv.edge(self.tl, i, last, self.w, self.h, fitted)
+        else:
+            got = self.pv.edge(self.tl, i, last, self.w, self.h, self._shape)
+        return None if got is None else np.ascontiguousarray(got[:, :, ::-1])
+
+    def post(self, i: int):
+        """What is done to the pictures of part i, or None when it has no transition."""
+        tl, s = self.tl, self.tl.slots[i]
+        tail = tl.close_s if i == len(tl.slots) - 1 else tl.slots[i + 1].half if tl.slots[i + 1].join is not None else 0.0
+        if s.join is None and tail <= 0:
+            return None
+        others = {}
+
+        def run(rgb, t):
+            said = tl.mixing(i, min(t, s.length - 1e-3))
+            if said is None:
+                return rgb
+            j, k, side = said
+            if side not in others:
+                there = 0 <= i + side < len(tl.slots)
+                got = self._part(i + side, side < 0) if there else None
+                others[side] = got if got is not None else transitions.solid(self.w, self.h, "#000000" if not there else j.color)
+            o = others[side]
+            if o.shape != rgb.shape:
+                o = others[side] = self._shape(o, rgb.shape[1], rgb.shape[0])
+            return transitions.mix(o, rgb, j, k) if side < 0 else transitions.mix(rgb, o, j, k)
+        return run
+
+    def fades(self, i: int) -> str:
+        """The same for its sound, as ffmpeg filters."""
+        tl, s, out = self.tl, self.tl.slots[i], []
+        if s.join is not None and s.join.sound:
+            out.append(f"afade=t=in:st=0:d={s.half:.3f}")
+        last = i == len(tl.slots) - 1
+        j = self.m.closing if last else tl.slots[i + 1].join
+        d = tl.close_s if last else tl.slots[i + 1].half
+        if j is not None and j.on() and j.sound and d > 0:
+            out.append(f"afade=t=out:st={max(0.0, s.length - d):.3f}:d={d:.3f}")
+        return ",".join(out)
+
+
 def export_match(match: Match, out_path: str,
                  progress: Optional[Callable[[float, str], None]] = None,
                  cancel: Optional[Callable[[], bool]] = None) -> str:
@@ -347,7 +453,9 @@ def export_match(match: Match, out_path: str,
 
     tmp = tempfile.mkdtemp(prefix="ipsc-match-")
     parts: List[str] = []
-    steps = len(entries) + (1 if match.intro.enabled else 0) + 1
+    joiner = Joiner(match)
+    slots = joiner.tl.slots
+    steps = len(slots) + 1
     done = 0
 
     def step(frac: float, msg: str):
@@ -355,22 +463,25 @@ def export_match(match: Match, out_path: str,
             progress(min(0.99, (done + frac) / steps), msg)
 
     try:
-        if match.intro.enabled:
-            step(0.0, _tr("Making the title card"))
-            parts.append(render_intro(match, os.path.join(tmp, "000-intro.mp4")))
-            done += 1
-        for i, e in enumerate(entries):
+        for i, s in enumerate(slots):
             if cancel and cancel():
                 raise RuntimeError(_tr("Export cancelled"))
-            name = e.display()
-            out = os.path.join(tmp, f"{i + 1:03d}.mp4")
-            if e.kind == KIND_STAGE:
+            e, out = s.entry, os.path.join(tmp, f"{i:03d}.mp4")
+            post, fades = joiner.post(i), joiner.fades(i)
+            if s.kind == "intro":
+                step(0.0, _tr("Making the title card"))
+                render_intro(match, out, post=post)
+            elif s.kind == "card":
+                step(0.0, _tr("Making the card for {0}", s.owner.display()))
+                render_intro(match, out, joiner.pv.card(s.owner), joiner.pv.behind(s.owner), post)
+            elif e.kind == KIND_STAGE:
+                name = e.display()
                 step(0.0, _tr("Rendering {0}", name))
                 render_stage(e, match, out, progress=lambda f, m, _n=name: step(f, f"{_n}: {m}"),
-                             cancel=cancel)
+                             cancel=cancel, post=post, fades=fades)
             else:
-                step(0.0, _tr("Preparing {0}", name))
-                render_clip(e, match, out)
+                step(0.0, _tr("Preparing {0}", e.display()))
+                render_clip(e, match, out, post, fades)
             parts.append(out)
             done += 1
         step(0.0, _tr("Joining everything together"))
@@ -391,4 +502,5 @@ def export_match(match: Match, out_path: str,
             progress(1.0, _tr("Done"))
         return out_path
     finally:
+        joiner.close()
         shutil.rmtree(tmp, ignore_errors=True)

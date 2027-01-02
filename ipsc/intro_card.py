@@ -18,6 +18,7 @@ import math
 import os
 from typing import Optional, Tuple
 
+import cv2
 import numpy as np
 from PySide6.QtCore import QPointF, QRectF, Qt
 from PySide6.QtGui import QColor, QFont, QImage, QPainter, QPixmap
@@ -159,15 +160,24 @@ def _get(intro, name, default):
     return default if v is None else v
 
 
-def render(intro, w: int, h: int, prog: float = 1.0, style=None) -> QImage:
-    """One frame of the title card. `prog` runs 0 to 1 across its whole time on screen."""
+def _from_film(frame: np.ndarray) -> QImage:
+    """A picture out of the film, soft enough to read words on."""
+    k = 480.0 / max(1, frame.shape[1])
+    small = cv2.resize(frame, (480, max(2, int(frame.shape[0] * k))), interpolation=cv2.INTER_AREA)
+    small = cv2.GaussianBlur(small, (0, 0), 5)[:, :, ::-1].copy()
+    return QImage(small.data, small.shape[1], small.shape[0], small.strides[0], QImage.Format_RGB888).copy()
+
+
+def render(intro, w: int, h: int, prog: float = 1.0, style=None, back: Optional[np.ndarray] = None) -> QImage:
+    """One frame of a card. `prog` runs 0 to 1 across its whole time on screen. `back` (BGR) is a picture from the film
+    to put behind the words instead of the card's own."""
     if style is None:
         from .overlay import Style
         from .theme import default_theme
         style = Style(default_theme(), {})
     from .overlay import draw_text
 
-    s = w / 1920.0
+    s = w / 1920.0 if w >= h else w / 1250.0         # upright: the words may take more of the width
     img = QImage(w, h, QImage.Format.Format_RGB888)
     img.fill(QColor(8, 11, 15))
     p = QPainter(img)
@@ -175,9 +185,9 @@ def render(intro, w: int, h: int, prog: float = 1.0, style=None) -> QImage:
     p.setRenderHint(QPainter.SmoothPixmapTransform)
 
     # --- the picture ---------------------------------------------------
-    path = _get(intro, "image", "")
-    if path and os.path.exists(path):
-        src = QImage(path)
+    path = _get(intro, "image", "") if _get(intro, "image_from", "") != "none" else ""
+    if back is not None or path and os.path.exists(path):
+        src = _from_film(back) if back is not None else QImage(path)
         if not src.isNull():
             fit = _get(intro, "image_fit", "cover")
             kind = _get(intro, "image_anim", "none")
@@ -306,8 +316,8 @@ def _logos(p: QPainter, intro, w: int, h: int, prog: float):
     p.restore()
 
 
-def render_bgr(intro, w: int, h: int, prog: float = 1.0, style=None) -> np.ndarray:
+def render_bgr(intro, w: int, h: int, prog: float = 1.0, style=None, back=None) -> np.ndarray:
     """The same frame as a BGR array, for the preview and for piping to ffmpeg."""
-    img = render(intro, w, h, prog, style)
+    img = render(intro, w, h, prog, style, back)
     a = np.frombuffer(img.constBits(), np.uint8).reshape(img.height(), img.bytesPerLine())
     return a[:, :img.width() * 3].reshape(img.height(), img.width(), 3)[:, :, ::-1].copy()

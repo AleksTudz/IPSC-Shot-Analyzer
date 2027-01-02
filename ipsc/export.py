@@ -110,7 +110,8 @@ def playable(path: str) -> None:
 
 def export_video(project: Project, out_path: str, progress: Optional[Callable[[float, str], None]] = None,
                  cancel: Optional[Callable[[], bool]] = None, force_audio: bool = False,
-                 force_fps: float = 0.0, allow_gpu: bool = True):
+                 force_fps: float = 0.0, allow_gpu: bool = True,
+                 post: Optional[Callable[[np.ndarray, float], np.ndarray]] = None):
     """Render one stage.
 
     force_audio adds a silent track when the video has none. Joining a match copies streams rather
@@ -124,6 +125,9 @@ def export_video(project: Project, out_path: str, progress: Optional[Callable[[f
 
     allow_gpu=False keeps to the processor whatever the setting says. A match needs it: its parts
     are joined by copying, so they must all come from the same encoder.
+
+    post is given every finished picture (RGB) and its time from the start, and returns what is to be written. It is how
+    a match lays a transition over the ends of a stage without compressing it twice.
     """
     applog.step("export start", out=os.path.basename(out_path),
                 mode=getattr(project.export, "size_mode", "?"),
@@ -207,7 +211,7 @@ def export_video(project: Project, out_path: str, progress: Optional[Callable[[f
     tail += ["-movflags", "+faststart", out_path]
     for n_way, way in enumerate(ways):
         try:
-            _render(cmd + way + tail, comp, tracks, start, end_action, fps, total, vert, out_path, progress, cancel)
+            _render(cmd + way + tail, comp, tracks, start, end_action, fps, total, vert, out_path, progress, cancel, post)
             playable(out_path)
             break
         except (EncoderFailed, UnplayableFile) as e:
@@ -237,7 +241,7 @@ def _retro_sound(project, start, end_action, end_all) -> str:
     return path
 
 
-def _render(cmd, comp, tracks, start, end_action, fps, total, vert, out_path, progress, cancel):
+def _render(cmd, comp, tracks, start, end_action, fps, total, vert, out_path, progress, cancel, post=None):
     """Draw every frame and hand it to ffmpeg.
 
     Reading, drawing and writing each have a thread, so a frame is being read while the last one is
@@ -274,6 +278,7 @@ def _render(cmd, comp, tracks, start, end_action, fps, total, vert, out_path, pr
                 stop.set()
 
         def write():
+            n = 0
             try:
                 while not stop.is_set():
                     try:
@@ -285,6 +290,9 @@ def _render(cmd, comp, tracks, start, end_action, fps, total, vert, out_path, pr
                     rgb = qimage_to_rgb(img)
                     if vert:
                         rgb = vertical.to_vertical(rgb)
+                    if post is not None:
+                        rgb = post(rgb, n / fps)
+                    n += 1
                     proc.stdin.write(memoryview(np.ascontiguousarray(rgb)))
             except OSError:
                 trouble.append(EncoderFailed(_tr("ffmpeg stopped")))

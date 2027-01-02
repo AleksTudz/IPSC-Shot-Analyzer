@@ -104,6 +104,11 @@ class Element:
         return base
 
 
+def make_element(d: dict) -> Element:
+    """From a file, which may have been written by a newer version or by hand."""
+    return Element(**{k: v for k, v in d.items() if k in Element.__dataclass_fields__})
+
+
 @dataclass
 class EndScreen:
     target: str = "auto"
@@ -113,7 +118,13 @@ class EndScreen:
     rows: List[str] = field(default_factory=list)    # empty = chosen by sport
     show_logo: bool = True
     show_sponsors: bool = True
-    background: str = "grid"       # grid / blur / solid
+    background: str = "grid"       # grid / blur / solid / image / video
+    # card: the app's result card. free: its pieces, and whatever else, where you put them. image: only a picture of your
+    # own. none: no result screen at all, the film ends with the run.
+    mode: str = "card"
+    image: str = ""                # asset id, for background "image" and for the mode of that name
+    image_fit: str = "cover"       # cover / contain / stretch
+    elements: List["Element"] = field(default_factory=list)      # for "free"
 
 
 @dataclass
@@ -152,8 +163,10 @@ class Theme:
     @staticmethod
     def from_dict(d: dict) -> "Theme":
         d = copy.deepcopy(d or {})
-        els = [Element(**e) for e in d.pop("elements", [])]
-        end = EndScreen(**d.pop("end", {}))
+        els = [make_element(e) for e in d.pop("elements", [])]
+        e = d.pop("end", None) or {}
+        e["elements"] = [make_element(q) for q in e.get("elements") or []]
+        end = EndScreen(**{k: v for k, v in e.items() if k in EndScreen.__dataclass_fields__})
         colors = dict(DEFAULT_COLORS)
         colors.update(d.pop("colors", {}))
         known = {k: v for k, v in d.items() if k in Theme.__dataclass_fields__}

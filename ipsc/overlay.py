@@ -2307,7 +2307,7 @@ class Composer:
         a_start, a_end = self.auto_range()
         start = a_start if ex.trim_in is None else max(lo, min(hi - 0.2, ex.trim_in))
         end = a_end if ex.trim_out is None else max(start + 0.2, min(hi, ex.trim_out))
-        return start, end, end + ex.end_total()
+        return start, end, end + (0.0 if self.pr.theme.end.mode == "none" else ex.end_total())
 
     def src_time(self, i: int, tau: float) -> float:
         return (self.pr.tracks[i].beep_time or 0.0) + tau

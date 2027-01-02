@@ -16,7 +16,7 @@ from __future__ import annotations
 from typing import List, Optional
 
 from PySide6.QtCore import QPointF, QRectF, Qt, Signal
-from PySide6.QtGui import QColor, QFont, QLinearGradient, QPainter, QPen
+from PySide6.QtGui import QColor, QFont, QLinearGradient, QPainter, QPen, QPolygonF
 from PySide6.QtWidgets import QWidget
 
 from ..i18n import tr as _tr
@@ -35,8 +35,8 @@ WAVE = QColor(96, 196, 150)
 WAVE_DIM = QColor(96, 196, 150, 90)
 AUDIO_BG = QColor(30, 40, 44)
 
-COL = {KIND_STAGE: QColor(58, 94, 140), KIND_CLIP: QColor(126, 92, 46), "intro": QColor(78, 66, 110)}
-EDGE = {KIND_STAGE: QColor(120, 176, 232), KIND_CLIP: QColor(226, 170, 80), "intro": QColor(160, 140, 220)}
+COL = {KIND_STAGE: QColor(58, 94, 140), KIND_CLIP: QColor(126, 92, 46), "intro": QColor(78, 66, 110), "card": QColor(70, 84, 74)}
+EDGE = {KIND_STAGE: QColor(120, 176, 232), KIND_CLIP: QColor(226, 170, 80), "intro": QColor(160, 140, 220), "card": QColor(130, 190, 140)}
 
 
 class TimelineWidget(QWidget):
@@ -175,6 +175,16 @@ class TimelineWidget(QWidget):
                 p.setPen(QColor(210, 220, 232, 200))
                 p.drawText(box.adjusted(7, box.height() / 2, -7, -4),
                            Qt.AlignLeft | Qt.AlignVCenter, f"{s.length:.1f} s")
+
+        p.setPen(Qt.NoPen)                          # the transitions, as long as they are, over the cuts
+        for i, s in enumerate(self.tl.slots):
+            if s.join is not None:
+                x0, x1 = self._x(s.start - (s.half if i else 0.0)), self._x(s.start + s.half)
+                mid, w = (x0 + x1) / 2, max(9.0, x1 - x0)
+                top, low = r.bottom() - 11, r.bottom() - 1
+                p.setBrush(QColor(250, 220, 120, 235))
+                p.drawPolygon(QPolygonF([QPointF(mid - w / 2, top), QPointF(mid + w / 2, low), QPointF(mid + w / 2, top),
+                                         QPointF(mid - w / 2, low)]))
 
         self._audio_lane(p)
 
@@ -363,9 +373,9 @@ class TimelineWidget(QWidget):
             self.scrubbed.emit(self.playhead)
             self.update()
             return
-        if s.entry is not None and self.m:
+        if (s.entry or s.owner) is not None and self.m:
             try:
-                self._sel = self.m.entries.index(s.entry)
+                self._sel = self.m.entries.index(s.entry or s.owner)
                 self.picked.emit(self._sel)
             except ValueError:
                 pass
@@ -458,8 +468,7 @@ class TimelineWidget(QWidget):
             return
         order = [s.entry for s in self.tl.slots if s.entry is not None]
         here = order.index(slot.entry)
-        offset = 1 if self.tl.slots and self.tl.slots[0].entry is None else 0
-        want = max(0, drop - offset)
+        want = sum(1 for s in self.tl.slots[:drop] if s.entry is not None)      # cards aren't entries of their own
         if want > here:
             want -= 1
         if want == here:

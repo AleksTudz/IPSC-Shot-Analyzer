@@ -25,9 +25,11 @@ from dataclasses import asdict, dataclass, field
 from typing import Dict, List, Optional
 
 from . import applog
-from .i18n import tr as _tr
+from .i18n import tr as _tr, vt
 from .autosave import atomic_write
 from .models import ExportSettings, export_settings
+from . import transitions
+from .transitions import Join
 
 TEXT_POS = ("top", "center", "bottom")
 TEXT_ALIGN = ("left", "center", "right")
@@ -61,6 +63,10 @@ class Entry:
     trim_in: float = 0.0      # seconds to drop from the start (clips only; a stage trims its own)
     trim_out: float = 0.0     # where to stop, in seconds from the clip's start; 0 = run to the end
     gain: float = 1.0         # this entry's own sound: 1 as recorded, 0 silent, above 1 louder
+    join: Join = field(default_factory=Join)            # how it takes over from what comes before
+    card: "Intro" = field(default_factory=lambda: stage_card())        # introduces it, when switched on
+    card_join: Join = field(default_factory=lambda: Join(kind="fade", ms=500))      # from the card into it
+    result: str = ""          # the result screen: "" as the stage has it, or "none"
 
     def span(self) -> tuple:
         """(start, length) for ffmpeg, or (start, None) when it runs to the end."""
@@ -125,12 +131,19 @@ class Intro:
     image_dim: float = 0.45
     # Sponsors and the like: a row of logos along the card, laid out for you rather than
     # placed one by one. Kept separate from `image`, which is the picture behind everything.
+    image_from: str = ""       # "first": the first picture of what it introduces, blurred, instead of `image`
     logos: List[str] = field(default_factory=list)
     logo_h: float = 0.11       # each logo's height, as a fraction of the card
     logo_y: float = 0.86       # where the row sits, as a fraction of the card
     logo_gap: float = 0.025    # space between them, as a fraction of the width
     logo_band: bool = True     # a dark strip behind the row, so pale logos still read
     logo_anim: str = "fade"    # see ipsc/intro_card.TEXT_ANIMS    # how far the picture is darkened so the words read
+
+
+def stage_card() -> Intro:
+    """What introduces a stage, until it is changed: its number, its name, over its own first picture."""
+    return Intro(title="{stage}", subtitle="{name}", seconds=2.5, in_ms=400, out_ms=400, text_anim="slide_up", anim_ms=450,
+                 image_from="first", image_dim=0.55)
 
 
 @dataclass
@@ -170,6 +183,7 @@ class Match:
     intro: Intro = field(default_factory=Intro)
     audio: Audio = field(default_factory=Audio)
     export: ExportSettings = field(default_factory=ExportSettings)
+    closing: Join = field(default_factory=Join)      # how the film ends
     history: str = ""         # undo steps since the last deliberate save
     base_dir: str = ""        # where the match file lives; not saved, set on load
 
@@ -244,7 +258,15 @@ class Match:
                                    caption=bool(ed.get("caption", False)),
                                    trim_in=float(ed.get("trim_in", 0.0) or 0.0),
                                    trim_out=float(ed.get("trim_out", 0.0) or 0.0),
-                                   gain=float(ed.get("gain", 1.0) if ed.get("gain") is not None else 1.0)))
+                                   gain=float(ed.get("gain", 1.0) if ed.get("gain") is not None else 1.0),
+                                   join=transitions.from_dict(ed.get("join")),
+                                   result="none" if ed.get("result") == "none" else ""))
+            e = m.entries[-1]
+            if ed.get("card"):
+                e.card = Intro(**{k: v for k, v in ed["card"].items() if k in Intro.__annotations__})
+            if ed.get("card_join"):
+                e.card_join = transitions.from_dict(ed["card_join"])
+        m.closing = transitions.from_dict(d.get("closing"))
         # Matches saved before stages carried their number get it now, by reading the stage
         # files themselves - a few small JSON reads, and the alternative is a list of names
         # with no numbers in it until every stage is re-added by hand.
@@ -282,6 +304,22 @@ class Match:
     def load(path: str) -> "Match":
         with open(path, encoding="utf-8") as f:
             return Match.from_json(f.read(), os.path.dirname(os.path.abspath(path)))
+
+
+def card_words(text: str, entry: Entry, match: Match, project=None) -> str:
+    """A card's text with what it stands for filled in. What isn't known is left out."""
+    if "{" not in (text or ""):
+        return text or ""
+    sh = project.tracks[0].shooter if project is not None and project.tracks else None
+    name = (project.stage_name if project is not None else "") or entry.title or entry.label
+    num = (project.stage_no if project is not None else "") or entry.number
+    said = {"stage": vt("STAGE {0}", num) if num else name, "number": num, "name": name if num else "",
+            "match": match.name, "club": match.club, "date": match.date,
+            "rounds": str(project.min_shots) if project is not None and project.min_shots else "",
+            "shooter": sh.name() if sh is not None else "", "division": sh.discipline if sh is not None else ""}
+    for k, v in said.items():
+        text = text.replace("{" + k + "}", str(v or ""))
+    return text.strip(" ·-–,")
 
 
 def _stage_number(path: str) -> str:
