@@ -23,7 +23,7 @@ In English, Swedish, German, Italian, French and Spanish.
 ![python](https://img.shields.io/badge/python-3.15-blue)
 ![platform](https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-lightgrey)
 
-The app is free, and stays free. If it has helped you and you want to support the work on it, you can
+The app is free. If it has helped you and you want to support the work on it, you can
 [buy me a coffee](https://buymeacoffee.com/alekstudz).
 
 ## What's new in 1.55.2
