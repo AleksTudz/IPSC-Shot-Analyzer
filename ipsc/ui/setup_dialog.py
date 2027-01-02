@@ -102,6 +102,14 @@ class ShooterForm(QGroupBox):
         lay.addRow(_tr("Name on screen"), self.display)
         self.club = QLineEdit(sh.club)
         lay.addRow(_tr("Club"), self.club)
+        self._used, self._kind_was = {}, "Handgun"
+        self.kind = QComboBox()                    # IPSC only: what the divisions below are for
+        for k_, lab in scoring.DISCIPLINE_LABELS.items():
+            self.kind.addItem(_tr(lab), k_)
+        self.kind.setToolTip(_tr("The list of divisions only has those that belong to it."))
+        self.kind.activated.connect(self._kind_chosen)
+        lay.addRow(_tr("Discipline"), self.kind)
+        self.kind_label = lay.labelForField(self.kind)
         self.disc = QComboBox()
         self.disc.setEditable(True)
         lay.addRow(_tr("Division"), self.disc)
@@ -252,7 +260,7 @@ class ShooterForm(QGroupBox):
         self._display_touched = bool(prof.display_name)
         sport = self.dlg.sport.currentText()
         if sport in prof.divisions:
-            self.disc.setCurrentText(prof.divisions[sport])
+            self._set_division(sport, prof.divisions[sport])
         self.cls.setCurrentText(prof.classifications.get(sport, ""))
         self.pf.setCurrentText(tmp.power_factor)
         self.dlg.refresh_assets()
@@ -320,7 +328,9 @@ class ShooterForm(QGroupBox):
         if not self._display_touched:
             self._auto_name()
         if row.division:
-            self.disc.setCurrentText(row.division)
+            self._set_division("IPSC", scoring.from_results(row.division, [r.division for r in rows or ()],
+                                                            self.kind.currentData())
+                               if self.dlg.sport.currentText() == "IPSC" else row.division)
         if row.power_factor:
             self.pf.setCurrentText(row.power_factor)
         if row.points is not None:
@@ -367,14 +377,36 @@ class ShooterForm(QGroupBox):
         self.dlg.refresh_saved()
 
     # -- sport-dependent fields --------------------------------------------------
+    def _set_division(self, sport: str, division: str):
+        """Fill in a division, with the list (and for IPSC the discipline) that it belongs to."""
+        ipsc = sport == "IPSC"
+        self.kind.setVisible(ipsc)
+        self.kind_label.setVisible(ipsc)
+        if ipsc:
+            name = scoring.discipline_of(division)
+            if name:
+                self.kind.setCurrentIndex(self.kind.findData(name))
+        self._kind_was = self.kind.currentData()
+        self.disc.clear()
+        self.disc.addItems(scoring.IPSC_DISCIPLINES[self._kind_was] if ipsc else scoring.DIVISIONS.get(sport, []))
+        self.disc.setCurrentText(division)
+
+    def _kind_chosen(self, *_):
+        """Another discipline: the division last used in it, else the one of the same kind, else the first."""
+        new, was = self.kind.currentData(), self.disc.currentText()
+        if new == self._kind_was:
+            return
+        self._used[self._kind_was] = was
+        saved = self.profile.by_discipline if self.profile else {}
+        self._set_division("IPSC", self._used.get(new) or saved.get(new) or scoring.same_in(new, was)
+                           or scoring.IPSC_DISCIPLINES[new][0])
+
     def set_sport(self, sport: str):
         sh = self.track.shooter
         cur = self.disc.currentText() or sh.discipline
         if self.profile and sport in self.profile.divisions:
             cur = self.profile.divisions[sport]
-        self.disc.clear()
-        self.disc.addItems(scoring.DIVISIONS.get(sport, []))
-        self.disc.setCurrentText(cur)
+        self._set_division(sport, cur)
         cur = self.cls.currentText() or sh.classification
         if self.profile and sport in self.profile.classifications:
             cur = self.profile.classifications[sport]

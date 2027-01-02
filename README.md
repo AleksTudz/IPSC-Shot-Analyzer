@@ -27,8 +27,10 @@ The app is free. If it has helped you and you want to support the work on it:
 
 <a href="https://buymeacoffee.com/alekstudz"><img src="https://img.buymeacoffee.com/button-api/?text=Buy%20me%20a%20coffee&amp;emoji=&amp;slug=alekstudz&amp;button_colour=FFDD00&amp;font_colour=000000&amp;font_family=Poppins&amp;outline_colour=000000&amp;coffee_colour=ffffff" height="50" alt="Buy me a coffee"></a>
 
-## What's new in 1.55.2
+## What's new in 1.56.0
 
+* **Choose the IPSC discipline** (handgun, PCC, rifle, shotgun, mini rifle, .22LR or Action Air) and only its divisions are listed. See
+  [Sports, scoring and metrics](#sports-scoring-and-metrics).
 * **A log that says what went wrong**: major things always, everything in verbose. See [When something fails](#when-something-fails).
 * **Steel targets**: press *Steel* for a hit on steel, or say that it was a popper, steel plate or paper, let the app see steel fall in head camera videos, and enter how
   many of the alphas were on steel. See [Steel](#steel).
@@ -1110,6 +1112,9 @@ camera shake, fake bangs while the gun is still or swinging).
 
 Choose the sport in **Stage setup**. It sets the score fields, divisions, classes, the end-screen numbers and the
 default target.
+* For IPSC you also choose the **discipline**: handgun, PCC, rifle, shotgun, mini rifle, .22LR handgun, or Action Air handgun, rifle
+  and PCC. Only its divisions are listed, as they are on ipsc.org, and you can still type one of your own. A saved shooter remembers
+  one division for each discipline.
 * **IPSC, USPSA, SRA** (hit factor): A, C, D, Mike, No-shoot, Procedural and Major/Minor. Points can be calculated
   automatically: A 5, C 4/3, D 2/1, and −10 per Mike, No-shoot or Procedural. Hit factor = points / time.
 * **IDPA** (time plus): −0, −1, −3, misses, PE, HNT, FTDR. Final = raw time + 1 s per point down + 3 s per PE +

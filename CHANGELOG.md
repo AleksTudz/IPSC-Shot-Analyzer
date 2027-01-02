@@ -13,6 +13,21 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ---
 
+## [1.56.0] - 2027-01-02 - Public beta
+
+### Added
+- **Choose the IPSC discipline** in the stage setup: handgun, PCC, rifle, shotgun, mini rifle, .22LR handgun, or Action Air handgun,
+  rifle and PCC. The list of divisions then only has those that belong to it.
+- The divisions that were missing: Rifle Manual Action Contemporary and Bolt, Shotgun Modified and Standard Manual, Mini Rifle Open and
+  Standard, and all of .22LR handgun and Action Air.
+- A saved shooter remembers one division for each discipline, so changing discipline brings back the one you use there.
+
+### Changed
+- Results from Shoot'n Score It get the division of the right discipline, when the other divisions in the match show which one it is. A
+  shotgun match only says "Open".
+
+Stages and shooters saved before this keep the division they have.
+
 ## [1.55.2] - 2027-01-02 - Public beta
 
 ### Added

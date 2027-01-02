@@ -18,10 +18,31 @@ SPORTS = ["IPSC", "USPSA", "IDPA", "SRA", "DMR"]
 HIT_FACTOR_SPORTS = {"IPSC", "USPSA", "SRA"}
 POINTS_SPORTS = {"DMR"}          # highest score wins, and it is points, not a hit factor
 
+# IPSC's disciplines and their divisions, as listed on ipsc.org. Handgun divisions go by their own name, and the
+# others say which discipline they are, since "Open" on a result card would otherwise mean a pistol.
+IPSC_DISCIPLINES = {
+    "Handgun": ["Open", "Standard", "Optics", "Production", "Production Optics", "Classic", "Revolver"],
+    "PCC": ["PCC Optics", "PCC Iron"],
+    "Rifle": ["Rifle Semi-Auto Open", "Rifle Semi-Auto Standard", "Rifle Manual Action Contemporary",
+              "Rifle Manual Action Bolt"],
+    "Shotgun": ["Shotgun Open", "Shotgun Modified", "Shotgun Standard", "Shotgun Standard Manual"],
+    "Mini Rifle": ["Mini Rifle Open", "Mini Rifle Standard"],
+    ".22LR Handgun": [".22LR Open", ".22LR Standard", ".22LR Classic"],
+    "Action Air Handgun": ["AA Handgun Open", "AA Handgun Standard", "AA Handgun Classic", "AA Handgun Production",
+                           "AA Handgun Production Optics"],
+    "Action Air Rifle": ["AA Rifle Semi-Auto Open", "AA Rifle Semi-Auto Standard"],
+    "Action Air PCC": ["AA PCC Optics", "AA PCC Iron"],
+}
+_IN_FRONT = {"Handgun": "", "PCC": "PCC ", "Rifle": "Rifle ", "Shotgun": "Shotgun ", "Mini Rifle": "Mini Rifle ",
+             ".22LR Handgun": ".22LR ", "Action Air Handgun": "AA Handgun ", "Action Air Rifle": "AA Rifle ",
+             "Action Air PCC": "AA PCC "}
+DISCIPLINE_LABELS = {"Handgun": N_("Handgun"), "PCC": N_("PCC"), "Rifle": N_("Rifle"), "Shotgun": N_("Shotgun"),
+                     "Mini Rifle": N_("Mini Rifle"), ".22LR Handgun": N_(".22LR Handgun"),
+                     "Action Air Handgun": N_("Action Air Handgun"), "Action Air Rifle": N_("Action Air Rifle"),
+                     "Action Air PCC": N_("Action Air PCC")}
+
 DIVISIONS = {
-    "IPSC": ["Open", "Standard", "Optics", "Production", "Production Optics", "Classic", "Revolver",
-             "PCC Optics", "PCC Iron", "Mini Rifle", "Rifle Semi-Auto Open", "Rifle Semi-Auto Standard",
-             "Shotgun Standard", "Shotgun Open"],
+    "IPSC": [d for ds in IPSC_DISCIPLINES.values() for d in ds],
     "USPSA": ["Open", "Limited", "Limited Optics", "Carry Optics", "Production", "Single Stack", "Revolver",
               "PCC", "Limited 10"],
     "IDPA": ["SSP", "ESP", "CDP", "CCP", "REV", "BUG", "CO", "PCC", "Limited", "Optics"],
@@ -57,6 +78,57 @@ CATEGORIES = {
 # what results print in the Cat column
 CAT_SHORT = {"Lady": "L", "Junior": "J", "Senior": "S", "Super Senior": "SS",
              "Distinguished Senior": "DS", "Military": "MIL", "Law Enforcement": "LEO"}
+
+
+def _plain(text: str) -> str:
+    """Only the letters and digits, so "Semi Auto Open Division" and "Semi-Auto Open" are the same."""
+    return "".join(c for c in (text or "").casefold().replace("division", "") if c.isalnum())
+
+
+def _short(discipline: str) -> Dict[str, str]:
+    """A discipline's divisions by what they are called within it: "open" -> "Shotgun Open"."""
+    front = _IN_FRONT[discipline]
+    return {_plain(d[len(front):]): d for d in IPSC_DISCIPLINES[discipline]}
+
+
+def discipline_of(division: str) -> str:
+    """The IPSC discipline a division belongs to, or "" when the text doesn't say."""
+    t = _plain(division)
+    for name, ds in IPSC_DISCIPLINES.items():
+        if t in {_plain(d) for d in ds}:
+            return name
+    if not t:
+        return ""
+    # written by hand, or "Mini Rifle" on its own from before there were two: the longest name it starts with
+    for name in sorted((n for n in _IN_FRONT if _IN_FRONT[n]), key=lambda n: -len(_IN_FRONT[n])):
+        if t.startswith(_plain(_IN_FRONT[name])):
+            return name
+    return ""
+
+
+def same_in(discipline: str, division: str) -> str:
+    """The division of the same kind in another discipline (Standard -> Shotgun Standard), or ""."""
+    was = discipline_of(division)
+    t = _plain(division)
+    if was and t in {_plain(d) for d in IPSC_DISCIPLINES[was]}:
+        t = t[len(_plain(_IN_FRONT[was])):]
+    return _short(discipline).get(t, "")
+
+
+def from_results(division: str, others=(), current: str = "Handgun") -> str:
+    """A division as a match's results write it, as the app writes it.
+
+    A shotgun match just says "Open". Which discipline that is shows in the other divisions of the match: only one
+    with a Modified is a shotgun match. When they fit several, it is the one that is already chosen.
+    """
+    if discipline_of(division) not in ("", "Handgun"):
+        return next((d for d in DIVISIONS["IPSC"] if _plain(d) == _plain(division)), division)
+    seen = {_plain(d) for d in [division, *others] if d}
+    fits = [n for n in IPSC_DISCIPLINES if seen <= set(_short(n))]
+    if not fits:
+        return division
+    name = current if current in fits else fits[0]
+    return _short(name)[_plain(division)]
 
 
 def cat_short(name: str) -> str:

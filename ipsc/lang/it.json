@@ -1792,5 +1792,13 @@
 "STEEL": "ACCIAIO",
 "A hit on a popper or a plate. It counts as an alpha.": "Un colpo a segno su un popper o una piastra. Vale come alpha.",
 "The latest warnings and errors in the log are copied too.": "Vengono copiati anche gli ultimi avvisi ed errori del registro.",
-"Help ▸ Check the connection… shows what stops it.": "Aiuto ▸ Controlla la connessione… mostra che cosa la blocca."
+"Help ▸ Check the connection… shows what stops it.": "Aiuto ▸ Controlla la connessione… mostra che cosa la blocca.",
+"Discipline": "Disciplina",
+"The list of divisions only has those that belong to it.": "L'elenco delle divisioni mostra solo quelle che ne fanno parte.",
+"Handgun": "Pistola",
+"Mini Rifle": "Mini Rifle",
+".22LR Handgun": "Pistola .22LR",
+"Action Air Handgun": "Action Air Pistola",
+"Action Air Rifle": "Action Air Fucile",
+"Action Air PCC": "Action Air PCC"
 }

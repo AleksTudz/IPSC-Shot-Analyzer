@@ -11,7 +11,7 @@ from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Dict, List, Optional
 
-from . import applog
+from . import applog, scoring
 from .i18n import tr as _tr
 from .folders import data_dir
 from .models import Shooter
@@ -27,6 +27,7 @@ class Profile:
     display_name: str = ""
     club: str = ""
     divisions: Dict[str, str] = field(default_factory=dict)        # sport -> division
+    by_discipline: Dict[str, str] = field(default_factory=dict)    # IPSC discipline -> division
     classifications: Dict[str, str] = field(default_factory=dict)  # sport -> class
     power_factor: str = "Minor"
     logo_id: str = ""
@@ -47,7 +48,9 @@ class Profile:
 
 
 def profile_from_shooter(sh: Shooter, sport: str) -> Profile:
-    return Profile(first_name=sh.first_name, last_name=sh.last_name,
+    kind = scoring.discipline_of(sh.discipline) if sport == "IPSC" else ""
+    return Profile(by_discipline={kind: sh.discipline} if kind else {},
+                   first_name=sh.first_name, last_name=sh.last_name,
                    display_name=sh.display_name if sh.display_name != sh.auto_display_name() else "",
                    club=sh.club, divisions={sport: sh.discipline}, classifications={sport: sh.classification},
                    power_factor=sh.power_factor, logo_id=sh.logo_id, club_logo_id=sh.club_logo_id,
@@ -108,6 +111,7 @@ class Roster:
         old.first_name, old.last_name = prof.first_name, prof.last_name
         old.display_name, old.club, old.power_factor = prof.display_name, prof.club, prof.power_factor
         old.divisions.update({k: v for k, v in prof.divisions.items() if v})
+        old.by_discipline.update(prof.by_discipline)
         old.classifications.update(prof.classifications)
         old.logo_id, old.club_logo_id, old.sponsor_ids = prof.logo_id, prof.club_logo_id, prof.sponsor_ids
         return old

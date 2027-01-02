@@ -1792,5 +1792,13 @@
 "STEEL": "ACIER",
 "A hit on a popper or a plate. It counts as an alpha.": "Une touche sur un popper ou une plaque. Elle compte comme un alpha.",
 "The latest warnings and errors in the log are copied too.": "Les derniers avertissements et erreurs du journal sont copiés aussi.",
-"Help ▸ Check the connection… shows what stops it.": "Aide ▸ Vérifier la connexion… montre ce qui bloque."
+"Help ▸ Check the connection… shows what stops it.": "Aide ▸ Vérifier la connexion… montre ce qui bloque.",
+"Discipline": "Discipline",
+"The list of divisions only has those that belong to it.": "La liste des divisions ne montre que celles qui en font partie.",
+"Handgun": "Arme de poing",
+"Mini Rifle": "Mini Rifle",
+".22LR Handgun": "Arme de poing .22LR",
+"Action Air Handgun": "Action Air Arme de poing",
+"Action Air Rifle": "Action Air Carabine",
+"Action Air PCC": "Action Air PCC"
 }
