@@ -182,55 +182,58 @@ def watch_window(app) -> None:
     _standstill(app)
 
 
+_mark = None                            # held open, and locked, for as long as the app runs
+
+
+def _locked(fh) -> bool:
+    """Take the file for this process alone. The system lets go of it however the process ends, which is the point."""
+    try:
+        if os.name == "nt":
+            import msvcrt
+            fh.seek(4096)                               # beyond the text, so that it can still be read
+            msvcrt.locking(fh.fileno(), msvcrt.LK_NBLCK, 1)
+        else:
+            import fcntl
+            fcntl.flock(fh, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        return True
+    except OSError:
+        return False
+
+
 def _last_time() -> None:
     """Whether the app was ended properly the last time. A crash in a library takes Python with it, and leaves only this."""
+    global _mark
     import faulthandler
     try:
         mark, crash = log_dir() / "running", log_dir() / "crash.txt"
-        if mark.exists():
-            was = mark.read_text(encoding="utf8", errors="replace").strip()
-            if not _alive(was.partition(" ")[0]):
-                _log.error("the app wasn't closed properly the last time (%s). It crashed, was ended, or the computer was turned off",
-                           was.partition(" ")[2])
-                said = crash.read_text(encoding="utf8", errors="replace").strip() if crash.exists() else ""
-                if said:
-                    _log.error("what it was doing then:\n%s", said[-6000:])
-            else:
-                return                                  # open twice: the first one keeps the mark
-        mark.write_text(f"{os.getpid()} {time.strftime('%Y-%m-%d %H:%M')}", encoding="utf8")
-        faulthandler.enable(open(crash, "w", encoding="utf8"), all_threads=True)    # noqa: SIM115 - open as long as the app is
-        atexit.register(_ended, mark)
+        fh = open(mark, "a+b")                          # noqa: SIM115 - open as long as the app is
+        if not _locked(fh):
+            fh.close()
+            return                                      # open twice: the first one keeps the mark
+        fh.seek(0)
+        was = fh.read(200).decode("utf8", "replace").strip("\0 \n")
+        if was:
+            _log.error("the app wasn't closed properly the last time (started %s). It crashed, was ended, or the computer was "
+                       "turned off", was)
+            said = crash.read_text(encoding="utf8", errors="replace").strip() if crash.exists() else ""
+            if said:
+                _log.error("what it was doing then:\n%s", said[-6000:])
+        fh.truncate(0)
+        fh.write(time.strftime("%Y-%m-%d %H:%M").encode())
+        fh.flush()
+        _mark = fh
+        faulthandler.enable(open(crash, "w", encoding="utf8"), all_threads=True)    # noqa: SIM115
+        atexit.register(_ended)
     except Exception:  # noqa: BLE001
-        quiet("crashes can't be kept track of")
+        quiet("crashes can't be kept track of", major=True)
 
 
-def _alive(pid: str) -> bool:
-    if not pid.isdigit() or int(pid) == os.getpid():
-        return False
-    if os.name == "nt":
-        import ctypes
-        k = ctypes.windll.kernel32
-        h = k.OpenProcess(0x1000, False, int(pid))
-        if not h:
-            return False
-        code = ctypes.c_ulong()
-        k.GetExitCodeProcess(h, ctypes.byref(code))
-        k.CloseHandle(h)
-        return code.value == 259
-    try:
-        os.kill(int(pid), 0)
-    except ProcessLookupError:
-        return False
-    except OSError:
-        pass
-    return True
-
-
-def _ended(mark) -> None:
+def _ended() -> None:
     did("closed")
     try:
-        mark.unlink()
-    except OSError:
+        _mark.truncate(0)
+        _mark.flush()
+    except (OSError, ValueError, AttributeError):
         pass
 
 

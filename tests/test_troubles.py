@@ -29,6 +29,16 @@ child("import ctypes\ndef while_exporting():\n    ctypes.string_at(0)\nwhile_exp
 child("pass")
 assert "wasn't closed properly the last time" in log() and "while_exporting" in log(), log()[-1500:]
 n = log().count("properly")
+first = subprocess.Popen([sys.executable, "-c", f"import sys, time; sys.path.insert(0, {ROOT!r})\nfrom ipsc import applog\n"
+                          "applog.setup(False); applog.watch(); print('up', flush=True); time.sleep(60)"], stdout=subprocess.PIPE)
+first.stdout.readline()
+child("pass")
+assert log().count("properly") == n, "open twice is no crash"
+first.kill()
+child("pass")                                           # killed, and not even cleared away by the system yet
+assert log().count("properly") == n + 1, log()[-800:]
+first.wait()
+n += 1
 child("pass")
 assert log().count("properly") == n, "said once"
 child("import threading\ndef job():\n    raise ValueError('lost in a thread')\nt = threading.Thread(target=job); t.start(); t.join()")

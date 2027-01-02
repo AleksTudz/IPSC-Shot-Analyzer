@@ -160,7 +160,7 @@ def selftest() -> int:
     from ipsc import applog
     applog.setup(False)
     applog.watch()
-    check("crashes are kept track of", (applog.log_dir() / "running").exists() and not applog._alive("99999998") and applog._alive(str(os.getppid())))
+    check("crashes are kept track of", applog._mark is not None and (applog.log_dir() / "running").stat().st_size > 0)
     if os.environ.get("IPSC_BLOCKED"):          # the build's firewall test: "no", and then "yes" with a rule in place
         from ipsc import connection
         a = connection.check()
