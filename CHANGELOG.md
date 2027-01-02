@@ -13,6 +13,22 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ---
 
+## [1.57.0] - 2027-01-02 - Public beta
+
+### Added
+- **The discipline can be chosen in every sport**, and only its divisions are listed: USPSA has handgun, PCC, and rifle, shotgun and
+  multigun. IDPA has handgun and PCC. SRA has SRA and TTS. DMR has the groups in its rulebook: Open, 5.56, 7.62, 22LR, Magnum and
+  Service Rifle.
+- New divisions: the six for USPSA multigun, the three for TTS, and DMR's 7.62 SA LPVO and 22LR SA LPVO.
+
+### Changed
+- SRA's divisions are Standard, Open, Military and TST. The list had weapons in it (pistol, rifle, shotgun, sniper), which aren't
+  divisions. Which weapon was used is set on the shots.
+- IDPA no longer lists Limited and Optics, which aren't in its rulebook.
+- When you change sport, a division that the new sport doesn't have isn't kept. Changing back brings it back.
+
+Saved stages and shooters keep the division they have, also one that is no longer listed.
+
 ## [1.56.0] - 2027-01-02 - Public beta
 
 ### Added

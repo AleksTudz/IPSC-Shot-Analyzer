@@ -16,7 +16,11 @@ d.sport.setCurrentText("DMR")
 assert d.dmr_row_w.isVisibleTo(d), "choosing DMR reveals it"
 d.dmr_limit.setValue(30.0)
 d.dmr_factor.setValue(0.8)
-divs = [d.f1.disc.itemText(i) for i in range(d.f1.disc.count())]
+divs = []
+for k in range(d.f1.kind.count()):                          # the divisions are listed a group at a time
+    d.f1.kind.setCurrentIndex(k)
+    d.f1._kind_chosen()
+    divs += [d.f1.disc.itemText(i) for i in range(d.f1.disc.count())]
 for want in ("SA Open", "Bolt Open", "5.56 SA LPVO"):
     assert want in divs, f"{want} must be selectable - it appears in real match results"
 assert any(x.startswith("SR ") for x in divs), "Service Rifle (MIL/LEO) must be selectable"

@@ -18,43 +18,65 @@ SPORTS = ["IPSC", "USPSA", "IDPA", "SRA", "DMR"]
 HIT_FACTOR_SPORTS = {"IPSC", "USPSA", "SRA"}
 POINTS_SPORTS = {"DMR"}          # highest score wins, and it is points, not a hit factor
 
-# IPSC's disciplines and their divisions, as listed on ipsc.org. Handgun divisions go by their own name, and the
-# others say which discipline they are, since "Open" on a result card would otherwise mean a pistol.
-IPSC_DISCIPLINES = {
-    "Handgun": ["Open", "Standard", "Optics", "Production", "Production Optics", "Classic", "Revolver"],
-    "PCC": ["PCC Optics", "PCC Iron"],
-    "Rifle": ["Rifle Semi-Auto Open", "Rifle Semi-Auto Standard", "Rifle Manual Action Contemporary",
-              "Rifle Manual Action Bolt"],
-    "Shotgun": ["Shotgun Open", "Shotgun Modified", "Shotgun Standard", "Shotgun Standard Manual"],
-    "Mini Rifle": ["Mini Rifle Open", "Mini Rifle Standard"],
-    ".22LR Handgun": [".22LR Open", ".22LR Standard", ".22LR Classic"],
-    "Action Air Handgun": ["AA Handgun Open", "AA Handgun Standard", "AA Handgun Classic", "AA Handgun Production",
-                           "AA Handgun Production Optics"],
-    "Action Air Rifle": ["AA Rifle Semi-Auto Open", "AA Rifle Semi-Auto Standard"],
-    "Action Air PCC": ["AA PCC Optics", "AA PCC Iron"],
+# The disciplines of each sport and their divisions, from the sports' own rulebooks. What stands first is what the
+# names begin with. The usual one goes without, and the others say what they are, since "Open" on a result card would
+# otherwise mean a pistol.
+DISCIPLINES = {
+    # ipsc.org
+    "IPSC": {
+        "Handgun": ("", ["Open", "Standard", "Optics", "Production", "Production Optics", "Classic", "Revolver"]),
+        "PCC": ("PCC ", ["PCC Optics", "PCC Iron"]),
+        "Rifle": ("Rifle ", ["Rifle Semi-Auto Open", "Rifle Semi-Auto Standard", "Rifle Manual Action Contemporary",
+                             "Rifle Manual Action Bolt"]),
+        "Shotgun": ("Shotgun ", ["Shotgun Open", "Shotgun Modified", "Shotgun Standard", "Shotgun Standard Manual"]),
+        "Mini Rifle": ("Mini Rifle ", ["Mini Rifle Open", "Mini Rifle Standard"]),
+        ".22LR Handgun": (".22LR ", [".22LR Open", ".22LR Standard", ".22LR Classic"]),
+        "Action Air Handgun": ("AA Handgun ", ["AA Handgun Open", "AA Handgun Standard", "AA Handgun Classic",
+                                               "AA Handgun Production", "AA Handgun Production Optics"]),
+        "Action Air Rifle": ("AA Rifle ", ["AA Rifle Semi-Auto Open", "AA Rifle Semi-Auto Standard"]),
+        "Action Air PCC": ("AA PCC ", ["AA PCC Optics", "AA PCC Iron"]),
+    },
+    # Competition Rules 2026, appendix D1-D9, and Rifle, Shotgun & Multigun Rules 2026, appendix D1-D6
+    "USPSA": {
+        "Handgun": ("", ["Open", "Limited", "Limited Optics", "Carry Optics", "Production", "Single Stack", "Revolver",
+                         "Limited 10"]),
+        "PCC": ("", ["PCC"]),
+        "Rifle, Shotgun & Multigun": ("Multigun ", ["Multigun Open", "Multigun Tactical", "Multigun Limited",
+                                                    "Multigun Heavy Metal Tactical", "Multigun Heavy Metal Limited",
+                                                    "Multigun Modified"]),
+    },
+    # Rulebook 2026, 8.1.1.1
+    "IDPA": {
+        "Handgun": ("", ["SSP", "ESP", "CDP", "CCP", "CO", "REV", "BUG"]),
+        "PCC": ("", ["PCC"]),
+    },
+    # Divisions are for the whole match here, with all its weapons. Military is in the international rules, TST in the
+    # Finnish ones (RESUL 8.1). TTS is how the sport is shot in the Swedish Armed Forces, by calibre.
+    "SRA": {
+        "SRA": ("", ["Standard", "Open", "Military", "TST"]),
+        "TTS": ("TTS ", ["TTS 5.56", "TTS 7.62", "TTS Open"]),
+    },
+    # SDSSF DMR 2024 ed. 1.1, 6.6, with the LPVO divisions from the amendments of 2026-02-23. The rulebook writes these
+    # out in full ("Semi-Automatic Open Division"); match results use the short forms, so those are what appear here and
+    # on the result screen. Semi-auto and bolt are separate divisions throughout. Service Rifle is open to active
+    # MIL/LEO only.
+    "DMR": {
+        "Open": ("", ["SA Open", "Bolt Open"]),
+        "5.56": ("5.56 ", ["5.56 SA", "5.56 SA LPVO"]),
+        "7.62": ("7.62 ", ["7.62 SA", "7.62 SA LPVO"]),
+        "22LR": ("22LR ", ["22LR SA", "22LR SA LPVO", "22LR Bolt"]),
+        "Magnum": ("Magnum ", ["Magnum SA", "Magnum Bolt"]),
+        "Service Rifle": ("SR ", ["SR 5.56 SA", "SR 7.62 SA", "SR 7.62 Bolt", "SR 12.7 SA", "SR 12.7 Bolt"]),
+    },
 }
-_IN_FRONT = {"Handgun": "", "PCC": "PCC ", "Rifle": "Rifle ", "Shotgun": "Shotgun ", "Mini Rifle": "Mini Rifle ",
-             ".22LR Handgun": ".22LR ", "Action Air Handgun": "AA Handgun ", "Action Air Rifle": "AA Rifle ",
-             "Action Air PCC": "AA PCC "}
+# the ones with a name in every language. The others are written as the rulebooks do.
 DISCIPLINE_LABELS = {"Handgun": N_("Handgun"), "PCC": N_("PCC"), "Rifle": N_("Rifle"), "Shotgun": N_("Shotgun"),
                      "Mini Rifle": N_("Mini Rifle"), ".22LR Handgun": N_(".22LR Handgun"),
                      "Action Air Handgun": N_("Action Air Handgun"), "Action Air Rifle": N_("Action Air Rifle"),
-                     "Action Air PCC": N_("Action Air PCC")}
+                     "Action Air PCC": N_("Action Air PCC"),
+                     "Rifle, Shotgun & Multigun": N_("Rifle, Shotgun & Multigun")}
 
-DIVISIONS = {
-    "IPSC": [d for ds in IPSC_DISCIPLINES.values() for d in ds],
-    "USPSA": ["Open", "Limited", "Limited Optics", "Carry Optics", "Production", "Single Stack", "Revolver",
-              "PCC", "Limited 10"],
-    "IDPA": ["SSP", "ESP", "CDP", "CCP", "REV", "BUG", "CO", "PCC", "Limited", "Optics"],
-    "SRA": ["Pistol", "Rifle", "Shotgun", "Sniper"],
-    # SDSSF DMR 2024 ed. 1.1. The rulebook writes these out in full ("Semi-Automatic Open
-    # Division"); match results use the short forms, so those are what appear here and on the result
-    # screen. Semi-auto and bolt are separate divisions throughout - the earlier single "Open" was
-    # wrong. Service Rifle is open to active MIL/LEO only.
-    "DMR": ["SA Open", "Bolt Open", "5.56 SA", "5.56 SA LPVO", "7.62 SA",
-            "22LR SA", "22LR Bolt", "Magnum SA", "Magnum Bolt",
-            "SR 5.56 SA", "SR 7.62 SA", "SR 7.62 Bolt", "SR 12.7 SA", "SR 12.7 Bolt"],
-}
+DIVISIONS = {sport: [d for _, ds in kinds.values() for d in ds] for sport, kinds in DISCIPLINES.items()}
 CLASSES = {
     "IPSC": ["", "Grand Master", "Master", "A", "B", "C", "D"],
     "USPSA": ["", "GM", "M", "A", "B", "C", "D", "U"],
@@ -85,50 +107,50 @@ def _plain(text: str) -> str:
     return "".join(c for c in (text or "").casefold().replace("division", "") if c.isalnum())
 
 
-def _short(discipline: str) -> Dict[str, str]:
+def _short(sport: str, discipline: str) -> Dict[str, str]:
     """A discipline's divisions by what they are called within it: "open" -> "Shotgun Open"."""
-    front = _IN_FRONT[discipline]
-    return {_plain(d[len(front):]): d for d in IPSC_DISCIPLINES[discipline]}
+    front, ds = DISCIPLINES[sport][discipline]
+    return {_plain(d[len(front):]): d for d in ds}
 
 
-def discipline_of(division: str) -> str:
-    """The IPSC discipline a division belongs to, or "" when the text doesn't say."""
+def discipline_of(sport: str, division: str) -> str:
+    """The discipline a division belongs to, or "" when the text doesn't say."""
     t = _plain(division)
-    for name, ds in IPSC_DISCIPLINES.items():
+    kinds = DISCIPLINES.get(sport, {})
+    for name, (_, ds) in kinds.items():
         if t in {_plain(d) for d in ds}:
             return name
-    if not t:
-        return ""
     # written by hand, or "Mini Rifle" on its own from before there were two: the longest name it starts with
-    for name in sorted((n for n in _IN_FRONT if _IN_FRONT[n]), key=lambda n: -len(_IN_FRONT[n])):
-        if t.startswith(_plain(_IN_FRONT[name])):
+    for name, (front, _) in sorted(kinds.items(), key=lambda k: -len(k[1][0])):
+        if front and t.startswith(_plain(front)):
             return name
     return ""
 
 
-def same_in(discipline: str, division: str) -> str:
+def same_in(sport: str, discipline: str, division: str) -> str:
     """The division of the same kind in another discipline (Standard -> Shotgun Standard), or ""."""
-    was = discipline_of(division)
+    was = discipline_of(sport, division)
     t = _plain(division)
-    if was and t in {_plain(d) for d in IPSC_DISCIPLINES[was]}:
-        t = t[len(_plain(_IN_FRONT[was])):]
-    return _short(discipline).get(t, "")
+    if was and division in DIVISIONS[sport]:
+        t = t[len(_plain(DISCIPLINES[sport][was][0])):]
+    return _short(sport, discipline).get(t, "")
 
 
-def from_results(division: str, others=(), current: str = "Handgun") -> str:
+def from_results(sport: str, division: str, others=(), current: str = "") -> str:
     """A division as a match's results write it, as the app writes it.
 
     A shotgun match just says "Open". Which discipline that is shows in the other divisions of the match: only one
     with a Modified is a shotgun match. When they fit several, it is the one that is already chosen.
     """
-    if discipline_of(division) not in ("", "Handgun"):
-        return next((d for d in DIVISIONS["IPSC"] if _plain(d) == _plain(division)), division)
+    kinds = DISCIPLINES.get(sport, {})
+    name = discipline_of(sport, division)
+    if name and kinds[name][0]:
+        return next((d for d in DIVISIONS[sport] if _plain(d) == _plain(division)), division)
     seen = {_plain(d) for d in [division, *others] if d}
-    fits = [n for n in IPSC_DISCIPLINES if seen <= set(_short(n))]
-    if not fits:
+    fits = [n for n in kinds if seen <= set(_short(sport, n))]
+    if not fits or not _plain(division):
         return division
-    name = current if current in fits else fits[0]
-    return _short(name)[_plain(division)]
+    return _short(sport, current if current in fits else fits[0])[_plain(division)]
 
 
 def cat_short(name: str) -> str:

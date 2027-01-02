@@ -27,7 +27,7 @@ class Profile:
     display_name: str = ""
     club: str = ""
     divisions: Dict[str, str] = field(default_factory=dict)        # sport -> division
-    by_discipline: Dict[str, str] = field(default_factory=dict)    # IPSC discipline -> division
+    by_discipline: Dict[str, str] = field(default_factory=dict)    # discipline_key -> division
     classifications: Dict[str, str] = field(default_factory=dict)  # sport -> class
     power_factor: str = "Minor"
     logo_id: str = ""
@@ -47,9 +47,14 @@ class Profile:
         return [i for i in [self.logo_id, self.club_logo_id, *self.sponsor_ids] if i]
 
 
+def discipline_key(sport: str, discipline: str) -> str:
+    """What a division is saved under. IPSC's go without the sport, since they came first."""
+    return discipline if sport == "IPSC" else f"{sport}/{discipline}"
+
+
 def profile_from_shooter(sh: Shooter, sport: str) -> Profile:
-    kind = scoring.discipline_of(sh.discipline) if sport == "IPSC" else ""
-    return Profile(by_discipline={kind: sh.discipline} if kind else {},
+    kind = scoring.discipline_of(sport, sh.discipline)
+    return Profile(by_discipline={discipline_key(sport, kind): sh.discipline} if kind else {},
                    first_name=sh.first_name, last_name=sh.last_name,
                    display_name=sh.display_name if sh.display_name != sh.auto_display_name() else "",
                    club=sh.club, divisions={sport: sh.discipline}, classifications={sport: sh.classification},

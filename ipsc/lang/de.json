@@ -1800,5 +1800,7 @@
 ".22LR Handgun": ".22LR Kurzwaffe",
 "Action Air Handgun": "Action Air Kurzwaffe",
 "Action Air Rifle": "Action Air Gewehr",
-"Action Air PCC": "Action Air PCC"
+"Action Air PCC": "Action Air PCC",
+"Rifle, Shotgun & Multigun": "Gewehr, Flinte und Multigun",
+"Division group": "Divisionsgruppe"
 }
