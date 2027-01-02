@@ -1,6 +1,6 @@
 # IPSC Shot Analyzer
 
-<img src="docs/images/banner.png" width="100%" alt="IPSC Shot Analyzer: see where your time goes. Free beta for Windows, macOS and Linux">
+<img src="docs/images/banner.png" width="100%" alt="IPSC Shot Analyzer: see where your time goes. Windows, macOS and Linux">
 
 A desktop app (Windows / macOS / Linux) that turns a stage video into a timed overlay video:
 start-beep detection, shot-by-shot timing from the audio, visual confirmation from the image,
