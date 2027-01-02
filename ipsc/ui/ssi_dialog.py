@@ -1,8 +1,11 @@
 """'Fetch from Shoot'n Score It' – paste a match link, pick shooter and stage, get the results."""
 from __future__ import annotations
 
+import html
 import json
 import os
+import traceback
+import urllib.error
 from typing import Callable, Optional
 
 from PySide6.QtCore import QThread, Qt, Signal
@@ -10,7 +13,7 @@ from PySide6.QtWidgets import (QComboBox, QDialog, QDialogButtonBox, QFormLayout
                                QLineEdit, QPushButton, QVBoxLayout)
 
 from ..i18n import tr as _tr
-from .. import ssi_public
+from .. import applog, ssi_public
 from ..folders import data_dir
 
 SETTINGS_FILE = "shootnscoreit.json"
@@ -24,6 +27,7 @@ class Last:
         try:
             d = json.loads(self.path.read_text(encoding="utf-8"))
         except (OSError, ValueError):
+            applog.quiet("the last match link couldn't be read")
             d = {}
         self.rest = d if isinstance(d, dict) else {}
         self.url = str(self.rest.get("last_match_url") or "")
@@ -36,7 +40,7 @@ class Last:
                            encoding="utf-8")
             os.replace(tmp, self.path)
         except OSError:
-            pass
+            applog.quiet("the last match link couldn't be saved")
 
 
 class _Job(QThread):
@@ -126,7 +130,11 @@ class SSIImportDialog(QDialog):
 
         def failed(e):
             self._busy(False)
-            self.status.setText(f"<span style='color:#f88'>{e}</span>")
+            if not isinstance(e, ssi_public.SSIError):
+                applog.error("fetching results failed: %s", "".join(traceback.format_exception(e)))
+            unreached = isinstance(e.__cause__, OSError) and not isinstance(e.__cause__, urllib.error.HTTPError)
+            more = " " + _tr("Help ▸ Check the connection… shows what stops it.") if unreached else ""
+            self.status.setText(f"<span style='color:#f88'>{html.escape(str(e))}</span>{more}")
 
         def ok(v):
             self._busy(False)

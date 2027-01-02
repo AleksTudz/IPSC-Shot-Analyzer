@@ -11,7 +11,7 @@ from PySide6.QtWidgets import (QCheckBox, QComboBox, QDialog, QDialogButtonBox, 
                                QVBoxLayout, QWidget)
 
 from ..i18n import tr as _tr
-from .. import scoring, ssi_public
+from .. import applog, scoring, ssi_public
 from ..media import is_file
 from ..models import LAYOUT_GHOST, LAYOUT_PANELS, MODE_SBS, MODES, Project, Shooter, Track
 from ..roster import Profile, Roster, profile_from_shooter
@@ -343,6 +343,7 @@ class ShooterForm(QGroupBox):
                 self._best_hf = ssi_public.best_hit_factor(list(rows), row)
                 self._field_hf = ssi_public.field_hit_factors(list(rows), row)
             except Exception:
+                applog.quiet("the placing in the division couldn't be worked out")
                 self._placings = None
         hf = _tr(" · HF {0:.4f}", row.hit_factor) if row.hit_factor else ""
         self.ssi_note.setText(_tr("✓ Public results from Shoot'n Score It: stage {0} – {1:g} pts, {2:.2f} "

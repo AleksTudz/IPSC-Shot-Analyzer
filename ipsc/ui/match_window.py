@@ -24,7 +24,7 @@ from PySide6.QtWidgets import (QAbstractItemView, QCheckBox, QComboBox, QDialog,
                                QWidget)
 
 from ..i18n import N_, tr as _tr
-from .. import autosave, history as hist, outputs
+from .. import applog, autosave, history as hist, outputs
 from .. import audio_track, waveform
 from ..match import KIND_CLIP, KIND_STAGE, SUFFIX, Match, default_name
 from ..models import Project
@@ -1040,6 +1040,7 @@ class MatchWindow(QMainWindow):
         try:
             spans = audio_track.spans_for(self.m, tl)     # Qt's part, on Qt's thread
         except Exception:
+            applog.quiet("the sound of the match couldn't be got ready")
             return
         m, self._warm_sig = self.m, sig
 
@@ -1086,6 +1087,7 @@ class MatchWindow(QMainWindow):
             self._mix = audio_track.build(self.m, tl)
             self._mix_sig = sig
         except Exception as exc:
+            applog.quiet("the sound of the match couldn't be got ready")
             self._mix, self._mix_sig = None, None
             self.at.setText(_tr("Could not prepare the sound: {0}", exc))
             return False
@@ -1296,6 +1298,7 @@ class MatchWindow(QMainWindow):
 
         def finished(path):
             prog.close()
+            applog.did("match exported", file=os.path.basename(path), stages=len(self.m.entries) if hasattr(self.m, "entries") else "?")
             self.status.setText(_tr("Exported {0}", os.path.basename(path)))
             QMessageBox.information(self, _tr("Export finished"), _tr("Saved:\n{0}", path))
 

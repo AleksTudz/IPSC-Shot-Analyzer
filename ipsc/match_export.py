@@ -20,7 +20,7 @@ import tempfile
 from typing import Callable, List, Optional, Tuple
 
 from .i18n import tr as _tr
-from . import outputs, vertical, waveform
+from . import applog, outputs, vertical, waveform
 
 from .match import KIND_CLIP, KIND_STAGE, Entry, Match
 from .export import export_video, has_audio
@@ -51,6 +51,7 @@ def source_fps(entry: Entry, match: Match) -> float:
                  if t.get("video_path") and os.path.exists(t["video_path"])]
         return min(rates) if rates else 0.0
     except Exception:
+        applog.quiet("the length of a stage couldn't be worked out")
         return 0.0
 
 

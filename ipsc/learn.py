@@ -19,7 +19,7 @@ import numpy as np
 from scipy import signal
 
 from .i18n import tr as _tr
-from . import detect
+from . import applog, detect
 from .folders import data_dir
 from .media import AUDIO_SR
 
@@ -183,6 +183,7 @@ class Brain:
             try:
                 self.stages = json.loads(self.path.read_text(encoding="utf8")).get("stages", {})
             except Exception:
+                applog.quiet("the stages learned from couldn't be read", major=True)
                 self.stages = {}
         for fam in ("hud", "other"):
             self._retrain(fam)

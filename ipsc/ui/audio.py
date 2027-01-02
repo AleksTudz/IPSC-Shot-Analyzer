@@ -21,6 +21,7 @@ from typing import List, Optional, Tuple
 
 import numpy as np
 
+from .. import applog
 from ..i18n import tr as _tr
 from ..media import AUDIO_SR
 
@@ -28,7 +29,8 @@ LEAD = 0.08          # Qt engine: seconds of sound queued ahead of the clock
 DEVICE_BUFFER = 0.5  # Qt engine: sound-card buffer
 
 
-def _log(msg: str):
+def _log(msg: str, bad: bool = False):
+    (applog.warn if bad else applog.step)(msg.strip())
     try:
         from ..folders import data_dir
         with open(data_dir() / "audio.log", "a", encoding="utf-8") as fh:
@@ -148,6 +150,7 @@ def _pa_label(sd, d) -> str:
     try:
         api = sd.query_hostapis(d["hostapi"])["name"]
     except Exception:  # noqa: BLE001
+        applog.quiet("the name of a sound device couldn't be read")
         api = ""
     return f"{d['name']} ({api})" if api else d["name"]
 
@@ -162,7 +165,7 @@ def list_output_devices() -> list:
         if out:
             return out
     except Exception:  # noqa: BLE001
-        pass
+        applog.quiet("the sound devices couldn't be listed by Qt")
     try:                       # no Qt list: PortAudio's, one entry per device (not per driver)
         import sounddevice as sd
         default = sd.query_devices(kind="output")["name"]
@@ -173,6 +176,7 @@ def list_output_devices() -> list:
                 out.append((d["name"], d["name"] == default))
         return out
     except Exception:  # noqa: BLE001
+        applog.quiet("the sound devices couldn't be listed")
         return []
 
 
@@ -374,7 +378,7 @@ class AudioPlayback:
                 return True
             except Exception as e:  # noqa: BLE001
                 self.tried.append(f"{type(e).__name__}: {e}")
-                _log("sound engine failed: " + "".join(traceback.format_exception_only(type(e), e)))
+                _log("sound engine failed: " + "".join(traceback.format_exception_only(type(e), e)), bad=True)
         self.error = _tr("No sound output could be opened (") + "; ".join(self.tried) + ")"
         return False
 
@@ -428,5 +432,5 @@ class AudioPlayback:
         extra = getattr(self.engine, "status_flags", "")
         report = self.describe() + ("" if ok else _tr(" – but the device isn't taking any sound")) + \
             (f" [{extra}]" if extra else "")
-        _log("test tone: " + ("OK " if ok else "FAILED ") + report)
+        _log("test tone: " + ("OK " if ok else "FAILED ") + report, bad=not ok)
         return ok, report

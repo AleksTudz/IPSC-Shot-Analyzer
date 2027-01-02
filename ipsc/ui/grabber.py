@@ -10,6 +10,7 @@ import threading
 
 from PySide6.QtCore import QObject, Signal
 
+from .. import applog
 from ..media import grab_frame
 
 
@@ -42,6 +43,7 @@ class FrameGrabber(QObject):
             try:
                 f = grab_frame(path, t, w)
             except Exception:  # noqa: BLE001 – a failed grab just keeps the old picture
+                applog.quiet("a picture couldn't be read from the film")
                 f = None
             if f is not None:
                 try:

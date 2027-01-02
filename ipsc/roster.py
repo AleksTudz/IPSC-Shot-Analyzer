@@ -11,6 +11,7 @@ from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Dict, List, Optional
 
+from . import applog
 from .i18n import tr as _tr
 from .folders import data_dir
 from .models import Shooter
@@ -67,6 +68,7 @@ class Roster:
         try:
             d = json.loads(self.path.read_text(encoding="utf-8"))
         except (OSError, ValueError):
+            applog.quiet("the saved shooters couldn't be read", major=True)
             return
         known = set(Profile.__dataclass_fields__)
         self.profiles = [Profile(**{k: v for k, v in p.items() if k in known}) for p in d.get("shooters", [])]

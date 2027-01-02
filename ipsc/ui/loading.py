@@ -18,7 +18,7 @@ from PySide6.QtGui import (QColor, QFont, QFontDatabase, QFontMetricsF, QGuiAppl
 from PySide6.QtSvg import QSvgRenderer
 from PySide6.QtWidgets import QApplication, QWidget
 
-from .. import __version__
+from .. import __version__, applog
 from ..i18n import tr as _tr
 
 W, H = 720, 400
@@ -120,6 +120,7 @@ class LoadingScreen(QWidget):
             try:
                 importlib.import_module(name)
             except ImportError:
+                applog.quiet("a part of the app couldn't be loaded ahead")
                 if name.startswith("ipsc"):
                     raise                               # the rest are only brought forward: whoever needs one will say so
             so_far += share

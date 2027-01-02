@@ -145,7 +145,7 @@ def export_video(project: Project, out_path: str, progress: Optional[Callable[[f
             align(tracks[0].video_path, tracks[1].video_path,
                   (lambda v, m="": progress(0.1 * v, m)) if progress else None)
         except Exception:  # noqa: BLE001 – export unaligned rather than fail
-            pass
+            applog.quiet("the two bays couldn't be lined up, so the export is without it", major=True)
     comp = Composer(project, infos)
     start, end_action, end_all = comp.tau_range()
     fps = infos[0].fps

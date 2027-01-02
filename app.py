@@ -157,6 +157,10 @@ def selftest() -> int:
     except Exception as e:               # noqa: BLE001
         ok = False
         print(f"FAIL close-up person model: {e}")
+    from ipsc import applog
+    applog.setup(False)
+    applog.watch()
+    check("crashes are kept track of", (applog.log_dir() / "running").exists() and not applog._alive("99999998") and applog._alive(str(os.getppid())))
     if os.environ.get("IPSC_BLOCKED"):          # the build's firewall test: "no", and then "yes" with a rule in place
         from ipsc import connection
         a = connection.check()
@@ -184,8 +188,8 @@ def main():
     from ipsc import applog, i18n
     # Crashes are recorded whatever the setting says. Started before the window, so a failure while building it
     # still lands in the log.
-    applog.install_excepthook()
     applog.setup(False)
+    applog.watch()
     if sys.platform.startswith("win"):
         # without its own AppUserModelID Windows groups the window under python.exe and shows that
         # icon in the taskbar instead of ours. It has to be set before the first window.
@@ -197,6 +201,7 @@ def main():
     app = QApplication(sys.argv)
     app.setApplicationName("IPSC Shot Analyzer")
     app.setWindowIcon(app_icon())
+    applog.watch_window(app)
     i18n.install_qt(app)
     dark_palette(app)
     splash = loading_screen()
@@ -210,7 +215,7 @@ def main():
         if _st.get().verbose_log:               # writes down the version of every part, and so loads them
             applog.setup(True)
     except Exception:  # noqa: BLE001 - unreadable settings: the window will say so
-        pass
+        applog.quiet("the settings couldn't be read", major=True)
     import threading
 
     from ipsc import ssi_forget

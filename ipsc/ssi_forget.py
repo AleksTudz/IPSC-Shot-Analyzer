@@ -9,6 +9,8 @@ import json
 import os
 from pathlib import Path
 
+from . import applog
+
 SERVICE = "IPSC Shot Analyzer – Shoot'n Score It"
 
 
@@ -31,6 +33,7 @@ def forget(path) -> bool:
     except ImportError:
         pass
     except Exception as e:  # noqa: BLE001 - no keyring on this computer is fine, a locked one is not
+        applog.quiet("the old login couldn't be cleared from the key store")
         left = type(e).__name__ != "NoKeyringError"
     kept = {k: d[k] for k in ("last_match_url", "last_competitor") if k in d}
     if left:
@@ -40,5 +43,6 @@ def forget(path) -> bool:
         tmp.write_text(json.dumps(kept, indent=1), encoding="utf-8")
         os.replace(tmp, path)
     except OSError:
+        applog.quiet("the old login couldn't be cleared")
         return False
     return not left

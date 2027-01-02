@@ -36,7 +36,9 @@ Columns are found by their header text, not by position, so small layout changes
 from __future__ import annotations
 
 import re
+import sys
 import threading
+import time
 import unicodedata
 import urllib.error
 import urllib.request
@@ -44,7 +46,7 @@ from dataclasses import dataclass, field
 from html.parser import HTMLParser
 from typing import Dict, List, Optional, Tuple
 
-from . import net
+from . import applog, net
 from .i18n import tr as _tr
 
 BASE = "https://shootnscoreit.com"
@@ -234,6 +236,8 @@ def parse_stage_table(html: str) -> List[PublicRow]:
                                   stage_pct=_num(g("stage_pct")), place=r[0] if r else ""))
         if rows:
             return rows
+    applog.warn("no results table was recognised. Tables: %s", "; ".join(
+        f"{len(t)} rows of {len(t[0])}, known headings: {[q for q in map(_norm, t[0]) if q in COLUMNS] or 'none'}" for t in p.tables[:5] if t) or "none")
     raise SSIError(_tr("Couldn't read the results table on Shoot'n Score It – the page layout may have changed."))
 
 
@@ -296,6 +300,7 @@ class PublicClient:
             return self._pages[url]
         req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT, "Accept": "text/html"})
         with PublicClient._lock:                     # one page at a time
+            began = time.monotonic()
             try:
                 with urllib.request.urlopen(req, timeout=TIMEOUT, context=net.context()) as r:
                     html = r.read().decode("utf-8", "replace")
@@ -309,13 +314,22 @@ class PublicClient:
                 raise SSIError(_tr("Shoot'n Score It answered HTTP {0}.", e.code)) from e
             except (urllib.error.URLError, TimeoutError, OSError) as e:
                 raise SSIError(_tr("Couldn't reach shootnscoreit.com ({0}).", getattr(e, 'reason', e))) from e
+            finally:
+                e = sys.exc_info()[1]
+                if e is not None:                    # the message for the user says what to do, this says what happened
+                    r = net.root(e)
+                    applog.warn("couldn't fetch %s after %.1f s: %s: %s%s", url, time.monotonic() - began, type(r).__name__, r,
+                                f" (error {r.winerror})" if getattr(r, "winerror", None) else "")
+        applog.step("fetched", url=url, took=f"{time.monotonic() - began:.1f}s", chars=len(html))
         self._pages[url] = html
         return html
 
     def match(self, url: str) -> PublicMatch:
         ct, mid = parse_match_url(url)
         name, stages = parse_selection(self._get(f"{self.base}/ipsc/results/match/{mid}/selection/"))
+        applog.step("match read", stages=len(stages), with_results=sum(bool(s.result_urls or s.combined_url) for s in stages))
         if not stages:
+            applog.warn("no stages found on the page of match %s. Its heading: %s", mid, name[:80] or "none")
             raise SSIError(_tr("No public stage results for this match (yet)."))
         return PublicMatch(id=mid, name=name, stages=sorted(stages, key=lambda s: s.number))
 
@@ -335,6 +349,7 @@ class PublicClient:
             try:
                 got = parse_stage_table(self._get(u))
             except SSIError:
+                applog.quiet("a division's results couldn't be read")
                 if stage.combined_url and stage.combined_url not in [u2 for _, u2 in urls]:
                     urls.append(("", stage.combined_url))            # a division page failed: fall back
                 continue
@@ -366,6 +381,7 @@ class PublicClient:
         try:
             comb = parse_stage_table(self._get(stage.combined_url))
         except SSIError:
+            applog.quiet("the combined results couldn't be read")
             return
         if not comb:
             return

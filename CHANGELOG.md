@@ -13,6 +13,20 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ---
 
+## [1.55.2] - 2027-01-02 - Public beta
+
+### Added
+- **The log says what went wrong.** It now always has the major things: crashes, a window that stops answering, errors you were
+  shown, results that couldn't be fetched and why, analysis that didn't find the beep, the shots, the gun or the shooter, exports
+  and other jobs that failed, and saved things that couldn't be read or written.
+- **Verbose logging catches everything**: also each small error that the app works around without telling you, every message,
+  every fetch and every ffmpeg command. Turn it on under *Help* when you want to find out why something fails.
+- *Copy diagnostics* includes the latest warnings and errors from the log.
+- When Shoot'n Score It can't be reached, the message points to *Help ▸ Check the connection…*.
+
+### Changed
+- The name of your home folder is left out of the log.
+
 ## [1.55.1] - 2027-01-02 - Public beta
 
 ### Added

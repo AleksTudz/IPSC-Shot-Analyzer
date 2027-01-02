@@ -19,6 +19,7 @@ from PySide6.QtGui import QImage, QKeySequence, QPixmap, QShortcut
 from PySide6.QtWidgets import (QDialog, QDialogButtonBox, QHBoxLayout, QLabel, QPushButton, QSizePolicy,
                                QVBoxLayout)
 
+from .. import applog
 from ..i18n import tr as _tr
 from ..media import grab_strip
 
@@ -65,6 +66,7 @@ class _Loader(QObject):
             try:
                 strip = grab_strip(self.path, self.times[i], self.fps, BEFORE, AFTER, self.crop, width=380)
             except Exception:  # noqa: BLE001
+                applog.quiet("the pictures of a bang couldn't be read")
                 strip = []
             self.loaded.emit(i, strip)
 

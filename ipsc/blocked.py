@@ -12,6 +12,8 @@ import sys
 from dataclasses import dataclass
 from typing import Iterable, Optional
 
+from . import applog
+
 RULES = (r"SYSTEM\CurrentControlSet\Services\SharedAccess\Parameters\FirewallPolicy\FirewallRules",
          r"SOFTWARE\Policies\Microsoft\WindowsFirewall\FirewallRules")
 PROFILES = r"SYSTEM\CurrentControlSet\Services\SharedAccess\Parameters\FirewallPolicy"
@@ -92,6 +94,7 @@ def others(url: str, seconds: float = 12.0) -> Optional[bool]:
                            stdin=subprocess.DEVNULL, capture_output=True, timeout=seconds + 5, env=env,
                            **({"creationflags": 0x08000000} if win else {}))
     except (OSError, subprocess.SubprocessError):
+        applog.quiet("another program couldn't be tried against the site")
         return None
     return p.returncode == 0
 
@@ -102,6 +105,6 @@ def look(url: str) -> Look:
         try:
             _windows(got, program())
         except Exception:  # noqa: BLE001 - only a help in finding out why
-            pass
+            applog.quiet("the firewall's rules couldn't be read")
     got.others = others(url)
     return got

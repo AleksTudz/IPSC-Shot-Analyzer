@@ -24,6 +24,7 @@ import time
 from dataclasses import dataclass
 from typing import Callable, List, Optional
 
+from . import applog
 from .i18n import tr as _tr
 from .folders import data_dir
 
@@ -90,6 +91,7 @@ def list_recoveries() -> List[Recovery]:
             out.append(Recovery(str(f), d.get("name", "") or _tr("Untitled stage"),
                                 d.get("origin", ""), float(d.get("when", 0.0))))
         except (OSError, ValueError, KeyError):
+            applog.quiet("a recovery file couldn't be read", major=True)
             continue
     return sorted(out, key=lambda r: r.when, reverse=True)
 
@@ -158,7 +160,7 @@ class AutoSaver:
             with open(self.path, encoding="utf-8") as f:
                 atomic_write(self.path + BAK_SUFFIX, f.read())
         except OSError:
-            pass
+            applog.quiet("no backup could be made before autosaving", major=True)
         self._backed_up = True
 
     def save_now(self, reason: str = "") -> bool:
@@ -168,6 +170,7 @@ class AutoSaver:
         try:
             body = self.body()
         except Exception as e:                       # a broken document must not kill the timer
+            applog.quiet("the project couldn't be prepared for autosaving", major=True)
             self.last_error = _tr("could not prepare the project: {0}", e)
             return False
         try:
@@ -178,6 +181,7 @@ class AutoSaver:
             else:
                 write_recovery(self.key, self.name, "", body)
         except OSError as e:
+            applog.quiet("the autosave couldn't be written", major=True)
             self.last_error = str(e)
             return False
         self.last_error = ""

@@ -11,6 +11,7 @@ from dataclasses import dataclass
 from statistics import mean
 from typing import Callable, Dict, List, Optional
 
+from . import applog
 from .i18n import N_, vt as _vt
 
 SPORTS = ["IPSC", "USPSA", "IDPA", "SRA", "DMR"]
@@ -316,6 +317,7 @@ def value(key: str, ctx: Ctx) -> str:
     try:
         return m.fn(ctx)
     except Exception:
+        applog.quiet("a figure couldn't be worked out")
         return "-"
 
 

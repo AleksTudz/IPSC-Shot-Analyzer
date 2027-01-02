@@ -11,6 +11,7 @@ import os
 from dataclasses import asdict, dataclass, field, fields
 from typing import Optional
 
+from . import applog
 from .folders import data_dir
 
 FILE_NAME = "settings.json"
@@ -82,6 +83,7 @@ class AppSettings:
         try:
             d = json.loads(open(path, encoding="utf-8").read())
         except (OSError, ValueError):
+            applog.quiet("the settings couldn't be read, so the defaults are used", major=True)
             return cls()
         known = {f.name: f.type for f in fields(cls)}
         s = cls()
@@ -92,7 +94,7 @@ class AppSettings:
                 try:
                     setattr(s, k, type(getattr(s, k))(v))
                 except (TypeError, ValueError):
-                    pass
+                    applog.quiet("a setting had a value that can't be used")
         return s
 
     def save(self, path=None):

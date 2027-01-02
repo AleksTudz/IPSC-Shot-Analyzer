@@ -20,7 +20,7 @@ from statistics import mean, median
 from typing import Dict, Iterable, List, Optional, Sequence, Tuple
 
 from .i18n import tr as _tr
-from . import guns, review, scoring
+from . import applog, guns, review, scoring
 from .models import MODE_SBS, Project, Shooter, Track
 from . import aim, aimed
 from .review import Bench, WhatIf
@@ -153,6 +153,7 @@ class Log:
         except FileNotFoundError:
             return
         except (OSError, ValueError):
+            applog.quiet("the training log couldn't be read", major=True)
             self.broken = True                      # never write over something that might be saved by hand
             return
         known = Entry.__dataclass_fields__
@@ -170,6 +171,7 @@ class Log:
             try:
                 os.replace(self.path, self.path.with_suffix(".damaged.json"))
             except OSError:
+                applog.quiet("the damaged training log couldn't be set aside", major=True)
                 return
             self.broken = False
         text = json.dumps({"version": VERSION, "same": self.same, "hidden": self.hidden,
@@ -219,6 +221,7 @@ class Log:
                 with open(f, encoding="utf-8") as fh:
                     changed += self.add_project(Project.from_json(fh.read()), f, by_hand=True)
             except Exception:  # noqa: BLE001 - one bad file must not stop the rest
+                applog.quiet("a stage couldn't be read for the training log")
                 continue
         return changed, len(files)
 

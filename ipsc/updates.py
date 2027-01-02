@@ -21,7 +21,7 @@ import urllib.request
 from dataclasses import dataclass
 from typing import List, Optional, Tuple
 
-from . import __version__, net
+from . import __version__, applog, net
 from .folders import data_dir
 
 # By number and not by name: a user name on GitHub can be changed, and the old one taken over by somebody else.
@@ -123,6 +123,7 @@ def _kept() -> dict:
         d = json.loads(_file().read_text(encoding="utf-8"))
         return d if isinstance(d, dict) else {}
     except (OSError, ValueError):
+        applog.quiet("the notes on new versions couldn't be read")
         return {}
 
 
@@ -134,7 +135,7 @@ def _keep(**new) -> None:
             json.dump(d, fh, indent=1)
         os.replace(tmp, _file())
     except OSError:
-        pass
+        applog.quiet("the notes on new versions couldn't be saved")
 
 
 def remember(news: News) -> None:

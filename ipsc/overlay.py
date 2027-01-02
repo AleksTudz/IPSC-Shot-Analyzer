@@ -22,7 +22,7 @@ from PySide6.QtGui import (QColor, QFont, QFontDatabase, QFontMetricsF, QImage, 
                            QPainterPath, QPen, QPolygonF, QRadialGradient)
 
 from .i18n import N_, tr as _tr, video_language, vt as _vt
-from . import autofind, brand, follow, guns, scoring
+from . import applog, autofind, brand, follow, guns, scoring
 from .models import (CAMERA_TOPDOWN, LAYOUT_GHOST, MODE_HUD, MODE_SBS, MODE_TOPDOWN, Project, Track,
                      camera_of)
 from . import intro as intro_fx
@@ -171,7 +171,7 @@ class Style:
         try:
             f.setFeature(QFont.Tag("tnum"), 1)
         except Exception:
-            pass
+            applog.quiet("a font setting couldn't be used")
         if spacing:
             f.setLetterSpacing(QFont.AbsoluteSpacing, spacing)
         return f

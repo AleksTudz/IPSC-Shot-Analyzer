@@ -20,8 +20,9 @@ In English, Swedish, German, Italian, French and Spanish.
 ![python](https://img.shields.io/badge/python-3.15-blue)
 ![platform](https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-lightgrey)
 
-## What's new in 1.55.1
+## What's new in 1.55.2
 
+* **A log that says what went wrong**: major things always, everything in verbose. See [When something fails](#when-something-fails).
 * **Steel targets**: press *Steel* for a hit on steel, or say that it was a popper, steel plate or paper, let the app see steel fall in head camera videos, and enter how
   many of the alphas were on steel. See [Steel](#steel).
 * The app remembers where you hold the gun, so the next run has a better start.
@@ -1254,6 +1255,28 @@ be if it is saved under another name. The check only reads; it never changes the
 
 Up to version 1.50 you could also use an API key and an SSI login. That has been taken out, and a key and login kept by an
 older version are cleared from your computer the first time a newer one starts.
+
+
+## When something fails
+
+The app keeps a log, `ipsc-analyzer.log`. *Help ▸ Open log folder* shows it, and *Help ▸ Copy diagnostics* copies the facts about
+your computer and the latest warnings and errors, ready to paste into a bug report.
+
+| | Always | With *Verbose logging* |
+|---|---|---|
+| Crashes, and a window that stops answering | ✓ | ✓ |
+| Errors and warnings you were shown | ✓ | ✓ |
+| Results that couldn't be fetched: the address and what stopped it | ✓ | ✓ |
+| Analysis, tracking, measuring or an export that failed, and how those that worked went | ✓ | ✓ |
+| Settings, saved shooters, the training log or an autosave that couldn't be read or written | ✓ | ✓ |
+| Small errors the app works around, and where in the code | | ✓ |
+| Every message, fetch, background job and ffmpeg command, with the time it took | | ✓ |
+
+Verbose logging is meant to be on only while you are looking for a fault: turn it on under *Help*, do the thing that fails, and
+turn it off again. A crash is written down the next time the app starts.
+
+The log stays on your computer until you send it to somebody. It has names of video files and links to matches, and an error
+message can hold a shooter's name. The name of your home folder is left out.
 
 ## Top-down / drone video
 

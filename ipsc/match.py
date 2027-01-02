@@ -24,6 +24,7 @@ import os
 from dataclasses import asdict, dataclass, field
 from typing import Dict, List, Optional
 
+from . import applog
 from .i18n import tr as _tr
 from .autosave import atomic_write
 from .models import ExportSettings, export_settings
@@ -289,6 +290,7 @@ def _stage_number(path: str) -> str:
         with open(path, encoding="utf-8") as f:
             return str(json.load(f).get("stage_no") or "").strip()
     except (OSError, ValueError, AttributeError):
+        applog.quiet("a stage in the match couldn't be read")
         return ""
 
 
@@ -299,6 +301,7 @@ def _stage_title(path: str) -> str:
         with open(path, encoding="utf-8") as f:
             d = json.load(f)
     except (OSError, ValueError):
+        applog.quiet("a stage in the match couldn't be read")
         return stem        # unreadable or not there yet: the list should still show something
     if d.get("stage_name"):
         return d["stage_name"]

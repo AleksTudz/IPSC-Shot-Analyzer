@@ -15,13 +15,14 @@ applog._handler = None
 # --- off: the running commentary is not written, warnings still are -------
 applog.setup(False)
 applog.step("exporting", stage="One", frames=900)
-applog.info("something ordinary")
+applog.did("analysed", shots=12)
 applog.warn("something odd")
 for h in applog._log.handlers:
     h.flush()
 text = applog.log_path().read_text(encoding="utf8")
 assert "something odd" in text, "a warning must be recorded even with verbose off"
-assert "exporting" not in text and "something ordinary" not in text, \
+assert "analysed shots=12" in text, "how the major things went is always written"
+assert "exporting" not in text, \
     "the running commentary must stay out until verbose is asked for"
 
 # --- on: the commentary and its numbers are written -----------------------

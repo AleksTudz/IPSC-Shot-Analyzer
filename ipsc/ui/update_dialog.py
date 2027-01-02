@@ -131,7 +131,8 @@ class Checker(QObject):
     def _got(self, news, error, asked):
         self.ask = None
         if error is not None:
-            applog.info(f"couldn't look for a new version: {type(error).__name__}: {error}")
+            # offline at a range is no fault, so what wasn't asked for is only in verbose
+            (applog.warn if asked else applog.step)(f"couldn't look for a new version: {type(error).__name__}: {error}")
             if asked:
                 QMessageBox.information(self.w, _tr("New version"), _tr("Couldn't reach GitHub. Check your internet connection."))
             return

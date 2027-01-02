@@ -5,6 +5,7 @@ import os
 import queue
 import subprocess
 import threading
+import time
 import sys
 from dataclasses import dataclass
 from typing import Optional
@@ -46,6 +47,7 @@ def _find_ffmpeg() -> str:
         import imageio_ffmpeg
         return imageio_ffmpeg.get_ffmpeg_exe()
     except Exception:  # noqa: BLE001
+        applog.quiet("the ffmpeg that comes with the app wasn't found")
         return "ffmpeg"
 
 
@@ -94,6 +96,17 @@ def probe(path: str) -> VideoInfo:
     return info
 
 
+def _ffmpeg(cmd):
+    """Run ffmpeg to the end. In verbose logging with the command, and what it complained about."""
+    t = time.monotonic()
+    done = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, **_popen_kwargs())
+    if applog.is_on():
+        said = (done.stderr or b"").decode("utf-8", "replace").strip().splitlines()
+        applog.step("ffmpeg", code=done.returncode, took=f"{time.monotonic() - t:.2f}s", bytes=len(done.stdout or b""),
+                    args=" ".join(map(str, cmd[1:])), said=" / ".join(said[-3:])[:400])
+    return done
+
+
 def load_audio(path: str, sr: int = AUDIO_SR) -> np.ndarray:
     """Decode the audio track to mono float32 in [-1, 1] for analysis. Empty array if no audio.
 
@@ -101,9 +114,11 @@ def load_audio(path: str, sr: int = AUDIO_SR) -> np.ndarray:
     simply averaging them then cancels sharp sounds (shots) in part. So the channels are compared
     on the loud parts, and if they disagree the stronger channel is used instead of the average."""
     cmd = [ffmpeg_exe(), "-v", "error", "-i", path, "-vn", "-ac", "2", "-ar", str(sr), "-f", "f32le", "-"]
-    proc = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, **_popen_kwargs())
+    proc = _ffmpeg(cmd)
     st = np.frombuffer(proc.stdout, dtype=np.float32)
     if st.size < 4:
+        said = (proc.stderr or b"").decode("utf-8", "replace").strip().splitlines()
+        applog.warn("no sound could be read from %s: %s", path, said[-1][:200] if said else "it has none")
         return np.zeros(0, np.float32)
     st = st[: st.size // 2 * 2].reshape(-1, 2)
     left, right = st[:, 0], st[:, 1]
@@ -122,10 +137,10 @@ def load_playback_audio(path: str, sr: int = 48000) -> np.ndarray:
     Shape (n, 2); empty if the video has no audio."""
     cmd = [ffmpeg_exe(), "-v", "error", "-i", path, "-vn", "-ac", "2", "-ar", str(int(sr)),
            "-af", "aresample=resampler=soxr", "-f", "s16le", "-"]
-    proc = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, **_popen_kwargs())
+    proc = _ffmpeg(cmd)
     if not proc.stdout:          # e.g. an ffmpeg build without soxr ("resampling engine unavailable")
         cmd = [c for c in cmd if c not in ("-af", "aresample=resampler=soxr")]
-        proc = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, **_popen_kwargs())
+        proc = _ffmpeg(cmd)
     a = np.frombuffer(proc.stdout, dtype=np.int16)
     return a[: a.size // 2 * 2].reshape(-1, 2).copy()
 
@@ -248,6 +263,7 @@ def iter_frames(path: str, t0: float, t1: float, width: int = 640, gray: bool = 
                      err.strip().splitlines()[-1][:200] if err.strip() else "ffmpeg produced nothing")
         return
     cmd = build(hw)
+    applog.step("ffmpeg frames", args=" ".join(map(str, cmd[1:])))
     h = known[1] if known else len(first) // (width * ch)
     if key is not None:
         _decodes[key] = (hw, h)
@@ -375,7 +391,7 @@ def grab_frame(path: str, t: float, width: int):
     cmd = [ffmpeg_exe(), "-v", "error", "-threads", "0", "-ss", f"{max(0.0, t):.4f}", "-i", path,
            "-frames:v", "1", "-an", "-sn", "-vf", f"scale={int(width)}:-2:flags=area",
            "-f", "image2pipe", "-c:v", "bmp", "-"]
-    out = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, **_popen_kwargs()).stdout
+    out = _ffmpeg(cmd).stdout
     if not out:
         return None
     return cv2.imdecode(np.frombuffer(out, np.uint8), cv2.IMREAD_COLOR)
@@ -390,7 +406,7 @@ def grab_strip(path: str, t: float, fps: float, before: int = 3, after: int = 1,
     vf = (f"crop=iw*{w:.4f}:ih*{h:.4f}:iw*{x:.4f}:ih*{y:.4f},scale={int(width)}:-2:flags=area")
     cmd = [ffmpeg_exe(), "-v", "error", "-ss", f"{t0:.4f}", "-i", path, "-frames:v", str(before + after + 1),
            "-an", "-sn", "-vf", vf, "-f", "image2pipe", "-c:v", "bmp", "-"]
-    out = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, **_popen_kwargs()).stdout
+    out = _ffmpeg(cmd).stdout
     frames, i = [], 0
     while i + 6 <= len(out) and out[i:i + 2] == b"BM":
         size = int.from_bytes(out[i + 2:i + 6], "little")

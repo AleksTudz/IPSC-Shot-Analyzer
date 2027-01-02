@@ -8,7 +8,7 @@ from PySide6.QtCore import QObject, QPointF, Qt, Signal
 from PySide6.QtGui import QColor, QImage, QPainter, QPen, QPixmap, QPolygonF
 from PySide6.QtWidgets import QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget
 
-from .. import aimed, steel
+from .. import aimed, applog, steel
 from ..i18n import tr as _tr
 from ..media import grab_strip, probe
 
@@ -25,7 +25,7 @@ class _Loader(QObject):
                 fr = grab_strip(path, max(0.0, t), fps, 0, 0, (0.0, 0.0, 1.0, 1.0), aimed.WIDE)
                 self.ready.emit(n, fr[0][1] if fr else None)
             except Exception:  # noqa: BLE001                 # the window may be gone, or the file
-                pass
+                applog.quiet("the picture of a target couldn't be read")
         threading.Thread(target=job, daemon=True).start()
 
 

@@ -21,3 +21,12 @@ def context() -> ssl.SSLContext:
                 except (OSError, ssl.SSLError):
                     pass
     return c
+
+
+def root(e: BaseException) -> BaseException:
+    """What really went wrong, under our own message."""
+    while True:
+        under = e.__cause__ or (e.reason if isinstance(getattr(e, "reason", None), BaseException) else None)
+        if under is None:
+            return e
+        e = under

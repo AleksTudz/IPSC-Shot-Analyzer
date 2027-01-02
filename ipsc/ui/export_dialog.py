@@ -11,7 +11,7 @@ from PySide6.QtWidgets import (QCheckBox, QComboBox, QDialog, QDialogButtonBox, 
                                QHBoxLayout, QLabel, QPushButton, QSpinBox, QTabWidget, QVBoxLayout, QWidget)
 
 from ..i18n import tr as _tr
-from .. import outputs
+from .. import applog, outputs
 from ..media import grab_frame, iter_frames
 from ..intro import HUD_EFFECTS, MARKER_EFFECTS
 from ..models import MODE_HUD
@@ -443,6 +443,7 @@ class ExportDialog(QDialog):
             fps = min(src_fps, self.ex.max_fps) if self.ex.max_fps else src_fps
             W, H = comp.W, comp.H
         except Exception:  # noqa: BLE001
+            applog.quiet("the size of the export couldn't be worked out")
             self.out_lbl.setText("")
             self.size_lbl.setText("")
             return
@@ -480,6 +481,7 @@ class ExportDialog(QDialog):
             self._intro_comp = Composer(self.pr, self.infos)
             start = self._intro_comp.tau_range()[0]
         except Exception:  # noqa: BLE001
+            applog.quiet("the intro couldn't be previewed")
             self.intro_view.setText(_tr("(no preview)"))
             return
         need = self.ex.intro_ms / 1000.0 + 1.0
@@ -513,6 +515,7 @@ class ExportDialog(QDialog):
                 self.intro_view.width() - 8, self.intro_view.height() - 8, Qt.KeepAspectRatio,
                 Qt.SmoothTransformation))
         except Exception:  # noqa: BLE001 – the preview is a nicety, never a reason to fail
+            applog.quiet("the intro couldn't be previewed")
             self._intro_timer.stop()
             self.intro_view.setText(_tr("(no preview)"))
 
@@ -545,4 +548,5 @@ class ExportDialog(QDialog):
                 self.preview.width() - 8, self.preview.height() - 8, Qt.KeepAspectRatio,
                 Qt.SmoothTransformation))
         except Exception:  # noqa: BLE001 – the preview is a nicety, never a reason to fail
+            applog.quiet("the end screen couldn't be previewed")
             self.preview.setText(_tr("(no preview)"))

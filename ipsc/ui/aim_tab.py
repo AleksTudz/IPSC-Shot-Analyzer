@@ -7,6 +7,7 @@ moment that is wrong is dragged to where it belongs.
 from __future__ import annotations
 
 import copy
+import os
 import threading
 
 import cv2
@@ -16,7 +17,7 @@ from PySide6.QtGui import QColor, QImage, QPainter, QPen, QPixmap
 from PySide6.QtWidgets import (QAbstractItemView, QCheckBox, QDialog, QDialogButtonBox, QHBoxLayout, QHeaderView, QLabel, QMessageBox,
                                QProgressBar, QPushButton, QSizePolicy, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget)
 
-from .. import aim, aimed, review, settings as app_settings
+from .. import aim, aimed, applog, review, settings as app_settings
 from ..i18n import N_, tr as _tr
 from ..media import grab_strip, probe
 from ..models import CAMERA_HUD, camera_of
@@ -212,7 +213,7 @@ class _Pictures(QObject):
                 fr = grab_strip(path, t, fps, 0, 0, (0.0, 0.0, 1.0, 1.0), 640)
                 self.ready.emit(n, which, fr[0][1] if fr else None)
             except Exception:  # noqa: BLE001                 # the window may be gone, or the file
-                pass
+                applog.quiet("the picture of a transition couldn't be read")
         threading.Thread(target=job, daemon=True).start()
 
 
@@ -350,7 +351,11 @@ class AimTab(QWidget):
         if not found or idx >= len(tracks) or tracks[idx].video_path != path:
             return
         phases, rows, off = found
+        why = {w: sum(p.why == w for p in phases) for w in sorted({p.why for p in phases if p.why})}
+        applog.did("aim measured", shots=len(tracks[idx].shots), targets=sum(r["pick"] >= 0 for r in rows), transitions=len(phases),
+                   not_split=why or 0, steel=sum(bool(r.get("down")) for r in rows))
         if not rows:
+            applog.warn("the gun couldn't be recognised from shot to shot in %s", os.path.basename(path))
             QMessageBox.information(self, _tr("Transitions"), _tr(
                 "The gun couldn't be recognised from shot to shot in this video. Try again and point it out at a shot where it "
                 "is easy to see."))

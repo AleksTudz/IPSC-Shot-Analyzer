@@ -63,9 +63,18 @@ class Worker(QThread):
                 self.progress.emit(v, m)
             except RuntimeError:          # window already closed
                 self.cancelled = True
+        code = getattr(self.fn, "__code__", None)
+        where = f"{os.path.basename(code.co_filename)}:{code.co_firstlineno}" if code else repr(self.fn)
+        began = time.monotonic()
+        applog.step("job started", at=where)
         try:
             res = self.fn(prog, lambda: self.cancelled)
+            applog.step("job done", at=where, took=f"{time.monotonic() - began:.1f}s", cancelled=self.cancelled)
         except Exception as e:  # noqa: BLE001
+            if self.cancelled or "cancel" in str(e).lower():
+                applog.step("job cancelled", at=where, took=f"{time.monotonic() - began:.1f}s")
+            else:
+                applog.exception("a job failed after %.1f s (%s): %s", time.monotonic() - began, where, e)
             try:
                 self.failed.emit(f"{e}\n\n{traceback.format_exc()}")
             except RuntimeError:          # window already closed: nobody to tell
@@ -115,6 +124,7 @@ class MainWindow(QMainWindow):
         try:
             self.brain = learn.Brain()
         except Exception:  # noqa: BLE001 – never let learning break the app
+            applog.quiet("what was learned about shots couldn't be read", major=True)
             self.brain = None
         self._build_ui()
         self._build_menu()
@@ -469,7 +479,7 @@ class MainWindow(QMainWindow):
             if not p.exists():
                 p.touch()
         except OSError:
-            pass
+            applog.quiet("the log folder couldn't be made")
         QDesktopServices.openUrl(QUrl.fromLocalFile(str(p.parent)))
 
     def look_for_update(self, asked: bool = True):
@@ -487,10 +497,12 @@ class MainWindow(QMainWindow):
 
     def copy_diagnostics(self):
         """Everything about this machine, on the clipboard, ready to paste into a report."""
-        text = applog.environment()
-        QApplication.clipboard().setText(text)
+        text = applog.at_home(applog.environment())
+        said = applog.recent()
+        QApplication.clipboard().setText(text + ("\n\nLatest warnings and errors:\n" + said if said else ""))
         QMessageBox.information(self, _tr("Diagnostics copied"),
-                                _tr("Paste this into your bug report:\n\n") + text)
+                                _tr("Paste this into your bug report:\n\n") + text
+                                + ("\n\n" + _tr("The latest warnings and errors in the log are copied too.") if said else ""))
 
     # ============================================================ project io
     def new_stage(self):
@@ -579,6 +591,7 @@ class MainWindow(QMainWindow):
             with open(f, "r", encoding="utf8") as fh:
                 pr = Project.from_json(fh.read())
         except Exception as e:  # noqa: BLE001
+            applog.exception("a project couldn't be opened: %s", f)
             return QMessageBox.critical(self, _tr("Open failed"), str(e))
         n = 2 if pr.mode == MODE_SBS else 1
         for t in pr.tracks[:n]:
@@ -684,6 +697,7 @@ class MainWindow(QMainWindow):
         try:
             pr = Project.from_json(r.text())
         except Exception as e:
+            applog.exception("a recovery file couldn't be reopened")
             QMessageBox.warning(self, _tr("Could not reopen"), _tr("That recovery file could not be read: {0}", e))
             return
         self.project_path = ""
@@ -708,6 +722,7 @@ class MainWindow(QMainWindow):
             with open(path, encoding="utf-8") as f:
                 pr = Project.from_json(f.read())
         except Exception as e:
+            applog.exception("a project couldn't be opened: %s", path)
             QMessageBox.warning(self, _tr("Could not open"), f"{os.path.basename(path)}: {e}")
             return
         self.project_path = path
@@ -754,7 +769,12 @@ class MainWindow(QMainWindow):
         self._shown = {}
         self.readers = [FrameReader(t.video_path) for t in pr.tracks[:n]]
         self.infos = [r.info for r in self.readers]
-        for t, info in zip(pr.tracks, self.infos):
+        for i, (t, info) in enumerate(zip(pr.tracks, self.infos), 1):
+            applog.did("film", nr=i, file=os.path.basename(t.video_path), size=f"{info.width}x{info.height}", fps=round(info.fps, 3),
+                       frames=info.frames, view=camera_of(pr, t), shots=len(t.shots), beep=t.beep_time is not None)
+            if not info.width or not info.frames:
+                applog.error("the film can't be read: %s (%s)", t.video_path, "it isn't there" if not os.path.isfile(t.video_path) else
+                             f"{os.path.getsize(t.video_path)} bytes")
             t.show_trace(aspect=info.width / max(1, info.height))      # tidied as this version does it
         self.composer = Composer(pr, self.infos)
         self.view_box.blockSignals(True)
@@ -1070,6 +1090,7 @@ class MainWindow(QMainWindow):
                 QApplication.processEvents()
                 self._learn_store(self._learn_compute(jobs, self.min_split.value() / 1000))
             except Exception:  # noqa: BLE001 – learning must never block closing
+                applog.quiet("the learning couldn't be finished while closing", major=True)
                 traceback.print_exc()
 
     # ------------------------------------------------------------- history
@@ -1287,6 +1308,12 @@ class MainWindow(QMainWindow):
             self.begin_edit(N_("analysis"))
             msgs = []
             for i, (t, msg) in zip(idxs, res):
+                off = {w: t.rejected_why.count(w) for w in sorted(set(t.rejected_why))}
+                applog.did("analysed", nr=i + 1, beep="none" if t.beep_time is None else f"{t.beep_time:.3f}", shots=len(t.shots),
+                           left_out=off or 0, view=camera_of(self.project, t), model="yes" if models[idxs.index(i)] is not None else "no")
+                if t.beep_time is None or not t.shots:
+                    applog.warn("the analysis found %s in %s", "no beep" if t.beep_time is None else "no shots after the beep",
+                                os.path.basename(t.video_path))
                 t.hand_edited = False          # fresh detection; learning starts again when you correct it
                 self.project.tracks[i] = t
                 if msg:
@@ -1688,6 +1715,8 @@ class MainWindow(QMainWindow):
             if crowd:
                 self._crowd[path] = crowd
             if not pts and auto:
+                applog.warn("the shooter couldn't be found or followed in %s (%s)", os.path.basename(path),
+                            "a person was picked" if picked else "nobody found" if not found_at else "lost straight away")
                 QMessageBox.information(
                     self, _tr("Find shooter"),
                     _tr("That person could not be followed. Try another moment, where they are in plain view.")
@@ -2577,6 +2606,7 @@ class MainWindow(QMainWindow):
             return export_video(pr, f, progress, cancel)
 
         def done(path):
+            applog.did("exported", file=os.path.basename(path), mb=f"{os.path.getsize(path) / 1e6:.1f}" if os.path.exists(path) else "gone")
             self.log_stage()
             QMessageBox.information(self, _tr("Export finished"), _tr("Saved:\n{0}", path))
             if app_settings.get().use_ai and app_settings.get().auto_teach:

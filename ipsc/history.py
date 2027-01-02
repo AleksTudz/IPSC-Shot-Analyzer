@@ -23,6 +23,7 @@ import copy
 import gzip
 import json
 from dataclasses import dataclass, field
+from . import applog
 from .i18n import N_
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -210,4 +211,5 @@ class History:
             return History(steps=[Edit(a, b, c) for a, b, c in d.get("e", [])],
                            cursor=int(d.get("c", 0)), saved_at=int(d.get("s", 0)))
         except Exception:
+            applog.quiet("the saved undo history couldn't be read", major=True)
             return History()                   # a damaged history must never block opening the work

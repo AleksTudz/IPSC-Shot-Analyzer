@@ -1790,5 +1790,7 @@
 "Popper": "Popper",
 "Steel plate": "Stålplåt",
 "STEEL": "STÅL",
-"A hit on a popper or a plate. It counts as an alpha.": "Träff på en popper eller plåt. Den räknas som en alfa."
+"A hit on a popper or a plate. It counts as an alpha.": "Träff på en popper eller plåt. Den räknas som en alfa.",
+"The latest warnings and errors in the log are copied too.": "De senaste varningarna och felen i loggen kopieras också.",
+"Help ▸ Check the connection… shows what stops it.": "Hjälp ▸ Kontrollera anslutningen… visar vad som stoppar den."
 }

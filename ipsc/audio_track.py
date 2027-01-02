@@ -17,6 +17,7 @@ from typing import Callable, Dict, List, Optional, Tuple
 
 import numpy as np
 
+from . import applog
 from .i18n import tr as _tr
 from .match import KIND_CLIP, KIND_STAGE, Match
 from .media import ffmpeg_exe
@@ -39,6 +40,7 @@ def _decode(path: str, start: float, length: float) -> np.ndarray:
     try:
         raw = subprocess.run(cmd, capture_output=True, timeout=600).stdout
     except (OSError, subprocess.SubprocessError):
+        applog.quiet("the sound of a film couldn't be read")
         return np.zeros((0, CH), dtype=np.int16)
     if not raw:
         return np.zeros((0, CH), dtype=np.int16)
@@ -67,6 +69,7 @@ def stage_span(path: str) -> Tuple[str, float]:
         lo, _act, _hi = comp.tau_range()
         return tracks[0].video_path, float(comp.src_time(0, lo))
     except Exception:
+        applog.quiet("a stage's film couldn't be found for its sound")
         return "", 0.0
 
 
@@ -219,6 +222,7 @@ class Player:
         try:
             import sounddevice as sd
         except Exception as exc:                     # no portaudio, no device, no module
+            applog.quiet("no sound output for the match preview")
             self.problem = _tr("No sound output available ({0})", exc.__class__.__name__)
             return False
         self._buf = buf
@@ -249,6 +253,7 @@ class Player:
             self.problem = ""
             return True
         except Exception as exc:
+            applog.quiet("the sound device couldn't be opened for the match preview")
             self._stream = None
             self.problem = _tr("Could not open the sound device ({0})", exc.__class__.__name__)
             return False

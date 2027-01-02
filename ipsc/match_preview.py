@@ -19,6 +19,7 @@ from typing import Dict, List, Optional, Tuple
 
 import numpy as np
 
+from . import applog
 from .i18n import tr as _tr
 from .match import KIND_CLIP, KIND_STAGE, Entry, Match
 from .media import FrameReader, probe
@@ -90,6 +91,7 @@ def source_length(entry: Entry, match: Match) -> float:
         try:
             return float(probe(p).duration or CLIP_FALLBACK)
         except Exception:
+            applog.quiet("the length of a stage couldn't be worked out")
             return CLIP_FALLBACK
     return stage_length(p, match)
 
@@ -120,6 +122,7 @@ def stage_length(path: str, match: Match) -> float:
         lo, _act, hi = Composer(pr, infos).tau_range()
         out = max(0.1, hi - lo)
     except Exception:
+        applog.quiet("the length of a film couldn't be read")
         out = 0.0
     _len_cache[key] = out
     return out
@@ -158,6 +161,7 @@ class Preview:
             try:
                 self._readers[path] = FrameReader(path)
             except Exception:
+                applog.quiet("a film couldn't be opened for the match preview")
                 return None
         return self._readers[path]
 
@@ -177,6 +181,7 @@ class Preview:
                 rds = [self._reader(t.video_path) for t in pr.tracks[:n]]
                 self._comps[path] = (comp, rds, comp.tau_range()[0])
             except Exception:
+                applog.quiet("a stage couldn't be opened for the match preview")
                 self._comps[path] = (None, [], 0.0)
         return self._comps[path]
 
@@ -203,6 +208,7 @@ class Preview:
             try:
                 return rd.frame_at(start + off)
             except Exception:
+                applog.quiet("a card couldn't be drawn in the match preview")
                 return None
         comp, rds, lo = self._composer(path)
         if comp is None:
@@ -213,4 +219,5 @@ class Preview:
             from .overlay import qimage_to_rgb
             return qimage_to_rgb(comp.compose(tau, frames))[:, :, ::-1].copy()
         except Exception:
+            applog.quiet("a picture couldn't be drawn in the match preview")
             return None

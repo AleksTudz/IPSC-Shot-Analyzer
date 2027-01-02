@@ -20,6 +20,7 @@ from typing import Dict, List, Optional
 
 import numpy as np
 
+from . import applog
 from .folders import data_dir
 
 STORE = "track_memory.json"
@@ -42,6 +43,7 @@ class TrackMemory:
             try:
                 self.people = json.loads(self.path.read_text(encoding="utf8")).get("people", {})
             except Exception:
+                applog.quiet("what was learned about shooters couldn't be read", major=True)
                 self.people = {}
 
     # -- reading ------------------------------------------------------------
@@ -113,4 +115,4 @@ class TrackMemory:
             tmp.write_text(json.dumps({"version": 1, "people": self.people}), encoding="utf8")
             tmp.replace(self.path)
         except OSError:
-            pass          # best effort: a tracker that cannot write its notes still tracks
+            applog.quiet("what was learned about shooters couldn't be saved", major=True)

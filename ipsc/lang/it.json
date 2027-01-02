@@ -1790,5 +1790,7 @@
 "Popper": "Popper",
 "Steel plate": "Piastra d'acciaio",
 "STEEL": "ACCIAIO",
-"A hit on a popper or a plate. It counts as an alpha.": "Un colpo a segno su un popper o una piastra. Vale come alpha."
+"A hit on a popper or a plate. It counts as an alpha.": "Un colpo a segno su un popper o una piastra. Vale come alpha.",
+"The latest warnings and errors in the log are copied too.": "Vengono copiati anche gli ultimi avvisi ed errori del registro.",
+"Help ▸ Check the connection… shows what stops it.": "Aiuto ▸ Controlla la connessione… mostra che cosa la blocca."
 }

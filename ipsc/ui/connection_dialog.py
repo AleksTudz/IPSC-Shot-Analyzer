@@ -77,9 +77,10 @@ class ConnectionDialog(QDialog):
         self.b_check.setEnabled(True)
         if error is not None:                           # not a match link
             if not isinstance(error, ssi_public.SSIError):
-                applog.info(f"connection check: {error!r}")
+                applog.error("the connection check failed: %r", error)
             return self._tell(str(error), BAD)
-        applog.info("connection check: " + ("works" if a.ok else "doesn't work") + (f" ({a.detail})" if a.detail else ""))
+        (applog.info if a.ok else applog.warn)("connection check: %s. %s%s", "works" if a.ok else "doesn't work", "; ".join(
+            f"{s.name}: {'yes' if s.ok else 'not checked' if s.ok is None else 'no'}" for s in a.steps), f" ({a.detail})" if a.detail else "")
         self._tell(a.say, GOOD if all(s.ok for s in a.steps) else AMBER if a.ok else BAD)
         for i, s in enumerate(a.steps):
             word, colour = ((_tr("Works"), GOOD) if s.ok else (_tr("Not checked"), DIM) if s.ok is None else

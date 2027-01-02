@@ -13,6 +13,7 @@ from typing import Dict, Tuple
 
 import numpy as np
 
+from . import applog
 from .media import ffmpeg_exe
 
 ENV_RATE = 200          # envelope samples per second
@@ -44,6 +45,7 @@ def envelope(path: str) -> np.ndarray:
     try:
         raw = subprocess.run(cmd, capture_output=True, timeout=600).stdout
     except (OSError, subprocess.SubprocessError):
+        applog.quiet("the sound curve couldn't be read")
         raw = b""
     if not raw:
         env = np.zeros(0, dtype=np.float32)
@@ -96,4 +98,4 @@ def forget(path: str = "") -> None:
     try:
         _cache.pop(_key(path), None)
     except OSError:
-        pass
+        applog.quiet("the sound curve couldn't be kept")

@@ -11,7 +11,7 @@ import urllib.error
 from dataclasses import dataclass
 from typing import List, Optional
 
-from . import blocked, ssi_public, updates
+from . import blocked, net, ssi_public, updates
 from .i18n import tr as _tr
 
 KNOWN = "https://shootnscoreit.com/event/22/26547/"       # an old match with public results, to try when there is no other
@@ -33,17 +33,8 @@ class Answer:
     detail: str = ""            # for the log and a bug report
 
 
-def _root(e: BaseException) -> BaseException:
-    """What really went wrong, under our own message."""
-    while True:
-        under = e.__cause__ or (e.reason if isinstance(getattr(e, "reason", None), BaseException) else None)
-        if under is None:
-            return e
-        e = under
-
-
 def _why(e: BaseException) -> str:
-    r = _root(e)
+    r = net.root(e)
     if isinstance(r, ssl.SSLCertVerificationError):
         return _tr("The secure connection wasn't trusted. Check the computer's date and time. An antivirus program or a work "
                    "network can also be the reason.")
@@ -90,7 +81,7 @@ def _local(wrong, off, look: blocked.Look):
                 _tr("Windows Firewall has a rule that blocks the app."))
         return rule + " " + _tr("It is under Outbound Rules in “Windows Defender Firewall with Advanced Security”. Turn it off "
                                 "there, or ask whoever looks after the computer.") + "\n" + blocked.program(), ""
-    refused = getattr(_root(wrong), "winerror", None) == blocked.REFUSED
+    refused = getattr(net.root(wrong), "winerror", None) == blocked.REFUSED
     if look.only_allowed and (refused or look.others):
         return _tr("Windows Firewall only lets out programs that have been allowed.") + " " + allow, ""
     if look.others:
@@ -131,20 +122,20 @@ def check(url: str = "", client=None, online=_online, look=blocked.look) -> Answ
             return Answer(steps, True, _tr("Everything works. The app can get match details."))
         steps.append(Step(_tr("Your match"), False, str(other)))
         return Answer(steps, True, _tr("The connection works, but this match can't be read."), repr(other))
-    detail = f"{wrong!r} <- {_root(wrong)!r}"
+    detail = f"{wrong!r} <- {net.root(wrong)!r}"
     if _answered(wrong):
         return Answer([Step(names[0], True, _tr("Connected")), through, Step(names[1], True, _tr("Answers")),
                        Step(names[2], False, str(wrong))], False,
                       _tr("Shoot'n Score It answers, but the match details can't be read. Try again in a while. On a network "
                           "where you have to sign in, open a web page in your browser first."), detail)
     off = online()
-    trust = isinstance(_root(wrong), ssl.SSLCertVerificationError)      # let through, but not to who it should be
+    trust = isinstance(net.root(wrong), ssl.SSLCertVerificationError)      # let through, but not to who it should be
     seen = blocked.Look() if trust else look(f"{ssi_public.BASE}/ipsc/results/match/{ssi_public.parse_match_url(KNOWN)[1]}/selection/")
     stopped, else_ = _local(wrong, off, seen)
     detail += f"; GitHub: {off!r}; {seen}"
     if stopped:
-        net = Step(names[0], True, _tr("Connected")) if seen.others or off is None else Step(names[0], None)
-        return Answer([net, Step(names[3], False, stopped, _tr("Blocked")), Step(names[1], None), Step(names[2], None)], False,
+        there = Step(names[0], True, _tr("Connected")) if seen.others or off is None else Step(names[0], None)
+        return Answer([there, Step(names[3], False, stopped, _tr("Blocked")), Step(names[1], None), Step(names[2], None)], False,
                       _tr("Something on this computer stops the app from reaching Shoot'n Score It."), detail)
     app = Step(names[3], None, "" if trust else else_)
     if off is not None:
