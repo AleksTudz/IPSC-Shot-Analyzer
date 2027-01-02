@@ -1908,10 +1908,10 @@
 "Even": "Régulier",
 "Overshoots a little": "Dépasse un peu",
 "Save as preset": "Enregistrer comme modèle",
-"The preset keeps the title card with its sponsors, the transitions, the stage cards, the music and the export choices, but not the stages. The match's name, club and date in the titles are filled in with the next one's.": "Le modèle garde le carton-titre avec ses sponsors, les transitions, les cartes de stage, la musique et les choix d'export, mais pas les stages. Le nom, le club et la date du match dans les titres sont remplacés par ceux du suivant.",
+"The preset keeps the title card with its sponsors, the transitions, the stage cards and the export choices, but not the stages. The match's name, club and date in the titles are filled in with the next one's.": "Le modèle garde le carton-titre avec ses sponsors, les transitions, les cartes de stage et les choix d'export, mais pas les stages. Le nom, le club et la date du match dans les titres sont remplacés par ceux du suivant.",
 "&Presets": "&Modèles",
 "Presets": "Modèles",
-"Keep the title card, sponsors, transitions, cards, music and export choices for the next match": "Garder le carton-titre, les sponsors, les transitions, les cartes, la musique et les choix d'export pour le prochain match",
+"Keep the title card, sponsors, transitions, cards and export choices for the next match": "Garder le carton-titre, les sponsors, les transitions, les cartes et les choix d'export pour le prochain match",
 "{0} are filled in from the match": "{0} sont remplis d'après le match",
 "Save this match as a preset…": "Enregistrer ce match comme modèle…",
 "Saved the preset “{0}”. Presets ▸ New match from uses it.": "Modèle « {0} » enregistré. Modèles ▸ Nouveau match depuis l'utilise.",
@@ -1926,5 +1926,6 @@
 "Couldn't read the preset:\n{0}": "Impossible de lire le modèle :\n{0}",
 "first": "au début",
 "last": "à la fin",
-"after stage {0}": "après le stage {0}"
+"after stage {0}": "après le stage {0}",
+"Take the music and the sound levels along": "Emporter la musique et les niveaux sonores"
 }

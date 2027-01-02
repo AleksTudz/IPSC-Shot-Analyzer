@@ -1908,10 +1908,10 @@
 "Even": "Uniforme",
 "Overshoots a little": "Se pasa un poco y vuelve",
 "Save as preset": "Guardar como plantilla",
-"The preset keeps the title card with its sponsors, the transitions, the stage cards, the music and the export choices, but not the stages. The match's name, club and date in the titles are filled in with the next one's.": "La plantilla guarda la carátula con sus patrocinadores, las transiciones, las tarjetas de ejercicio, la música y las opciones de exportación, pero no los ejercicios. El nombre, el club y la fecha de la competición en los títulos se sustituyen por los de la siguiente.",
+"The preset keeps the title card with its sponsors, the transitions, the stage cards and the export choices, but not the stages. The match's name, club and date in the titles are filled in with the next one's.": "La plantilla guarda la carátula con sus patrocinadores, las transiciones, las tarjetas de ejercicio y las opciones de exportación, pero no los ejercicios. El nombre, el club y la fecha de la competición en los títulos se sustituyen por los de la siguiente.",
 "&Presets": "&Plantillas",
 "Presets": "Plantillas",
-"Keep the title card, sponsors, transitions, cards, music and export choices for the next match": "Conservar carátula, patrocinadores, transiciones, tarjetas, música y opciones de exportación para la próxima competición",
+"Keep the title card, sponsors, transitions, cards and export choices for the next match": "Conservar carátula, patrocinadores, transiciones, tarjetas y opciones de exportación para la próxima competición",
 "{0} are filled in from the match": "{0} se rellenan con los datos de la competición",
 "Save this match as a preset…": "Guardar esta competición como plantilla…",
 "Saved the preset “{0}”. Presets ▸ New match from uses it.": "Plantilla «{0}» guardada. Plantillas ▸ Nueva competición desde la usa.",
@@ -1926,5 +1926,6 @@
 "Couldn't read the preset:\n{0}": "No se pudo leer la plantilla:\n{0}",
 "first": "al principio",
 "last": "al final",
-"after stage {0}": "después del ejercicio {0}"
+"after stage {0}": "después del ejercicio {0}",
+"Take the music and the sound levels along": "Llevar también la música y los niveles de sonido"
 }

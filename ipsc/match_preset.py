@@ -1,5 +1,5 @@
-"""A match film's make-up without the match: title card, sponsors, transitions, stage cards, music, intro and outro clips, and
-how it is exported. Saved once, and used for the next match, where only the stages are new.
+"""A match film's make-up without the match: title card, sponsors, transitions, stage cards, intro and outro clips, how it is
+exported, and the music if you like. Saved once, and used for the next match, where only the stages are new.
 
 Presets are JSON files in the app's folder. The pictures, logos and the music are copied there, so that a preset still works
 when the originals have been moved. Clips are pointed at where they are, since they can be very large.
@@ -79,8 +79,9 @@ def where(match: Match, entry: Entry) -> int:
     return LAST if before and before == sum(e.kind == KIND_STAGE for e in match.entries) else before
 
 
-def to_dict(match: Match, clips: Optional[Sequence[Entry]] = None) -> dict:
-    """clips: the ones to take along. Left out, it is those before the first stage and after the last."""
+def to_dict(match: Match, clips: Optional[Sequence[Entry]] = None, music: bool = False) -> dict:
+    """clips: the ones to take along. Left out, it is those before the first stage and after the last. music: the song and
+    the sound levels too."""
     if clips is None:
         clips = [e for e in match.entries if e.kind == KIND_CLIP and where(match, e) in (0, LAST)]
     intro = asdict(match.intro)
@@ -88,7 +89,7 @@ def to_dict(match: Match, clips: Optional[Sequence[Entry]] = None) -> dict:
     intro["image"] = _keep(intro["image"])
     intro["logos"] = [_keep(p) for p in intro["logos"]]
     audio = asdict(match.audio)
-    audio["path"] = _keep(audio["path"])
+    audio["path"] = _keep(audio["path"]) if music else ""
     styles = []
     for e in match.entries:
         if e.kind == KIND_STAGE:
@@ -102,13 +103,13 @@ def to_dict(match: Match, clips: Optional[Sequence[Entry]] = None) -> dict:
             d["path"], d["after"] = e.abs_path(match.base_dir), where(match, e)
             d["card"]["image"] = _keep(d["card"]["image"])
             kept.append(d)
-    return {"format": FORMAT, "version": VERSION, "club": match.club, "intro": intro, "audio": audio,
+    return {"format": FORMAT, "version": VERSION, "club": match.club, "intro": intro, "audio": audio if music else None,
             "export": asdict(match.export), "closing": asdict(match.closing), "styles": styles, "clips": kept}
 
 
-def save(name: str, match: Match, clips: Optional[Sequence[Entry]] = None) -> Path:
+def save(name: str, match: Match, clips: Optional[Sequence[Entry]] = None, music: bool = False) -> Path:
     p = file_for(name)
-    atomic_write(str(p), json.dumps(to_dict(match, clips), ensure_ascii=False, indent=1))
+    atomic_write(str(p), json.dumps(to_dict(match, clips, music), ensure_ascii=False, indent=1))
     return p
 
 
@@ -129,7 +130,9 @@ def apply(preset: dict, match: Match) -> None:
     """Give a match this make-up. Its stages stay, in their order, and so do its name, date and clips."""
     p = Match.from_json(json.dumps({k: preset.get(k) for k in ("intro", "audio", "export", "closing")}
                                    | {"entries": preset.get("clips") or []}), "")
-    match.intro, match.audio, match.export, match.closing = p.intro, p.audio, p.export, p.closing
+    match.intro, match.export, match.closing = p.intro, p.export, p.closing
+    if preset.get("audio"):                    # without it, the match keeps the music it has
+        match.audio = p.audio
     match.club = match.club or preset.get("club", "")
     match.styles = copy.deepcopy(preset.get("styles") or [])
     # the clips of a preset that was used before this one go; those the user added stay

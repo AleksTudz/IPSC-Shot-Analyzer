@@ -59,7 +59,7 @@ for e in stages[1:]:
     e.join, e.card.enabled, e.result = Join(kind="slide", ms=900), True, "none"
 m.entries[-1].join = Join(kind="fade")
 before = m.to_json()
-P.save("Our matches", m)
+P.save("Our matches", m, music=True)
 assert m.to_json() == before, "the match itself isn't touched"
 assert P.names() == ["Our matches"]
 for name in ("back.png", "logo.png", "song.mp3"):
@@ -82,6 +82,13 @@ assert new.entries[3].join.ms == 900, "each has its own"
 assert Match.from_json(new.to_json(), root).state() == new.state(), "and it is kept in the match"
 new.add_clip(clip("later.mp4"))
 assert new.entries[-1].path.endswith("later.mp4"), "what you add yourself goes last, as always"
+
+P.save("No music", m)
+quiet = Match(base_dir=root)
+quiet.audio.path, quiet.audio.gain = clip("other.mp3"), 0.2
+P.apply(P.load("No music"), quiet)
+assert quiet.audio.path.endswith("other.mp3") and quiet.audio.gain == 0.2 and quiet.intro.enabled, "the music is left as it is"
+P.delete("No music")
 
 # on a match that has stages already, and twice
 old = Match(name="Old", base_dir=root)
@@ -121,7 +128,7 @@ w._refresh()
 W.PresetDialog.exec = lambda self: (self.name.setText("From: the/window"), QDialog.Accepted)[1]
 QMessageBox.question = staticmethod(lambda *a, **k: QMessageBox.Yes)
 dlg = W.PresetDialog(w.m)
-assert [c.isChecked() for c, _ in dlg.clips] == [True, False, True]
+assert [c.isChecked() for c, _ in dlg.clips] == [True, False, True] and not dlg.music.isChecked()
 w.save_preset()
 assert "From the window" in P.names()
 menu = QMenu()

@@ -29,7 +29,7 @@ The app is free. If it has helped you and you want to support the work on it:
 
 ## What's new in 1.59.0
 
-* **Match presets**: save the title card, sponsors, transitions, stage cards, music, intro and outro, and use them for the next match. See
+* **Match presets**: save the title card, sponsors, transitions, stage cards, intro and outro, and use them for the next match. See
   [Match presets](#match-presets).
 * **Transitions between the clips in a match film**, and a card that introduces each stage. See [Transitions and stage
   cards](#transitions-and-stage-cards).
@@ -615,8 +615,9 @@ When a match film looks as you want it, choose **Presets ▸ Save this match as 
 match from**, fill in its name and add its stages. They get the same transitions and cards, in the same order, and with more stages than
 last time the rest get what most of them have. An outro stays last.
 
-* **Kept**: the title card with its picture and sponsors, the transitions, the stage cards, which result screens are left out, the music,
-  how the film ends, the export choices, and the clips you tick, such as an intro and an outro.
+* **Kept**: the title card with its picture and sponsors, the transitions, the stage cards, which result screens are left out, how
+  the film ends, the export choices, and the clips you tick, such as an intro and an outro.
+* **The music** and its levels come along only if you tick it. Otherwise each match has its own.
 * **Not kept**: the stages, and what is set in each of them, such as its overlay. For overlays, each shooter has [a folder of their
   own](#your-own-design-and-one-for-each-format).
 * The match's name, club and date in the titles become `{match}`, `{club}` and `{date}`, so that the next match gets its own.

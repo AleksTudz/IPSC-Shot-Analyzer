@@ -1908,10 +1908,10 @@
 "Even": "Uniforme",
 "Overshoots a little": "Va un po' oltre e torna",
 "Save as preset": "Salva come modello",
-"The preset keeps the title card with its sponsors, the transitions, the stage cards, the music and the export choices, but not the stages. The match's name, club and date in the titles are filled in with the next one's.": "Il modello conserva il titolo iniziale con gli sponsor, le transizioni, le schede degli stage, la musica e le scelte di esportazione, ma non gli stage. Nome, club e data della gara nei titoli vengono sostituiti con quelli della prossima.",
+"The preset keeps the title card with its sponsors, the transitions, the stage cards and the export choices, but not the stages. The match's name, club and date in the titles are filled in with the next one's.": "Il modello conserva il titolo iniziale con gli sponsor, le transizioni, le schede degli stage e le scelte di esportazione, ma non gli stage. Nome, club e data della gara nei titoli vengono sostituiti con quelli della prossima.",
 "&Presets": "&Modelli",
 "Presets": "Modelli",
-"Keep the title card, sponsors, transitions, cards, music and export choices for the next match": "Conserva titolo iniziale, sponsor, transizioni, schede, musica e scelte di esportazione per la prossima gara",
+"Keep the title card, sponsors, transitions, cards and export choices for the next match": "Conserva titolo iniziale, sponsor, transizioni, schede e scelte di esportazione per la prossima gara",
 "{0} are filled in from the match": "{0} vengono compilati dalla gara",
 "Save this match as a preset…": "Salva questa gara come modello…",
 "Saved the preset “{0}”. Presets ▸ New match from uses it.": "Modello “{0}” salvato. Si usa con Modelli ▸ Nuova gara da.",
@@ -1926,5 +1926,6 @@
 "Couldn't read the preset:\n{0}": "Impossibile leggere il modello:\n{0}",
 "first": "all'inizio",
 "last": "alla fine",
-"after stage {0}": "dopo lo stage {0}"
+"after stage {0}": "dopo lo stage {0}",
+"Take the music and the sound levels along": "Porta con sé la musica e i livelli audio"
 }

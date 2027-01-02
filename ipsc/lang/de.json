@@ -1908,10 +1908,10 @@
 "Even": "Gleichmäßig",
 "Overshoots a little": "Schwingt etwas über",
 "Save as preset": "Als Vorlage speichern",
-"The preset keeps the title card with its sponsors, the transitions, the stage cards, the music and the export choices, but not the stages. The match's name, club and date in the titles are filled in with the next one's.": "Die Vorlage behält das Titelbild mit Sponsoren, die Übergänge, die Stage-Karten, die Musik und die Exportwahl, aber nicht die Stages. Name, Verein und Datum des Matches in den Titeln werden durch die des nächsten ersetzt.",
+"The preset keeps the title card with its sponsors, the transitions, the stage cards and the export choices, but not the stages. The match's name, club and date in the titles are filled in with the next one's.": "Die Vorlage behält das Titelbild mit Sponsoren, die Übergänge, die Stage-Karten und die Exportwahl, aber nicht die Stages. Name, Verein und Datum des Matches in den Titeln werden durch die des nächsten ersetzt.",
 "&Presets": "&Vorlagen",
 "Presets": "Vorlagen",
-"Keep the title card, sponsors, transitions, cards, music and export choices for the next match": "Titelbild, Sponsoren, Übergänge, Karten, Musik und Exportwahl für das nächste Match behalten",
+"Keep the title card, sponsors, transitions, cards and export choices for the next match": "Titelbild, Sponsoren, Übergänge, Karten und Exportwahl für das nächste Match behalten",
 "{0} are filled in from the match": "{0} werden aus dem Match ausgefüllt",
 "Save this match as a preset…": "Dieses Match als Vorlage speichern…",
 "Saved the preset “{0}”. Presets ▸ New match from uses it.": "Vorlage „{0}“ gespeichert. Vorlagen ▸ Neues Match aus verwendet sie.",
@@ -1926,5 +1926,6 @@
 "Couldn't read the preset:\n{0}": "Die Vorlage konnte nicht gelesen werden:\n{0}",
 "first": "am Anfang",
 "last": "am Ende",
-"after stage {0}": "nach Stage {0}"
+"after stage {0}": "nach Stage {0}",
+"Take the music and the sound levels along": "Musik und Lautstärken mitnehmen"
 }

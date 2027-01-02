@@ -165,10 +165,12 @@ class PresetDialog(QDialog):
         f = QFormLayout(self)
         self.name = QLineEdit(match.club or match.name)
         f.addRow(_tr("Name"), self.name)
-        what = QLabel(_tr("The preset keeps the title card with its sponsors, the transitions, the stage cards, the music and the export "
+        what = QLabel(_tr("The preset keeps the title card with its sponsors, the transitions, the stage cards and the export "
                           "choices, but not the stages. The match's name, club and date in the titles are filled in with the next one's."))
         what.setWordWrap(True)
         f.addRow(what)
+        self.music = QCheckBox(_tr("Take the music and the sound levels along"))
+        self.music.setVisible(bool(match.audio.path))
         self.clips = []
         for e in match.entries:
             if e.kind == KIND_CLIP:
@@ -180,6 +182,7 @@ class PresetDialog(QDialog):
             f.addRow(QLabel(_tr("Clips to take along, such as an intro and an outro:")))
             for c, _e in self.clips:
                 f.addRow(c)
+        f.addRow(self.music)
         bb = QDialogButtonBox(QDialogButtonBox.Save | QDialogButtonBox.Cancel)
         bb.accepted.connect(self.accept)
         bb.rejected.connect(self.reject)
@@ -335,7 +338,7 @@ class MatchWindow(QMainWindow):
         ps.aboutToShow.connect(lambda: self._fill_presets(ps))
         self.presets_menu = ps
         b = QPushButton(_tr("Presets"))
-        b.setToolTip(_tr("Keep the title card, sponsors, transitions, cards, music and export choices for the next match"))
+        b.setToolTip(_tr("Keep the title card, sponsors, transitions, cards and export choices for the next match"))
         b.setMenu(ps)
         row.insertWidget(row.count() - 1, b)
         e = self.menuBar().addMenu(_tr("&Edit"))
@@ -1259,7 +1262,7 @@ class MatchWindow(QMainWindow):
                 self, _tr("Save as preset"), _tr("Replace the preset “{0}”?", name)) != QMessageBox.Yes:
             return
         try:
-            match_preset.save(name, self.m, dlg.chosen())
+            match_preset.save(name, self.m, dlg.chosen(), dlg.music.isChecked())
         except OSError as e:
             applog.quiet("a match preset couldn't be saved", major=True)
             QMessageBox.critical(self, _tr("Save as preset"), _tr("Couldn't write the file:\n{0}", e))
