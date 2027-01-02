@@ -84,7 +84,7 @@ def instagram(p, W=1080, H=1350):
     _text(p, x - 2, 1068, "See where your time goes", 56, INK, QFont.DemiBold, False)
     ticks(p, W - 64 - 112, 1062, 2.3)
     wave(p, 64, W + 30, 1176, 1.25, .70, 4.4)
-    _text(p, 64, 1292, "Windows, macOS and Linux", 36, INK, QFont.DemiBold, False)
+    _text(p, 64, 1292, "For Windows, macOS and Linux", 36, INK, QFont.DemiBold, False)
     corners(p, W, H, 26, 110, 4)
 
 
@@ -102,7 +102,7 @@ def banner(p, W=1280, H=640):
     _text(p, 536, 406, "See where your time goes", 40, INK, QFont.DemiBold, False)
     ticks(p, r - 82, 402, 1.6)
     wave(p, 356, W + 34, 496, 1.0, .70, 3.2)
-    _text(p, 356, 594, "Windows, macOS and Linux", 29, INK, QFont.DemiBold, False)
+    _text(p, 356, 594, "For Windows, macOS and Linux", 29, INK, QFont.DemiBold, False)
     corners(p, W, H, 20, 74, 3)
 
 
