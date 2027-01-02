@@ -460,6 +460,22 @@ class AnalysisWindow(QDialog):
         self.kinds = Kinds()
         self.kinds.picked.connect(self._kind)
         v.addWidget(self.kinds)
+        row = QHBoxLayout()
+        self.target_lbl = QLabel(_tr("Target:"))
+        row.addWidget(self.target_lbl)
+        self.b_target = {}
+        for k, tip in (("paper", _tr("A paper target, with alpha, charlie and delta")),
+                       ("popper", _tr("Steel that falls over. A hit counts as an alpha, and there is no charlie or delta")),
+                       ("plate", _tr("Steel too, round or square. A hit counts as an alpha, and there is no charlie or delta"))):
+            b = QPushButton(_tr(review.TARGETS[k]))
+            b.setCheckable(True)
+            b.setAutoDefault(False)
+            b.setToolTip(tip)
+            b.clicked.connect(lambda _=False, k=k: self._target(k))
+            row.addWidget(b)
+            self.b_target[k] = b
+        row.addStretch(1)
+        v.addLayout(row)
         self.aimed = AimedView()
         self.aimed.corrected.connect(lambda spot: self.aimed_at(self.sel, spot))
         self.aimed.measure.connect(self._measure_aim)
@@ -581,9 +597,20 @@ class AnalysisWindow(QDialog):
             return
         img = next((p.img for p in (self.aimed.pic, self.aim.shot) if p.img is not None and p.q is aimed_row(p, t, i)), None)
         redo = []
-        self._change(N_("target put right"), lambda t: redo.extend(aimed.correct(t, i, spot, img)))
+        kind = review.targets_said(t)[i]
+        self._change(N_("target put right"), lambda t: redo.extend(aimed.correct(t, i, spot, img, kind)))
         self.redo |= {t.aimed[n]["t"] for n in redo}
         self._time_again()
+
+    def _target(self, kind):
+        """What kind of target the chosen shot was at. Again takes it back."""
+        t, i = self.track, self.sel
+        said = review.targets_said(t)[i]
+        q = aimed.of(t).get(i)
+        self._change(N_("kind of target"), lambda t: review.set_target(t, i, "" if said == kind else kind))
+        if said != kind and q is not None and q.size and q.kind != kind and not self.aim.worker:
+            c = q.row["c"][q.row["pick"]]               # the same place, with another outline
+            self.aimed_at(i, (c[0], c[1]))
 
     def _time_again(self):
         """The moments that a correction has made unknown, found anew behind the scenes. One at a time."""
@@ -723,7 +750,7 @@ class AnalysisWindow(QDialog):
         self.aimed.setVisible(False)
         for q in (self.strip, self.shot_lbl, self.kinds, self.b_join, self.b_auto, self.agree, self.b_use,
                   self.place_table, self.bar, self.bar_note, self.pause_lbl, *self.b_pause.values(), self.rounds_lbl,
-                  self.rounds, self.maybe_lbl, self.b_next, self.gun_lbl, self.gun, self.gun_head, self.gun_table, self.gun_note,
+                  self.rounds, self.target_lbl, *self.b_target.values(), self.maybe_lbl, self.b_next, self.gun_lbl, self.gun, self.gun_head, self.gun_table, self.gun_note,
                   self.b_gun_use):
             q.setVisible(has)
         self.none.setVisible(not has)
@@ -768,6 +795,13 @@ class AnalysisWindow(QDialog):
                                   "transition": _tr(". Counted as a transition, going by the time.")}.get(review.sorts(t, now)[i], "")))
         self.kinds.setVisible(hf)
         self.kinds.show_kind(said[i])
+        at_ = review.targets(t)[i]
+        for k in "CD":
+            self.kinds.b[k].setEnabled(at_ not in review.STEEL)
+        self.target_lbl.setVisible(hf)
+        for k, b in self.b_target.items():
+            b.setVisible(hf)
+            b.setChecked(k == at_)
         start = self._start_of(i)
         self.b_join.setEnabled(start > 0)
         self.b_auto.setEnabled(t.place_by_hand)

@@ -120,7 +120,7 @@ class ShooterForm(QGroupBox):
         g.setContentsMargins(0, 0, 0, 0)
         self.spins = {}
         for col, (lab, attr) in enumerate([(_tr("Alpha"), "alpha"), (_tr("Charlie"), "charlie"), (_tr("Delta"), "delta"),
-                                           (_tr("Mike"), "mike"), (_tr("No-shoot"), "no_shoot"), (_tr("Procedural"), "procedurals")]):
+                                           (_tr("Mike"), "mike"), (_tr("Of which steel"), "steel"), (_tr("No-shoot"), "no_shoot"), (_tr("Procedural"), "procedurals")]):
             g.addWidget(QLabel(lab), 0, col)
             sp = QSpinBox()
             sp.setRange(0, 999)
@@ -465,6 +465,7 @@ class ShooterForm(QGroupBox):
 
     def apply(self):
         t = self.track
+        self.spins["steel"].setValue(min(self.spins["steel"].value(), self.spins["alpha"].value()))
         t.camera = self.camera.currentData()
         new_path = self.video.text().strip()
         if new_path != t.video_path:
@@ -473,6 +474,7 @@ class ShooterForm(QGroupBox):
             t.clear_trace()
             t.rejected_why = []
             t.shot_marks, t.pauses, t.what_ifs, t.guns, t.log_id = [], [], [], [], ""       # another film, another run
+            t.target_kinds, t.shooter.steel = [], 0
             t.place_by_hand, t.place_starts, t.place_needs = False, [], []
             t.shooter.gun_hits = {}
         sh = t.shooter

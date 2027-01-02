@@ -66,6 +66,7 @@ def use_as_result(track) -> None:
     """Make the marked shots the stage's hits. Misses and no-shoots without a shot stay as they were."""
     sh, got = track.shooter, count(marks(track))
     sh.alpha, sh.charlie, sh.delta = got["A"], got["C"], got["D"]
+    sh.steel = steel_hits(track)
     sh.mike, sh.no_shoot = max(sh.mike, got["M"]), max(sh.no_shoot, got["N"])
     sh.score = max(0.0, scoring.ipsc_points(sh))
 
@@ -84,12 +85,61 @@ def filled(track) -> List[str]:
     rest = {k: left[k] for k in "CDM"}
     rest["X"] = len(open_) - sum(left.values())
     odd = [k for _, _, k in sorted(((j + 0.5) / n, i, k) for i, (k, n) in enumerate(rest.items()) for j in range(n))]
+    # there is no charlie or delta on steel, so those go to the others as far as they will
+    on = targets(track)
+    paper = [i for i in open_ if on[i] not in STEEL]
+    if len(odd) <= len(paper) < len(open_):
+        for i in open_:
+            out[i] = "A"
+        open_ = paper
     row = ["A"] * len(open_)
     for i, k in enumerate(odd):
         row[int((i + 0.7) * len(row) / len(odd))] = k
     for i, k in zip(open_, row):
         out[i] = k
     return out
+
+
+# ------------------------------------------------------------------ what kind of target each shot was at
+TARGETS = {"paper": N_("Paper target"), "popper": N_("Popper"), "plate": N_("Steel plate")}
+STEEL = ("popper", "plate")
+
+
+def targets_said(track) -> List[str]:
+    """The kind of target for each shot where the user has said so, "" elsewhere."""
+    shots = track.sorted_shots()
+    out, best = [""] * len(shots), [SAME] * len(shots)
+    for t, kind in track.target_kinds:
+        if not shots:
+            break
+        i = min(range(len(shots)), key=lambda k: abs(shots[k] - t))
+        if abs(shots[i] - t) < best[i] and kind in TARGETS:
+            out[i], best[i] = kind, abs(shots[i] - t)
+    return out
+
+
+def targets(track) -> List[str]:
+    """The kind of target for each shot: as the user has said, else as seen in the film, else ""."""
+    out, shots = targets_said(track), track.sorted_shots()
+    for r in track.aimed:
+        if r.get("pick", -1) >= 0 and r.get("kind") in TARGETS:
+            i = next((k for k, s in enumerate(shots) if abs(s - r["t"]) < SAME), None)
+            if i is not None:
+                out[i] = out[i] or r["kind"]
+    return out
+
+
+def set_target(track, i: int, kind: str) -> None:
+    now, shots = targets_said(track), track.sorted_shots()
+    now[i] = kind if kind in TARGETS else ""
+    track.target_kinds = [[t, k] for t, k in zip(shots, now) if k]
+    if kind in STEEL and marks(track)[i] in ("C", "D"):
+        mark(track, i, "A")                             # steel is hit or it isn't
+
+
+def steel_hits(track) -> int:
+    """How many of the shots marked as alphas were on steel."""
+    return sum(m == "A" and k in STEEL for m, k in zip(marks(track), targets(track)))
 
 
 # ------------------------------------------------------------------ what the time before a shot was

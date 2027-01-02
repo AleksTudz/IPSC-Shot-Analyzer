@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import copy
+import html
 import json
 import os
 
@@ -255,6 +256,34 @@ class Preview(QWidget):
 
 
 # ---------------------------------------------------------------------------
+HF_ONLY = ("hf_gauge", "placement", "guns")
+
+
+def shown_in(project, theme, asset_id: str) -> list:
+    """The places an image is to be seen, as the overlay is now."""
+    on, out = [e for e in theme.elements if e.enabled], []
+    for t in project.tracks[:2 if project.mode == "sbs" else 1]:
+        sh, e = t.shooter, theme.end
+        plates = [q for q in on if q.kind == "name_plate"]
+        if sh.logo_id == asset_id:
+            out += [_tr("on the name plate")] if any(q.params.get("logo") == "shooter_logo" for q in plates) else []
+            out += [_tr("as a logo on the video")] if any(q.kind == "logo" and q.params.get("source", "shooter_logo") == "shooter_logo" for q in on) else []
+            out += [_tr("on the end screen")] if e.show_logo else []
+        if sh.club_logo_id == asset_id:
+            out += [_tr("on the name plate")] if any(q.params.get("club_logo", True) or q.params.get("logo") == "club_logo" for q in plates) else []
+            out += [_tr("as a logo on the video")] if any(q.kind == "logo" and q.params.get("source") == "club_logo" for q in on) else []
+            out += [_tr("on the end screen")] if e.show_logo else []
+        if asset_id in sh.sponsor_ids:
+            out += [_tr("in the sponsor spots")] if any(q.kind == "sponsors" and q.params.get("source", "shooter") == "shooter" for q in on) else []
+            out += [_tr("among the sponsors on the end screen")] if e.show_sponsors else []
+    here = "asset:" + asset_id
+    out += [_tr("on the name plate")] if any(q.kind == "name_plate" and q.params.get("logo") == here for q in on) else []
+    out += [_tr("as a logo on the video")] if any(q.kind == "logo" and q.params.get("source") == here for q in on) else []
+    out += [_tr("in the sponsor spots")] if any(q.kind == "sponsors" and q.params.get("source") == "chosen" and asset_id in q.params.get("ids", ()) for q in on) else []
+    out += [_tr("as the target on the end screen")] if theme.end.target == "custom" and theme.end.custom_target == asset_id else []
+    return list(dict.fromkeys(out))
+
+
 class OverlayEditor(QDialog):
     def __init__(self, project, readers, infos, tau_hint: float = 2.0, parent=None):
         super().__init__(parent)
@@ -367,6 +396,8 @@ class OverlayEditor(QDialog):
         self.preview.request()
 
     def changed(self):
+        if hasattr(self, "where"):
+            self._say_where()
         if not self._building:
             self.preview.request()
 
@@ -377,8 +408,8 @@ class OverlayEditor(QDialog):
         if allow_none:
             cb.addItem(_tr("(none)"), "")
         for m in scoring.METRICS.values():
-            tag = "" if (m.sports is None or self.pr.sport in m.sports) else _tr("  · other sport")
-            cb.addItem(f"{_tr(m.group)} — {_tr(m.label)}{tag}", m.key)
+            if m.key == current or scoring.suits(m.key, self.pr.sport, self.theme.end.target):
+                cb.addItem(f"{_tr(m.group)} — {_tr(m.label)}", m.key)
         i = cb.findData(current)
         cb.setCurrentIndex(max(0, i))
         return cb
@@ -419,6 +450,8 @@ class OverlayEditor(QDialog):
                     both.addSeparator()
                 both.addAction(label.partition(": ")[2].capitalize(), lambda k=k: self.add_element(k))
                 continue
+            if k == "gap" and self.pr.mode != "sbs" or k in HF_ONLY and not scoring.is_hit_factor(self.pr.sport):
+                continue                                # there is nothing it could show here
             menu.addAction(label, lambda k=k: self.add_element(k))
         add.setMenu(menu)
         for b in (add,):
@@ -1046,7 +1079,11 @@ class OverlayEditor(QDialog):
         v.addWidget(QLabel(_tr("Images in this project: logos, sponsor logos, custom targets")))
         self.asset_list = QListWidget()
         self.asset_list.setIconSize(QSize(80, 40))
+        self.asset_list.currentItemChanged.connect(lambda *_: self._say_where())
         v.addWidget(self.asset_list, 1)
+        self.where = QLabel()
+        self.where.setWordWrap(True)
+        v.addWidget(self.where)
         row = QHBoxLayout()
         for txt, fn in ((_tr("Add images…"), self.add_assets), (_tr("Rename…"), self.rename_asset),
                         (_tr("Remove"), self.remove_asset)):
@@ -1054,6 +1091,11 @@ class OverlayEditor(QDialog):
             b.clicked.connect(fn)
             row.addWidget(b)
         v.addLayout(row)
+        how = QLabel(_tr("<small>An image isn't shown until it is used for something. Own logo and club logo: on the name plate and the "
+                         "end screen. Sponsors: in the sponsor spots and on the end screen. To place one anywhere else, add <b>Logo / "
+                         "image</b> under Elements.</small>"))
+        how.setWordWrap(True)
+        v.addWidget(how)
         self.assign_box = QGroupBox(_tr("Use for each shooter"))
         self.assign_layout = QVBoxLayout(self.assign_box)
         v.addWidget(self.assign_box, 2)
@@ -1098,6 +1140,15 @@ class OverlayEditor(QDialog):
             lst.itemChanged.connect(sp_changed)
             f.addRow(_tr("Sponsors"), lst)
             lay.addWidget(g)
+
+    def _say_where(self):
+        """Where the chosen image is to be seen."""
+        a = self._sel_asset()
+        self.where.setVisible(a is not None)
+        if a is not None:
+            got = shown_in(self.pr, self.theme, a.id)
+            self.where.setText(_tr("<b>{0}</b> is shown: {1}.", html.escape(a.name), ", ".join(got)) if got else
+                               _tr("<b>{0}</b> isn't shown anywhere yet.", html.escape(a.name)))
 
     def add_assets(self):
         files, _ = QFileDialog.getOpenFileNames(self, _tr("Add logos / images"), "", IMAGE_FILTER)
@@ -1200,12 +1251,17 @@ class OverlayEditor(QDialog):
         self.end_logo.setChecked(e.show_logo)
         self.end_spons.setChecked(e.show_sponsors)
         for i, cb in enumerate(self.stat_cbs):
-            cb.setCurrentIndex(max(0, cb.findData(e.stats[i] if i < len(e.stats) else "")))
+            now = e.stats[i] if i < len(e.stats) else ""
+            cb.clear()                                  # what there is to choose goes by the target
+            fresh = self._metric_combo(now, allow_auto=True)
+            for n in range(fresh.count()):
+                cb.addItem(fresh.itemText(n), fresh.itemData(n))
+            cb.setCurrentIndex(max(0, cb.findData(now)))
         self.rows_list.clear()
         order = list(e.rows) + [k for k in scoring.METRICS if k not in e.rows]
         for k in order:
             m = scoring.METRICS[k]
-            if m.live:
+            if m.live or k not in e.rows and not scoring.suits(k, self.pr.sport, e.target):
                 continue
             it = QListWidgetItem(f"{_tr(m.label)}   ({_tr(m.group)})")
             it.setData(Qt.UserRole, k)
@@ -1218,7 +1274,7 @@ class OverlayEditor(QDialog):
         if self._building:
             return
         e = self.theme.end
-        e.target = self.target_cb.currentData()
+        before, e.target = e.target, self.target_cb.currentData()
         self.custom_target_cb.setEnabled(e.target == "custom")
         e.custom_target = self.custom_target_cb.currentData() or ""
         e.title = self.end_title.text()
@@ -1231,6 +1287,9 @@ class OverlayEditor(QDialog):
                   if self.rows_list.item(i).checkState() == Qt.Checked]
         if not self.show_end.isChecked():
             self.show_end.setChecked(True)
+        if e.target != before:
+            self._load_end()
+            self._build_props()
         self.preview.request()
 
     # ------------------------------------------------------------------ presets

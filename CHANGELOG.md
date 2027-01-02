@@ -13,6 +13,24 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ---
 
+## [1.55.0] - 2027-01-02 - Public beta
+
+### Added
+- **Steel in the analysis.** Say under *Review* whether a shot was at a paper target, a popper or a steel plate. Steel can't be
+  a charlie or a delta, and it gets its own times under *Over time*.
+- **The app finds steel by itself** in head camera videos: it sees poppers and plates fall after the shot, and credits the shot
+  that was aimed at them. Small paper targets far away are found too. It can be turned off when you measure, since it takes time.
+- The target is shown with its real outline: octagon, popper or plate. Say what it was and click it, and the outline is fitted
+  there and remembered.
+- **It remembers how you hold the gun.** Where the gun sits below the target is kept for each shooter and helps in the next run.
+- **Steel in the scoring**: how many of the alphas were on steel. It can be shown on the overlay as *Steel* too.
+- *Logos & sponsors* in the overlay editor says where each image is shown, or that it isn't shown anywhere yet.
+
+### Changed
+- The overlay editor only offers what fits the sport and the chosen target. With a steel target, for instance, alpha, charlie
+  and delta are left out. What is already in use stays.
+- The share of alphas under *Over time* no longer counts steel, where every hit is an alpha.
+
 ## [1.54.0] - 2027-01-01 - Public beta
 
 ### Added

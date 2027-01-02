@@ -252,6 +252,7 @@ METRICS: Dict[str, Metric] = {m.key: m for m in [
     _m("charlie", N_("CHARLIE"), N_("IPSC / USPSA / SRA"), lambda c: str(c.sh.charlie), sports=HF),
     _m("delta", N_("DELTA"), N_("IPSC / USPSA / SRA"), lambda c: str(c.sh.delta), sports=HF),
     _m("mike", N_("MIKE"), N_("IPSC / USPSA / SRA"), lambda c: str(c.sh.mike), sports=HF),
+    _m("steel", N_("STEEL"), N_("IPSC / USPSA / SRA"), lambda c: str(c.sh.steel), sports=HF),
     _m("no_shoot", N_("NO-SHOOT"), N_("IPSC / USPSA / SRA"), lambda c: str(c.sh.no_shoot), sports=HF),
     _m("procedurals", N_("PROCEDURALS"), N_("IPSC / USPSA / SRA"), lambda c: str(c.sh.procedurals), sports=HF),
     _m("acdm", "A / C / D / M", N_("IPSC / USPSA / SRA"),
@@ -331,3 +332,14 @@ def fill_placeholders(text: str, ctx: Ctx) -> str:
         if tok in out:
             out = out.replace(tok, value(k, ctx))
     return out
+
+
+ZONES = {"alpha", "charlie", "delta", "acdm", "alpha_pct"}
+
+
+def suits(key: str, sport: str, target: str = "auto") -> bool:
+    """Whether a figure says anything for this sport and the target chosen for the end screen."""
+    m = METRICS.get(key)
+    if m is None or m.sports is not None and sport not in m.sports:
+        return False
+    return not (target == "steel" and key in ZONES)         # steel is hit or it isn't

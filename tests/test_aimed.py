@@ -101,7 +101,7 @@ aim.iter_frames = spy
 phases, rows, off = aimed.measure(f, shots, BEEP, aim.wanted(t), spot)
 aim.iter_frames = frames
 assert len(looked) == 1, "the film is opened once"
-assert min(a for a, _ in looked) >= BEEP - 1e-9 and max(b for _, b in looked) <= shots[-1] + 1 / FPS, "only from the beep to the last shot"
+assert min(a for a, _ in looked) >= BEEP - 1e-9 and max(b for _, b in looked) <= shots[-1] + 0.71, "from the beep to the last shot, and the moment steel needs to fall"
 t.aimed, t.aim_off = rows, list(off)
 aim.keep(t, phases)
 seen = aimed.of(t)

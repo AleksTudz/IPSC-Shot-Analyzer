@@ -49,7 +49,8 @@ class Entry:
     seen: Dict[str, List[float]] = field(default_factory=dict)    # shot number: target size, aim on it, 1 = all the time
     starts: List[int] = field(default_factory=list)        # the first shot of each position
     needs: List[int] = field(default_factory=list)
-    hits: Dict[str, int] = field(default_factory=dict)
+    hits: Dict[str, int] = field(default_factory=dict)     # "S" is how many of "A" were on steel
+    targets: List[str] = field(default_factory=list)       # the kind of target each shot was at, "" = not known
     major: bool = False
     score: float = 0.0
     time: float = 0.0
@@ -68,11 +69,13 @@ class Entry:
         h = self.hits
         s = Shooter(display_name=self.name, discipline=self.division, alpha=h.get("A", 0), charlie=h.get("C", 0),
                     delta=h.get("D", 0), mike=h.get("M", 0), no_shoot=h.get("N", 0), procedurals=h.get("P", 0),
+                    steel=h.get("S", 0),
                     power_factor="Major" if self.major else "Minor", score=self.score, official_time=self.time,
                     stage_best_hf=self.best_hf)
         t = Track(shooter=s, beep_time=0.0)
         t.set_shots(list(self.shots))
         t.shot_marks = [[q, k] for q, k in zip(self.shots, self.marks) if k]
+        t.target_kinds = [[q, k] for q, k in zip(self.shots, self.targets) if k]
         t.pauses = [[self.shots[int(i)], k] for i, k in self.pauses.items() if int(i) < len(self.shots)]
         t.guns = [[self.shots[int(i)], *g] for i, g in self.guns.items() if int(i) < len(self.shots) and len(g) == 2]
         for i, (size, held, whole) in ((int(i), v) for i, v in self.seen.items()):
@@ -126,7 +129,8 @@ def entry_of(project: Project, track: Track, path: str = "") -> Optional[Entry]:
         seen={str(i): [round(q.size, 4), -1.0 if q.held is None else round(q.held, 3), int(q.whole)]
               for i, q in aimed.of(track).items() if q.size}, starts=[p.first for p in now],
         needs=[p.needed for p in now],
-        hits={"A": sh.alpha, "C": sh.charlie, "D": sh.delta, "M": sh.mike, "N": sh.no_shoot, "P": sh.procedurals},
+        hits={"A": sh.alpha, "C": sh.charlie, "D": sh.delta, "M": sh.mike, "N": sh.no_shoot, "P": sh.procedurals, "S": sh.steel},
+        targets=review.targets(track),
         major=(sh.power_factor or "").lower() == "major", score=float(sh.score), time=float(track.result_time()),
         best_hf=float(sh.stage_best_hf or 0.0), place=int(sh.stage_place), place_of=int(sh.stage_place_of))
 
@@ -266,7 +270,7 @@ class Figure:
 
 FIGURES = {
     "hf_pct": Figure(_tr("Share of the stage winner's hit factor"), " %", 1, False, True),
-    "alpha_pct": Figure(_tr("Alphas"), " %", 0, False, True),
+    "alpha_pct": Figure(_tr("Alphas, steel not counted"), " %", 0, False, True),
     "extra": Figure(_tr("Extra shots"), "", 0, True, True),
     "penalties": Figure(_tr("Misses, no-shoots and procedurals"), "", 0, True, True),
     "first": Figure(_tr("First shot"), " s", 2, True, False),
@@ -278,6 +282,7 @@ FIGURES = {
     "on": Figure(_tr("Aim on a new target before the shot"), " s", 2, True, False),
     "on_large": Figure(_tr("Aim on a new target, large targets"), " s", 2, True, True),
     "on_small": Figure(_tr("Aim on a new target, small targets"), " s", 2, True, True),
+    "on_steel": Figure(_tr("Aim on a new target, steel"), " s", 2, True, True),
     "move": Figure(_tr("Average time between positions"), " s", 2, True, False),
     "reload": Figure(_tr("Average reload"), " s", 2, True, True),
     "gun": Figure(_tr("Average weapon change"), " s", 2, True, True),
@@ -292,6 +297,7 @@ def figures(e: Entry) -> Dict[str, Optional[float]]:
     by = lambda k: [x for x, q in zip(g, kinds) if q == k]                 # noqa: E731
     avg = lambda v: mean(v) if v else None                                # noqa: E731
     hits = sum(e.hits.get(k, 0) for k in "ACDM")
+    on_steel = min(e.hits.get("S", 0), e.hits.get("A", 0))
     marked = all(e.marks) if e.marks else False
     needed = sum(e.needs) if e.needs and all(e.needs) else 0
     extra = e.marks.count("X") if marked else len(e.shots) - needed if needed else \
@@ -300,10 +306,12 @@ def figures(e: Entry) -> Dict[str, Optional[float]]:
     on = aimed.first_ones(t, seen)
     return {
         "on": avg(list(on.values())), "on_large": avg([v for i, v in on.items() if not seen[i].small]),
+        "on_steel": avg([v for i, v in on.items() if seen[i].kind in review.STEEL]),
         "on_small": avg([v for i, v in on.items() if seen[i].small]),
         "hf": e.score / e.time if e.time > 0 and hits else None,
         "hf_pct": min(100.0, 100 * e.score / e.time / e.best_hf) if e.time > 0 and e.best_hf > 0 and hits + e.score else None,
-        "alpha_pct": 100 * e.hits.get("A", 0) / hits if hits else None,
+        # on steel there is nothing but alphas, so it says nothing of how well they were placed
+        "alpha_pct": 100 * max(0, e.hits.get("A", 0) - on_steel) / (hits - on_steel) if hits > on_steel else None,
         "extra": float(max(0, extra)) if extra is not None else None,
         "penalties": float(sum(e.hits.get(k, 0) for k in "MNP")) if hits else None,
         "first": g[0] if g else None, "split": avg(by("split")), "transition": avg(by("transition")),

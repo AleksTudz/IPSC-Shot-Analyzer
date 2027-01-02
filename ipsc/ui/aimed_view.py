@@ -4,11 +4,11 @@ from __future__ import annotations
 import threading
 
 import cv2
-from PySide6.QtCore import QObject, QPointF, QRectF, Qt, Signal
-from PySide6.QtGui import QColor, QImage, QPainter, QPen, QPixmap
+from PySide6.QtCore import QObject, QPointF, Qt, Signal
+from PySide6.QtGui import QColor, QImage, QPainter, QPen, QPixmap, QPolygonF
 from PySide6.QtWidgets import QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget
 
-from .. import aimed
+from .. import aimed, steel
 from ..i18n import tr as _tr
 from ..media import grab_strip, probe
 
@@ -73,9 +73,10 @@ class TargetPicture(QLabel):
         H, W = self.img.shape[:2]
         r, high = self.q.row, H / W
         if self.close_up and r["g"] and self.off:
-            w = 0.42
+            c = r["c"][r["pick"]] if r["pick"] >= 0 else None
+            w = 0.42 if c is None or c[3] > 0.02 else 0.22              # small steel: nearer
             x = min(max(0.0, r["g"][0] + self.off[0] - w / 2), 1 - w)
-            y = min(max(0.0, r["g"][1] + self.off[1] - w * 0.25), max(0.0, high - w * 9 / 16))
+            y = min(max(0.0, r["g"][1] + self.off[1] - w * (0.25 if w > 0.3 else 0.28)), max(0.0, high - w * 9 / 16))
         else:
             x, y, w = 0.0, 0.0, 1.0
         self.cut = (x, y, w)
@@ -90,10 +91,11 @@ class TargetPicture(QLabel):
         p.setRenderHint(QPainter.Antialiasing)
         if r["pick"] >= 0:
             c = r["c"][r["pick"]]
-            a, b = c[2] * z + 4, c[3] * z + 4
+            q = steel.lay(self.q.kind or "paper", c[2] * z + 2, c[3] * z + 2, r.get("lean", 0.0)) + [(c[0] - x) * z, (c[1] - y) * z]
+            shape = QPolygonF([QPointF(*v) for v in q])
             for col, wide in (("#12110e", 4.5), (MARK, 2.4)):
-                p.setPen(QPen(QColor(col), wide))
-                p.drawEllipse(QRectF((c[0] - x) * z - a, (c[1] - y) * z - b, 2 * a, 2 * b))
+                p.setPen(QPen(QColor(col), wide, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
+                p.drawPolygon(shape)
         if r["g"] and self.off:
             cx, cy = (r["g"][0] + self.off[0] - x) * z, (r["g"][1] + self.off[1] - y) * z
             for col, wide in (("#12110e", 4), (CROSS, 2)):
@@ -116,6 +118,8 @@ def words(track, i, q) -> str:
     if q.why in ("gun", "none", "said"):
         return _tr(aimed.WHY[q.why]) + "."
     size = _tr("The target is {0:.1f} % of the picture's width.", 100 * q.size)
+    if q.fell:
+        size += " " + _tr("It went down after the shot.")
     if q.held is None:
         return _tr("The time the aim was on the target couldn't be measured.") + " " + _tr(aimed.WHY[q.why]) + ". " + size
     if q.whole:
@@ -144,7 +148,7 @@ class AimedView(QWidget):
             q.setWordWrap(True)
         self.hint.setStyleSheet(f"color:{DIM}")
         self.known.setStyleSheet(f"color:{DIM}")
-        self.hint.setText(_tr("Ring: the target. Cross: about where the gun points. If the wrong target is ringed, click the right one."))
+        self.hint.setText(_tr("Outline: the target. Cross: about where the gun points. If the wrong target is outlined, say above what it was and click the right one."))
         v.addWidget(QLabel(_tr("<b>Aimed at</b>")))
         v.addWidget(self.text)
         v.addWidget(self.hint)
@@ -183,7 +187,7 @@ class AimedView(QWidget):
         self.b_none.setVisible(q is not None and q.why not in ("gun", "said"))
         self.b_measure.setVisible(can)
         self.b_measure.setText(_tr("Measure again…") if seen else _tr("Measure aim and transitions…"))
-        n = aimed.taste().n
+        n = aimed.taste().n + sum(map(len, aimed.taste().looks.values()))
         self.known.setVisible(bool(seen) and n > 0)
         self.b_forget.setVisible(bool(seen) and n > 0)
         self.known.setText(_tr("The app has learned from {0} {0|example|examples} in your corrections.", n))

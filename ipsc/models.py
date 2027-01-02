@@ -49,6 +49,7 @@ class Shooter:
     dq: bool = False
     stage_win: bool = False       # marked by hand: this shooter won the stage
     procedurals: int = 0
+    steel: int = 0                  # how many of the alphas were on steel, where there is no charlie or delta
     power_factor: str = "Minor"     # IPSC / USPSA: Major or Minor
     classification: str = ""
     # IDPA
@@ -148,6 +149,8 @@ class Track:
     # Going through the run afterwards (review.py): what each shot was, as [time, kind], and how the
     # run divides into positions.
     shot_marks: List[list] = field(default_factory=list)
+    # What kind of target each shot was at, where the user has said so: [[t, "paper", "popper" or "plate"], ...]
+    target_kinds: List[list] = field(default_factory=list)
     place_by_hand: bool = False          # the user has divided it; otherwise it is worked out
     place_starts: List[float] = field(default_factory=list)   # the first shot of each position
     place_needs: List[int] = field(default_factory=list)      # shots each position takes, 0 = not said

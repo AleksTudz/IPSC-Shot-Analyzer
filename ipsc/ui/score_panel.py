@@ -14,6 +14,8 @@ from .. import scoring
 
 HF_FIELDS = [("A", "alpha", _tr("Alpha – 5 points")), ("C", "charlie", _tr("Charlie – 4 (Major) or 3 (Minor)")),
              ("D", "delta", _tr("Delta – 2 (Major) or 1 (Minor)")), ("M", "mike", _tr("Miss – minus 10")),
+             (_tr("Steel"), "steel", _tr("How many of the alphas were on steel: poppers and plates.\nThey are counted as alphas in the results, so the "
+                                         "points don't change.")),
              (_tr("NS"), "no_shoot", _tr("No-shoot hit – minus 10")),
              (_tr("Proc"), "procedurals", _tr("Procedural penalty – minus 10 each"))]
 
@@ -271,6 +273,15 @@ class ScorePanel(QGroupBox):
         sh = self.track.shooter
         for attr, sp in self.spins.items():      # the other sport's fields simply keep their values
             setattr(sh, attr, sp.value())
+        if sh.steel > sh.alpha:                  # one popper more than there are alphas: it is an alpha too
+            self._loading = True
+            if self.sender() is self.spins["steel"]:
+                sh.alpha = sh.steel
+                self.spins["alpha"].setValue(sh.alpha)
+            else:
+                sh.steel = sh.alpha
+                self.spins["steel"].setValue(sh.steel)
+            self._loading = False
         sh.official_time = float(self.time.value())
         sh.rounds_fired = int(self.rounds.value())
         sh.power_factor = self.pf.currentText()

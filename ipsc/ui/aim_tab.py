@@ -13,10 +13,10 @@ import cv2
 import numpy as np
 from PySide6.QtCore import QObject, QPointF, QRectF, QSize, Qt, Signal
 from PySide6.QtGui import QColor, QImage, QPainter, QPen, QPixmap
-from PySide6.QtWidgets import (QAbstractItemView, QDialog, QDialogButtonBox, QHBoxLayout, QHeaderView, QLabel, QMessageBox,
+from PySide6.QtWidgets import (QAbstractItemView, QCheckBox, QDialog, QDialogButtonBox, QHBoxLayout, QHeaderView, QLabel, QMessageBox,
                                QProgressBar, QPushButton, QSizePolicy, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget)
 
-from .. import aim, aimed
+from .. import aim, aimed, review, settings as app_settings
 from ..i18n import N_, tr as _tr
 from ..media import grab_strip, probe
 from ..models import CAMERA_HUD, camera_of
@@ -52,6 +52,10 @@ class PointOut(QDialog):
         self.pic.setMinimumSize(self.WIDE, 200)
         self.pic.mousePressEvent = self._click
         v.addWidget(self.pic)
+        self.metal = QCheckBox(_tr("Look for steel too (takes about twice as long)"))
+        self.metal.setToolTip(_tr("Finds poppers and plates by seeing them fall after the shot"))
+        self.metal.setChecked(app_settings.get().look_for_steel)
+        v.addWidget(self.metal)
         row = QHBoxLayout()
         self.lbl = QLabel()
         for text, d in ((_tr("◀ Previous shot"), -1), (_tr("Next shot ▶"), 1)):
@@ -108,6 +112,8 @@ class PointOut(QDialog):
             self._show()
 
     def value(self):
+        app_settings.get().look_for_steel = self.metal.isChecked()
+        app_settings.get().save()
         return [self.shots[self.i], round(self.spot[0], 4), round(self.spot[1], 4)]
 
 
@@ -310,7 +316,8 @@ class AimTab(QWidget):
         shots, pairs, path = t.sorted_shots(), aim.wanted(t), t.video_path
         self.target = (self.win.main.project, self.win.idx, path, list(spot))
         old, beep = copy.deepcopy(t.aimed), t.beep_time
-        self.worker = Worker(lambda prog, stop: aimed.measure(path, shots, beep, pairs, spot, old, prog, stop))
+        known, metal = aimed.usual(t), app_settings.get().look_for_steel
+        self.worker = Worker(lambda prog, stop: aimed.measure(path, shots, beep, pairs, spot, old, prog, stop, known, metal))
         self.worker.progress.connect(lambda x, m: (self.bar.setValue(int(1000 * x)), self.state.setText(m)))
         self.worker.done.connect(self._done)
         self.worker.failed.connect(self._failed)
@@ -352,6 +359,7 @@ class AimTab(QWidget):
         tracks[idx].gun_spot = spot
         aim.keep(tracks[idx], phases)
         tracks[idx].aimed, tracks[idx].aim_off = rows, list(off)
+        aimed.remember(tracks[idx])
         self.win.main.refresh()
 
     # ------------------------------------------------------------------ showing
@@ -390,7 +398,7 @@ class AimTab(QWidget):
             cells += [f"{getattr(p, k):.2f} s" for k in aim.PARTS] if p and p.ok else ["–"] * 3
             q = seen.get(j)
             cells += ["–" if q is None or q.held is None else _tr("all the time") if q.whole else f"{q.held:.2f} s",
-                      f"{100 * q.size:.1f} %" if q and q.size else "–"]
+                      (_tr(review.TARGETS[q.kind]) + ", " if q.kind in review.STEEL else "") + f"{100 * q.size:.1f} %" if q and q.size else "–"]
             note = _tr("Not measured yet") if p is None else _tr(aim.WHY[p.why]) if p.why else _tr("Put right by hand") if p.by_hand else ""
             for c, s in enumerate(cells + [note]):
                 it = QTableWidgetItem(s)

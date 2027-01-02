@@ -20,8 +20,12 @@ In English, Swedish, German, Italian, French and Spanish.
 ![python](https://img.shields.io/badge/python-3.15-blue)
 ![platform](https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-lightgrey)
 
-## What's new in 1.54.0
+## What's new in 1.55.0
 
+* **Steel targets**: mark shots as popper, steel plate or paper, let the app see steel fall in head camera videos, and enter how
+  many of the alphas were on steel. See [Steel](#steel).
+* The app remembers where you hold the gun, so the next run has a better start.
+* The overlay editor only offers what fits the sport and the target, and says where each logo is shown.
 * **What each shot was aimed at**, for head camera videos: which target, how large it is in the picture, and how long the aim
   was on it before the shot. It learns from your corrections. See [What was aimed at](#what-was-aimed-at).
 * **Help ▸ Check the connection…** shows whether the app can get match details from Shoot'n Score It.
@@ -811,7 +815,7 @@ hits, once there are enough marked shots to say so.
 ### What was aimed at
 
 The same click on the gun also finds which target each shot was aimed at, and how long the aim was on it before the shot. Under
-*Review* you see it shot by shot: a ring around the target and a cross about where the gun points.
+*Review* you see it shot by shot: the target outlined, and a cross about where the gun points.
 
 <img src="docs/images/aimed.png" width="820" alt="The target a shot was aimed at, ringed, under Review">
 
@@ -822,9 +826,11 @@ target from the next and when the aim came onto it. It is not enough to tell an 
 **The shots in the main window decide.** Without a shot there, no target is looked for. Take a shot away or move it, and the
 analysis follows. Nothing before the beep or after the last shot is looked at.
 
-**Correct it, and it learns.** If the wrong target is ringed, click the right one in the picture, or press *No target here*. The
+**Correct it, and it learns.** If the wrong target is outlined, click the right one in the picture, or press *No target here*. The
 app then works out again where the gun points and goes through the other shots in the run. What was a target and what wasn't is
-also remembered for later videos. A few corrections only tip the scales; it takes a dozen or more to count for much. *Forget*
+also remembered for later videos. So is where the gun sits below the target: it is much the same every time, as long as the
+camera sits the same way. It is kept for each shooter, and used when the app knows the gun again. Otherwise the run starts from
+scratch, as before. A few corrections only tip the scales; it takes a dozen or more to count for much. *Forget*
 clears what it has learned.
 
 **What it's used for:**
@@ -840,8 +846,26 @@ new target came out within one frame (0.03 s), but now and then it differed by u
 measurement and none in another. So look at the usual value over a run or several, rather than at a single shot. Shots
 where the gun or the target isn't in the picture are left out.
 
-It finds octagonal targets and round plates, also when they overlap. Other shapes you can click yourself, but then the time may
-not be measured. The size is how large the target looks, so only compare videos from the same camera and lens setting.
+It finds octagonal targets by their shape, also when they overlap. For steel, see below. Other shapes you can click yourself, but
+then the time may not be measured. The size is how large the target looks, so only compare videos from the same camera and lens setting.
+
+### Steel
+
+Under *Review* you can say what each shot was at: **Paper target**, **Popper** or **Steel plate**. That works for every video, also
+without measuring anything. Steel is hit or it isn't, so charlie and delta can't be chosen for it, and a hit counts as an alpha,
+just as in the official results.
+
+**In the score**, *Steel* is how many of the alphas were on steel. The points don't change. Results from Shoot'n Score It count
+steel among the alphas without saying so, so that number you enter yourself, or let *Use the marked hits as the result* do it.
+
+**The app finds steel too**, when you measure a head camera video with *Look for steel too* ticked. A popper or a plate that
+stands still before the shot and is gone or turned a moment later was hit, and the shot that was aimed at it gets it. Brass,
+smoke and your own hands don't count. Tick it off for a stage without steel, since it takes about as long again.
+
+On a stage with 23 shots at a popper, loose plates, a row of small poppers, a plate rack and paper, it got 19 right, said nothing
+for 4, and got none wrong. That is a single stage, and the one it was made with, so expect it to do less well on others. Dark
+plates against a dark wall are the hardest. For a shot where it says nothing, press *Popper* or *Steel plate*, and click the
+target in the picture if you want the aim timed.
 
 ## Hit factor gauge
 

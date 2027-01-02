@@ -25,6 +25,7 @@ class AppSettings:
     sensitivity: int = 50                # 0..100
     min_split_ms: int = 100              # shortest split
     require_visual: bool = False         # top-down / side-by-side: bang must show movement or flash
+    look_for_steel: bool = True          # when the aim is measured
     recoil_check: bool = False           # HUD: only bangs where the gun recoils (experimental)
     recoil_strictness: int = 50          # 0..100
     ask_timer: bool = True               # ask for the shot timer result when analysing
