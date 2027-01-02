@@ -1,5 +1,7 @@
 # IPSC Shot Analyzer
 
+<img src="docs/images/banner.png" width="100%" alt="IPSC Shot Analyzer: see where your time goes. Free beta for Windows, macOS and Linux">
+
 A desktop app (Windows / macOS / Linux) that turns a stage video into a timed overlay video:
 start-beep detection, shot-by-shot timing from the audio, visual confirmation from the image,
 manual correction, a live HUD, movement traces for top-down footage, a two-shooter comparison and an end screen
@@ -14,11 +16,15 @@ In English, Swedish, German, Italian, French and Spanish.
 [Download a build](https://github.com/AleksTudz/IPSC-Shot-Analyzer/releases/latest) ·
 [Pictures of everything](#see-it) ·
 [What changed](CHANGELOG.md) ·
-[Known issues and what's planned](https://github.com/AleksTudz/IPSC-Shot-Analyzer/issues)
+[Known issues and what's planned](https://github.com/AleksTudz/IPSC-Shot-Analyzer/issues) ·
+[Buy me a coffee](https://buymeacoffee.com/alekstudz)
 
 ![modes](https://img.shields.io/badge/modes-HUD%20%7C%20top--down%20%7C%20side--by--side-informational)
 ![python](https://img.shields.io/badge/python-3.15-blue)
 ![platform](https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-lightgrey)
+
+The app is free, and stays free. If it has helped you and you want to support the work on it, you can
+[buy me a coffee](https://buymeacoffee.com/alekstudz).
 
 ## What's new in 1.55.2
 
