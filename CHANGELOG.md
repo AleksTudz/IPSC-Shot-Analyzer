@@ -13,6 +13,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ---
 
+## [1.55.1] - 2027-01-02 - Public beta
+
+### Added
+- **Steel (E)** beside Alpha, Charlie and Delta under *Review*. One click says that the shot hit steel. It counts as an alpha, is
+  shown as an S in the run, and goes into *Steel* in the score with *Use the marked hits as the result*.
+
 ## [1.55.0] - 2027-01-02 - Public beta
 
 ### Added

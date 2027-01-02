@@ -91,7 +91,7 @@ class TargetPicture(QLabel):
         p.setRenderHint(QPainter.Antialiasing)
         if r["pick"] >= 0:
             c = r["c"][r["pick"]]
-            q = steel.lay(self.q.kind or "paper", c[2] * z + 2, c[3] * z + 2, r.get("lean", 0.0)) + [(c[0] - x) * z, (c[1] - y) * z]
+            q = steel.lay(self.q.kind if self.q.kind in steel.TALL else r.get("kind") or "paper", c[2] * z + 2, c[3] * z + 2, r.get("lean", 0.0)) + [(c[0] - x) * z, (c[1] - y) * z]
             shape = QPolygonF([QPointF(*v) for v in q])
             for col, wide in (("#12110e", 4.5), (MARK, 2.4)):
                 p.setPen(QPen(QColor(col), wide, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))

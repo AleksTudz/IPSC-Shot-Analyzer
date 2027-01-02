@@ -20,9 +20,9 @@ In English, Swedish, German, Italian, French and Spanish.
 ![python](https://img.shields.io/badge/python-3.15-blue)
 ![platform](https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-lightgrey)
 
-## What's new in 1.55.0
+## What's new in 1.55.1
 
-* **Steel targets**: mark shots as popper, steel plate or paper, let the app see steel fall in head camera videos, and enter how
+* **Steel targets**: press *Steel* for a hit on steel, or say that it was a popper, steel plate or paper, let the app see steel fall in head camera videos, and enter how
   many of the alphas were on steel. See [Steel](#steel).
 * The app remembers where you hold the gun, so the next run has a better start.
 * The overlay editor only offers what fits the sport and the target, and says where each logo is shown.
@@ -851,7 +851,8 @@ then the time may not be measured. The size is how large the target looks, so on
 
 ### Steel
 
-Under *Review* you can say what each shot was at: **Paper target**, **Popper** or **Steel plate**. That works for every video, also
+Under *Review*, press **Steel (E)** beside Alpha, Charlie and Delta for a hit on steel. It counts as an alpha. If you want to be
+more exact, you can also say what each shot was at: **Paper target**, **Popper** or **Steel plate**. That works for every video, also
 without measuring anything. Steel is hit or it isn't, so charlie and delta can't be chosen for it, and a hit counts as an alpha,
 just as in the official results.
 

@@ -805,6 +805,9 @@ def correct(track, i: int, spot: Optional[Tuple[float, float]], img: Optional[np
     r["hand"], r["since"] = 1, None
     for k in ("look", "lean", "steel", "down"):
         r.pop(k, None)
+    if kind == "steel":                                 # which one it is can be seen
+        seen = steel.what(img, spot, 0.014, ("popper", "plate")) if spot is not None and img is not None else None
+        kind = seen[0] if seen else "plate"
     got = steel.fit(img, spot, kind, 0.014) if spot is not None and img is not None and kind in review.TARGETS else None
     if spot is None:
         r["pick"] = -1

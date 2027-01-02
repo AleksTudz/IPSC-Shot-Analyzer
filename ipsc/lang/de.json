@@ -1789,5 +1789,6 @@
 "Paper target": "Papierziel",
 "Popper": "Popper",
 "Steel plate": "Stahlplate",
-"STEEL": "STAHL"
+"STEEL": "STAHL",
+"A hit on a popper or a plate. It counts as an alpha.": "Ein Treffer auf einen Popper oder ein Plate. Er zählt als Alpha."
 }

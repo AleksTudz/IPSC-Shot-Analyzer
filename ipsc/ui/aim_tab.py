@@ -398,7 +398,7 @@ class AimTab(QWidget):
             cells += [f"{getattr(p, k):.2f} s" for k in aim.PARTS] if p and p.ok else ["–"] * 3
             q = seen.get(j)
             cells += ["–" if q is None or q.held is None else _tr("all the time") if q.whole else f"{q.held:.2f} s",
-                      (_tr(review.TARGETS[q.kind]) + ", " if q.kind in review.STEEL else "") + f"{100 * q.size:.1f} %" if q and q.size else "–"]
+                      (_tr(review.TARGETS.get(q.kind, "Steel")) + ", " if q.kind in review.STEEL else "") + f"{100 * q.size:.1f} %" if q and q.size else "–"]
             note = _tr("Not measured yet") if p is None else _tr(aim.WHY[p.why]) if p.why else _tr("Put right by hand") if p.by_hand else ""
             for c, s in enumerate(cells + [note]):
                 it = QTableWidgetItem(s)

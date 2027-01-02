@@ -114,6 +114,17 @@ print("marked, counted as alphas, kept in the project, and left out of the share
 assert scoring.suits("charlie", "IPSC") and not scoring.suits("charlie", "IPSC", "steel") and scoring.suits("steel", "IPSC", "steel")
 assert not scoring.suits("idpa_down", "IPSC") and not scoring.suits("charlie", "IDPA") and scoring.suits("run_time", "IDPA", "steel")
 
+q = Track(beep_time=0.0)
+q.set_shots([1.0, 1.5, 2.0])
+review.hit_steel(q, 0)
+review.set_target(q, 1, "popper")
+review.hit_steel(q, 1)
+review.mark(q, 2, "A")
+assert review.marks(q) == ["A"] * 3 and review.targets(q) == ["steel", "popper", ""] and review.seen_as(q, review.marks(q)) == ["S", "S", "A"]
+assert review.steel_hits(q) == 2 and review.place_facts(q, review.places(q)[0])["steel"] == 2
+q.aimed = [{"t": 1.0, "g": [0.5, 0.3], "c": [[0.5, 0.2, 0.01, 0.02]], "pick": 0, "hand": 0, "was": -1, "since": None, "from": None, "kind": "popper"}]
+assert review.targets(q)[0] == "popper", "said to be steel, and seen to be a popper"
+
 # ------------------------------------------------------------------ corrections by kind, and the memory
 tr.aimed = [{"t": s, "g": [0.5, 0.3], "c": [], "pick": -1, "hand": 0, "was": -1, "since": None, "from": None, "p": s} for s in tr.sorted_shots()]
 img = picture(0.9)
@@ -163,5 +174,19 @@ ed.target_cb.setCurrentIndex(ed.target_cb.findData("steel"))
 assert "charlie" not in keys(ed.stat_cbs[0]) and "steel" in keys(ed.stat_cbs[0]) and "run_time" in keys(ed.stat_cbs[0])
 ed.target_cb.setCurrentIndex(ed.target_cb.findData("ipsc"))
 assert "charlie" in keys(ed.stat_cbs[0])
+from ipsc.ui.main_window import MainWindow              # noqa: E402
+m = MainWindow()
+m.show_shot = lambda *a: None
+q.aimed, q.target_kinds, q.shot_marks = [], [], []
+m.project = Project(tracks=[q])
+m.open_analysis()
+w = m.analysis
+w._pick(0)
+w.kinds.b["S"].click()
+assert review.seen_as(q, review.marks(q))[0] == "S" and w.sel == 1, "on to the next, as with the others"
+w._pick(0)
+assert w.kinds.b["S"].isChecked() and not w.kinds.b["A"].isChecked() and w.kinds.b["C"].isEnabled()
+w.kinds.b["C"].click()
+assert review.marks(q)[0] == "C" and review.targets(q)[0] == "", "changed one's mind"
 print("steel in the score, only what fits in the overlay, and where a logo is to be seen")
 os._exit(0)

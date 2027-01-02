@@ -102,7 +102,7 @@ def filled(track) -> List[str]:
 
 # ------------------------------------------------------------------ what kind of target each shot was at
 TARGETS = {"paper": N_("Paper target"), "popper": N_("Popper"), "plate": N_("Steel plate")}
-STEEL = ("popper", "plate")
+STEEL = ("popper", "plate", "steel")      # "steel": said to be steel, and not which
 
 
 def targets_said(track) -> List[str]:
@@ -113,7 +113,7 @@ def targets_said(track) -> List[str]:
         if not shots:
             break
         i = min(range(len(shots)), key=lambda k: abs(shots[k] - t))
-        if abs(shots[i] - t) < best[i] and kind in TARGETS:
+        if abs(shots[i] - t) < best[i] and (kind in TARGETS or kind in STEEL):
             out[i], best[i] = kind, abs(shots[i] - t)
     return out
 
@@ -125,16 +125,28 @@ def targets(track) -> List[str]:
         if r.get("pick", -1) >= 0 and r.get("kind") in TARGETS:
             i = next((k for k, s in enumerate(shots) if abs(s - r["t"]) < SAME), None)
             if i is not None:
-                out[i] = out[i] or r["kind"]
+                out[i] = r["kind"] if not out[i] or out[i] == "steel" and r["kind"] in STEEL else out[i]
     return out
 
 
 def set_target(track, i: int, kind: str) -> None:
     now, shots = targets_said(track), track.sorted_shots()
-    now[i] = kind if kind in TARGETS else ""
+    now[i] = kind if kind in TARGETS or kind in STEEL else ""
     track.target_kinds = [[t, k] for t, k in zip(shots, now) if k]
     if kind in STEEL and marks(track)[i] in ("C", "D"):
         mark(track, i, "A")                             # steel is hit or it isn't
+
+
+def hit_steel(track, i: int) -> None:
+    """A hit on steel: an alpha, and the target was steel. Which kind, if that is known, stays."""
+    mark(track, i, "A")
+    if targets(track)[i] not in STEEL:
+        set_target(track, i, "steel")
+
+
+def seen_as(track, kinds: Sequence[str]) -> List[str]:
+    """The same marks, with "S" for the alphas that were on steel. To show, not to count with."""
+    return ["S" if k == "A" and q in STEEL else k for k, q in zip(kinds, targets(track))]
 
 
 def steel_hits(track) -> int:
@@ -400,7 +412,8 @@ def place_facts(track, p: Place, at: Optional[float] = None) -> dict:
             "split": _mean([q for q, s in row if s]), "transition": _mean([q for q, s in row if not s]),
             "between": _mean([q for q, _ in row]),
             "leave": p.leave - rel[p.last - 1] if p.leave is not None and p.leave > rel[p.last - 1] else None,
-            "kinds": {k: n for k, n in count(kinds).items() if n}}
+            "kinds": {k: n for k, n in count(kinds).items() if n},
+            "steel": sum(k == "S" for k in seen_as(track, marks(track))[p.first:p.last])}
 
 
 # ------------------------------------------------------------------ what if

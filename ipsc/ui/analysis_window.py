@@ -23,7 +23,7 @@ from .aimed_view import AimedView
 from .gun_picker import ICON, OwnGuns, choices
 from .journal_tab import JournalTab
 
-COLORS = {"A": "#e6e2d6", "C": "#d9b85c", "D": "#e08a4a", "M": "#ec5f52", "N": "#ec5f52", "X": "#7fa3d1", "": "#777d88"}
+COLORS = {"S": "#8fb8d4", "A": "#e6e2d6", "C": "#d9b85c", "D": "#e08a4a", "M": "#ec5f52", "N": "#ec5f52", "X": "#7fa3d1", "": "#777d88"}
 TIME_COLORS = {"first": "#8c939c", "split": "#7fb069", "transition": "#d6b25e", "move": "#6f8fb8", "reload": "#b58ad0", "gun": "#3cc4b6", "jam": "#ec5f52"}
 GOOD, BAD, DIM, FIRST, SECOND = "#6cc78a", "#ec5f52", "#9aa1ad", "#d6b25e", "#7fa3d1"
 KEYS = {Qt.Key_A: "A", Qt.Key_C: "C", Qt.Key_D: "D", Qt.Key_M: "M", Qt.Key_N: "N", Qt.Key_X: "X"}
@@ -298,7 +298,7 @@ class Kinds(QWidget):
 
     picked = Signal(str)
 
-    def __init__(self, parent=None, clear=True):
+    def __init__(self, parent=None, clear=True, metal=False):
         super().__init__(parent)
         h = QHBoxLayout(self)
         h.setContentsMargins(0, 0, 0, 0)
@@ -313,6 +313,14 @@ class Kinds(QWidget):
             b.clicked.connect(lambda _=False, k=k: self.picked.emit(k))
             self.b[k] = b
             h.addWidget(b)
+            if k == "D" and metal:
+                b = QPushButton(_tr("Steel") + " (E)")
+                b.setCheckable(True)
+                b.setAutoDefault(False)
+                b.setToolTip(_tr("A hit on a popper or a plate. It counts as an alpha."))
+                b.clicked.connect(lambda _=False: self.picked.emit("S"))
+                self.b["S"] = b
+                h.addWidget(b)
         if clear:
             b = QPushButton(_tr("Clear"))
             b.setAutoDefault(False)
@@ -421,6 +429,9 @@ class AnalysisWindow(QDialog):
         tab = self.tabs.currentIndex()
         k = KEYS.get(e.key())
         if tab in (0, 2) and not e.modifiers() & (Qt.ControlModifier | Qt.AltModifier):
+            if tab == 0 and e.key() == Qt.Key_E and scoring.is_hit_factor(self.main.project.sport):
+                self._kind("S")
+                return
             if k:
                 self._kind(k) if tab == 0 else self._what_kind(k)
                 return
@@ -457,7 +468,7 @@ class AnalysisWindow(QDialog):
         v.addWidget(self.strip)
         self.shot_lbl = QLabel()
         v.addWidget(self.shot_lbl)
-        self.kinds = Kinds()
+        self.kinds = Kinds(metal=True)
         self.kinds.picked.connect(self._kind)
         v.addWidget(self.kinds)
         row = QHBoxLayout()
@@ -658,9 +669,17 @@ class AnalysisWindow(QDialog):
             return
         if k and i + 1 < n:
             self.sel = i + 1                 # on to the next one, so a run can be typed straight through
-        self._change(N_("what a shot was"), lambda t: review.mark(t, i, k))
+        self._change(N_("what a shot was"), lambda t: self._mark(t, i, k))
         if self.sel != i and hasattr(self.main, "show_shot"):
             self.main.show_shot(self.idx, self.track.sorted_shots()[self.sel])
+
+    @staticmethod
+    def _mark(t, i, k):
+        if k == "S":
+            return review.hit_steel(t, i)
+        if k in tuple("ACD") and review.targets_said(t)[i] == "steel":
+            review.set_target(t, i, "")                 # it was said with the same row of buttons, so it is taken back there
+        review.mark(t, i, k)
 
     def _pause(self, k):
         i = self.sel
@@ -759,7 +778,7 @@ class AnalysisWindow(QDialog):
         said, guess = review.marks(t), review.filled(t)
         g, rel = review.gaps(t), t.rel_shots()
         hf = scoring.is_hit_factor(self.main.project.sport)
-        self.strip.show_run(guess if hf else said, g, now, [bool(k) for k in said], sel=self.sel,
+        self.strip.show_run(review.seen_as(t, guess if hf else said), g, now, [bool(k) for k in said], sel=self.sel,
                             pauses=review.pauses(t), maybe=review.maybe_reloads(t), sorts=review.sorts(t, now),
                             divided=t.place_by_hand, change=guns.changes(t))
         i = self.sel
@@ -794,10 +813,10 @@ class AnalysisWindow(QDialog):
                                   "split": _tr(". Counted as a split, going by the time."),
                                   "transition": _tr(". Counted as a transition, going by the time.")}.get(review.sorts(t, now)[i], "")))
         self.kinds.setVisible(hf)
-        self.kinds.show_kind(said[i])
+        self.kinds.show_kind(review.seen_as(t, said)[i])
         at_ = review.targets(t)[i]
         for k in "CD":
-            self.kinds.b[k].setEnabled(at_ not in review.STEEL)
+            self.kinds.b[k].setEnabled(at_ not in ("popper", "plate"))
         self.target_lbl.setVisible(hf)
         for k, b in self.b_target.items():
             b.setVisible(hf)
@@ -824,7 +843,8 @@ class AnalysisWindow(QDialog):
         rows, cols = [], {}
         for k, p in enumerate(now):
             f = review.place_facts(t, p, at)
-            hits = "  ".join(f"{n} {_tr('extra') if q == 'X' else q}" for q, n in f["kinds"].items())
+            f["kinds"] = {"A": f["kinds"].get("A", 0) - f["steel"], "S": f["steel"], **{q: n for q, n in f["kinds"].items() if q != "A"}}
+            hits = "  ".join(f"{n} {_tr('extra') if q == 'X' else _tr('Steel').lower() if q == 'S' else q}" for q, n in f["kinds"].items() if n)
             rows.append([k + 1, f["shots"], "", num(f["extra"], 0), num(f["first"]), num(f["split"]), num(f["transition"]),
                          num(f["shooting"]), num(f["leave"]), hits])
             if f["extra"]:
