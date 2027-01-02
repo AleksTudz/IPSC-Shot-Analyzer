@@ -3,6 +3,7 @@ and how the result screen arrives, sits and leaves."""
 from __future__ import annotations
 
 import copy
+import html
 
 import numpy as np
 from PySide6.QtCore import QElapsedTimer, Qt, QThread, QTimer, Signal
@@ -11,7 +12,7 @@ from PySide6.QtWidgets import (QCheckBox, QComboBox, QDialog, QDialogButtonBox, 
                                QHBoxLayout, QLabel, QPushButton, QSpinBox, QTabWidget, QVBoxLayout, QWidget)
 
 from ..i18n import tr as _tr
-from .. import applog, outputs
+from .. import applog, outputs, overlays
 from ..media import grab_frame, iter_frames
 from ..intro import HUD_EFFECTS, MARKER_EFFECTS
 from ..models import MODE_HUD
@@ -65,8 +66,9 @@ class ExportDialog(QDialog):
     def __init__(self, project, infos, parent=None, env=None):
         super().__init__(parent)
         self.setWindowTitle(_tr("Export video"))
-        self.pr = copy.deepcopy(project)
-        self.ex = self.pr.export
+        self.base = copy.deepcopy(project)
+        self.pr = self.base                    # the same, with the overlay that the chosen format has
+        self.ex = self.base.export
         self.infos = list(infos)
         self.env = env or {}
         self._loading = True
@@ -119,6 +121,7 @@ class ExportDialog(QDialog):
             w.valueChanged.connect(self._end_changed)
         self.holes.toggled.connect(self._end_changed)
         self.animate.toggled.connect(self._end_changed)
+        self.end_show.toggled.connect(self._end_changed)
         for w in (self.marker_eff, self.hud_eff):
             w.currentIndexChanged.connect(self._end_changed)
         self.intro_ms.valueChanged.connect(self._end_changed)
@@ -139,6 +142,8 @@ class ExportDialog(QDialog):
         f.addRow(_tr("For"), self.preset)
         self.preset_note = _note("")
         f.addRow("", self.preset_note)
+        self.overlay_note = _note("")
+        f.addRow("", self.overlay_note)
         self.height = QComboBox()
         for h, lab in outputs.HEIGHTS:
             self.height.addItem(lab, h)
@@ -240,6 +245,9 @@ class ExportDialog(QDialog):
     def _tab_end(self) -> QWidget:
         w = QWidget()
         lay = QVBoxLayout(w)
+        self.end_show = QCheckBox(_tr("End with a result screen"))
+        self.end_show.setToolTip(_tr("Off: the clip ends with the run. What the screen looks like is set in Customize overlay."))
+        lay.addWidget(self.end_show)
         self.animate = QCheckBox(_tr("Animate the result screen"))
         self.animate.setToolTip(_tr("Off: the result screen simply appears, sits there and the clip ends - "
                                 "no effects, no bullet holes"))
@@ -303,6 +311,7 @@ class ExportDialog(QDialog):
         self.holes.setChecked(ex.holes)
         self.holes_ms.setValue(ex.holes_ms)
         self.animate.setChecked(getattr(ex, "end_animate", True))
+        self.end_show.setChecked(ex.end_show)
         self.marker_eff.setCurrentIndex(max(0, self.marker_eff.findData(ex.intro_marker)))
         self.hud_eff.setCurrentIndex(max(0, self.hud_eff.findData(ex.intro_hud)))
         self.intro_ms.setValue(ex.intro_ms)
@@ -400,6 +409,7 @@ class ExportDialog(QDialog):
         ex.holes = self.holes.isChecked()
         ex.holes_ms = int(self.holes_ms.value())
         ex.end_animate = self.animate.isChecked()
+        ex.end_show = self.end_show.isChecked()
         ex.intro_marker = self.marker_eff.currentData()
         ex.intro_hud = self.hud_eff.currentData()
         ex.intro_ms = int(self.intro_ms.value())
@@ -409,6 +419,11 @@ class ExportDialog(QDialog):
     # -------------------------------------------------------------- display
     def _refresh(self):
         self._apply()
+        self.pr = overlays.for_export(self.base)
+        how, f = overlays.which(self.base)
+        self.overlay_note.setText(_tr("Overlay: {0}", _tr("made for this format in the stage") if how == "own" else
+                                      _tr("<b>{0}</b> from the shooter's folder", html.escape(f.path.name)) if how == "folder" else
+                                      _tr("the stage's own")))
         size_mode = self.ex.size_mode == outputs.MODE_SIZE
         self.quality.setVisible(not size_mode)
         self.target.setVisible(size_mode)
@@ -416,7 +431,10 @@ class ExportDialog(QDialog):
             self.q_label.setVisible(not size_mode)
         if self.t_label:
             self.t_label.setVisible(size_mode)
-        on = self.animate.isChecked()
+        shown = Composer(self.pr, self.infos).has_end()
+        self.animate.setEnabled(shown)
+        self.hold.setEnabled(shown)
+        on = shown and self.animate.isChecked()
         for wd in (self.in_eff, self.out_eff, self.in_ms, self.out_ms, self.holes, self.holes_ms):
             wd.setEnabled(on)
         self.holes_ms.setEnabled(on and self.holes.isChecked())
@@ -434,7 +452,7 @@ class ExportDialog(QDialog):
             + ("" if want <= lead else _tr(" Trim a longer lead-in, or shorten the intro, to have it done by "
                                        "the start signal.")))
         self.preset_note.setText(outputs.by_key(self.preset.currentData()).note)
-        self.trim.set_end_screen(self.ex.end_total())
+        self.trim.set_end_screen(self.ex.end_total() if shown else 0.0)
         try:
             comp = Composer(self.pr, self.infos)
             start, end_action, end_all = comp.tau_range()
@@ -454,7 +472,7 @@ class ExportDialog(QDialog):
         same = _tr("  (same as the source)") if (W, H) == (i0.width, i0.height) else ""
         self.out_lbl.setText(_tr("{0} × {1} at {2:g} fps · {3:.1f} s  ({4:.1f} s of video + {5:.1f} s result "
                                  "screen){6}", W, H, fps, duration,
-                                 end_action - start, self.ex.end_total(), same))
+                                 end_action - start, end_all - end_action, same))
         tail = (_tr("The quality is whatever fits in that size.") if size_mode
                 else _tr("Busy footage (dust, foliage, smoke) lands at the high end."))
         self.size_lbl.setText((_tr("Expected file: {0}. {1}") if size_mode else _tr("Expected file: roughly {0}. {1}")).format(
@@ -534,6 +552,9 @@ class ExportDialog(QDialog):
         try:
             comp = Composer(self.pr, self.infos)
             _, end_action, _ = comp.tau_range()
+            if not comp.has_end():
+                self.preview.setText(_tr("The clip ends with the run"))
+                return
             W, H = comp.W, comp.H
             scale = min(1.0, 420.0 / max(1, W))
             if self._backdrop is None:

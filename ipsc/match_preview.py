@@ -21,7 +21,7 @@ import numpy as np
 
 from . import applog
 from .i18n import tr as _tr
-from . import transitions
+from . import overlays, transitions
 from .match import KIND_CLIP, KIND_STAGE, Entry, Intro, Match, card_words
 from .transitions import Join
 from .media import FrameReader, probe
@@ -146,7 +146,7 @@ def entry_length(entry: Entry, match: Match) -> float:
 def stage_length(path: str, match: Match, result: str = "") -> float:
     """A stage's run in the film: lead-in, the run itself, and its result screen."""
     key = ("stage", os.path.getmtime(path) if os.path.exists(path) else 0.0, 0, 0, 0, 0)
-    key = (path,) + key[1:] + (result,)
+    key = (path,) + key[1:] + (result, match.export.preset)
     if key in _len_cache:
         return _len_cache[key]
     try:
@@ -155,7 +155,9 @@ def stage_length(path: str, match: Match, result: str = "") -> float:
         from .overlay import Composer
         infos = [probe(t.video_path) for t in pr.tracks[:2 if pr.mode == "sbs" else 1]]
         if result:
-            pr.theme.end.mode = result
+            pr.export.end_show = False
+        pr.export.preset = match.export.preset or "youtube"
+        pr = overlays.for_export(pr)
         lo, _act, hi = Composer(pr, infos).tau_range()
         out = max(0.1, hi - lo)
     except Exception:
@@ -192,8 +194,9 @@ def fitted(frame: np.ndarray, w: int, h: int) -> np.ndarray:
 class Preview:
     """Frames from anywhere in the film, cached so scrubbing stays responsive."""
 
-    def __init__(self, match: Match, height: int = PREVIEW_H):
+    def __init__(self, match: Match, height: int = PREVIEW_H, upright: bool = False):
         self.m = match
+        self.upright = upright         # as the film will be, for the export. The window shows the wide picture
         self.h = height
         self._readers: Dict[str, FrameReader] = {}
         self._comps: Dict[tuple, tuple] = {}
@@ -258,7 +261,12 @@ class Preview:
                 pr.export.max_height = self.h          # preview size, not output size
                 pr.export.aspect = ""
                 if result:
-                    pr.theme.end.mode = result
+                    pr.export.end_show = False
+                want = self.m.export.preset or "youtube"
+                pr.export.preset = "youtube" if overlays.canvas_of(want) and not self.upright else want
+                pr = overlays.for_export(pr)
+                if self.upright:
+                    pr.export.aspect = "9:16"
                 from .overlay import Composer
                 n = 2 if pr.mode == "sbs" else 1
                 infos = [probe(t.video_path) for t in pr.tracks[:n]]

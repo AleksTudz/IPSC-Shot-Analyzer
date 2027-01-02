@@ -3,11 +3,10 @@ from __future__ import annotations
 
 import copy
 import html
-import json
 import os
 
-from PySide6.QtCore import QPointF, QRectF, QSize, Qt, QTimer, Signal
-from PySide6.QtGui import QColor, QIcon, QImage, QPainter, QPen, QPixmap
+from PySide6.QtCore import QPointF, QRectF, QSize, Qt, QTimer, QUrl, Signal
+from PySide6.QtGui import QColor, QDesktopServices, QIcon, QImage, QPainter, QPen, QPixmap
 from PySide6.QtWidgets import (QAbstractItemView, QCheckBox, QColorDialog, QComboBox, QDialog,
                                QDialogButtonBox, QDoubleSpinBox, QFileDialog, QFontComboBox, QFormLayout,
                                QGridLayout, QGroupBox, QHBoxLayout, QInputDialog, QLabel, QLineEdit,
@@ -15,10 +14,11 @@ from PySide6.QtWidgets import (QAbstractItemView, QCheckBox, QColorDialog, QComb
                                QSlider, QSpinBox, QSplitter, QTabWidget, QVBoxLayout, QWidget)
 
 from ..i18n import app_language, sentence, tr as _tr, vt as _vt
-from .. import compare, scoring
+from .. import applog, compare, scoring
 from ..folders import data_dir
-from ..overlay import Composer, compose_edit_view
-from ..theme import (CMP_FIELDS, COMPARE_KINDS, DEFAULT_COLORS, ELEMENT_KINDS, GAUGE_SHOWS, GAUGE_STYLES,
+from .. import outputs, overlays
+from ..overlay import Composer, compose_edit_view, end_elements
+from ..theme import (CMP_FIELDS, COMPARE_KINDS, DEFAULT_COLORS, ELEMENT_KINDS, END_KINDS, END_MODES, FITS, WHEN, GAUGE_SHOWS, GAUGE_STYLES,
                      PART_FIELDS, SHAPES, TARGETS, Asset, Element, Theme, comparison_elements, default_elements, default_theme)
 
 IMAGE_FILTER = _tr("Images (*.png *.jpg *.jpeg *.svg *.webp *.bmp)")
@@ -141,6 +141,11 @@ class Preview(QWidget):
         if self.img:
             p.setRenderHint(QPainter.SmoothPixmapTransform)
             p.drawImage(self._img_rect(), self.img)
+            if self._drag and self.ed.fitting():
+                p.setPen(QPen(QColor(90, 220, 255, 150), 1.0, Qt.DotLine))
+                r = self._img_rect()
+                for x, y, w, h in self.ed.design_boxes():
+                    p.drawRect(QRectF(r.left() + x * r.width(), r.top() + y * r.height(), w * r.width(), h * r.height()))
             if self._guides:
                 r = self._img_rect()
                 pen = QPen(QColor(90, 220, 255), 1.0, Qt.DashLine)
@@ -155,10 +160,10 @@ class Preview(QWidget):
         p.end()
 
     def _hit(self, pt):
-        for eid, ridx, r in reversed(self.hits):
-            if r.contains(pt):
-                return eid, ridx, r
-        return None
+        """The element under the cursor. The smallest of those that overlap, so that a panel doesn't hide what is on it."""
+        on = [q for q in self.hits if q[2].contains(pt) and self.ed.element(q[0]).kind != "design"]
+        small = [q for q in on if self.ed.element(q[0]).kind not in ("end_panel", "shape")]
+        return (small or on)[-1] if on else None
 
     def mousePressEvent(self, e):
         if not self.img:
@@ -224,6 +229,7 @@ class Preview(QWidget):
                     self._guides.append(("h", line))
             ox, oy = d["origin"]
             off_x, off_y = d["off"]
+            d["at"] = QRectF(x, y, w, h)
             el.x = round(min(1.0, max(0.0, (x + off_x - ox) / d["rw"])), 4)
             el.y = round(min(1.0, max(0.0, (y + off_y - oy) / d["rh"])), 4)
             self.moved.emit()
@@ -232,10 +238,30 @@ class Preview(QWidget):
             self.setCursor(Qt.SizeAllCursor if self._hit(pt) else Qt.ArrowCursor)
 
     def mouseReleaseEvent(self, e):
-        self._drag = None
+        d, self._drag = self._drag, None
+        if d and "at" in d and self.ed.fitting() and not (e.modifiers() & Qt.AltModifier):
+            self._into_box(d)
         if self._guides:
             self._guides = []
             self.update()
+
+    def _into_box(self, d):
+        """Let go over an empty box in the design: in the middle of it, as large as there is room for."""
+        el, at, (ox, oy) = d["el"], d["at"], d["origin"]
+        c, W, H = at.center(), self.img.width(), self.img.height()
+        for x, y, w, h in self.ed.design_boxes():
+            b = QRectF(x * W, y * H, w * W, h * H)
+            if b.contains(c) and at.width() > 0 and at.height() > 0 and el.kind != "shape":
+                k = min(0.90 * b.width() / at.width(), 0.84 * b.height() / at.height())
+                k = min(4.0, max(0.2, el.scale * k)) / el.scale
+                el.scale = round(el.scale * k, 3)
+                el.align, el.valign = "center", "top"
+                el.x = round((b.center().x() - ox) / d["rw"], 4)
+                el.y = round((b.center().y() - at.height() * k / 2 - oy) / d["rh"], 4)
+                self.selected.emit(el.id)
+                self.moved.emit()
+                self.request()
+                return
 
     def wheelEvent(self, e):
         if not self.img:
@@ -290,6 +316,12 @@ class OverlayEditor(QDialog):
         self.setWindowTitle(_tr("Customize overlay"))
         self.resize(1500, 900)
         self.pr = copy.deepcopy(project)           # edited copy; applied on OK
+        self.kept = self.pr.export.preset, self.pr.export.aspect, self.pr.export.end_show
+        self.pr.export.end_show = True
+        self.sets = {"": self.pr.theme, **self.pr.overlays}         # one for every format, and those with their own
+        self.cur = ""
+        self.pr.export.aspect = ""
+        self._boxes = ("", [])
         self.readers, self.infos = readers, infos
         self.sel = ""
         self._building = False
@@ -299,6 +331,25 @@ class OverlayEditor(QDialog):
         split = QSplitter(Qt.Horizontal)
         left = QWidget()
         lv = QVBoxLayout(left)
+        row = QHBoxLayout()
+        row.addWidget(QLabel(_tr("Overlay for")))
+        self.fmt = QComboBox()
+        self.fmt.setSizeAdjustPolicy(QComboBox.AdjustToContents)
+        self.fmt.activated.connect(lambda _i: self.show_format(self.fmt.currentData()))
+        row.addWidget(self.fmt)
+        self.add_fmt = QPushButton(_tr("Add one for a format"))
+        self.add_fmt.setToolTip(_tr("Give an export preset an overlay of its own. It is used by itself when you export with that preset."))
+        self.add_fmt.setMenu(QMenu(self.add_fmt))
+        row.addWidget(self.add_fmt)
+        self.del_fmt = QPushButton(_tr("Remove"))
+        self.del_fmt.clicked.connect(self.remove_format)
+        row.addWidget(self.del_fmt)
+        row.addStretch(1)
+        self.fit_boxes = QCheckBox(_tr("Fit into the boxes of my design"))
+        self.fit_boxes.setToolTip(_tr("Drop an element on an empty box in your design, and it is centred there in the size that fits"))
+        self.fit_boxes.setChecked(True)
+        row.addWidget(self.fit_boxes)
+        lv.addLayout(row)
         self.preview = Preview(self)
         self.preview.selected.connect(self.select)
         self.preview.moved.connect(self._sync_geometry)
@@ -312,7 +363,7 @@ class OverlayEditor(QDialog):
         self.t_slider.valueChanged.connect(lambda _: self.preview.request())
         row.addWidget(self.t_slider, 1)
         self.show_end = QCheckBox(_tr("Show end screen"))
-        self.show_end.toggled.connect(lambda _: self.preview.request())
+        self.show_end.toggled.connect(self._end_shown)
         row.addWidget(self.show_end)
         lv.addLayout(row)
         hint = QLabel(_tr("Click an element to select it · drag to move · mouse wheel to resize"))
@@ -332,9 +383,15 @@ class OverlayEditor(QDialog):
         outer = QVBoxLayout(self)
         outer.addWidget(split, 1)
         bottom = QHBoxLayout()
-        for txt, fn in ((_tr("Save theme…"), self.save_theme), (_tr("Load theme…"), self.load_theme),
-                        (_tr("Reset to default"), self.reset_theme)):
+        for txt, fn, tip in (
+                (_tr("Export overlay…"), self.save_theme, _tr("Save everything here as one JSON file, with its pictures")),
+                (_tr("Import overlay…"), self.load_theme, _tr("Open an overlay from a JSON file, or a picture of your own design")),
+                (_tr("Keep for the shooter"), self.keep, _tr("Put it in the shooter's folder. It is then used by itself for their stages "
+                                                             "and for that format")),
+                (_tr("Open folder"), self.open_folder, _tr("The shooter's folder with overlays")),
+                (_tr("Reset to default"), self.reset_theme, "")):
             b = QPushButton(txt)
+            b.setToolTip(tip)
             b.clicked.connect(fn)
             bottom.addWidget(b)
         bottom.addStretch(1)
@@ -343,6 +400,7 @@ class OverlayEditor(QDialog):
         bb.rejected.connect(self.reject)
         bottom.addWidget(bb)
         outer.addLayout(bottom)
+        self._fill_formats()
         self.refresh_all()
 
     # ------------------------------------------------------------------ helpers
@@ -350,8 +408,96 @@ class OverlayEditor(QDialog):
     def theme(self) -> Theme:
         return self.pr.theme
 
+    # --- one overlay for each format
+    def _fill_formats(self):
+        self.fmt.clear()
+        self.fmt.addItem(_tr("Every format"), "")
+        menu = self.add_fmt.menu()
+        menu.clear()
+        for p in outputs.PRESETS:
+            if p.key in self.sets:
+                self.fmt.addItem(p.name, p.key)
+            elif p.key != outputs.CUSTOM:
+                menu.addAction(p.name, lambda k=p.key: self.add_format(k))
+        self.fmt.setCurrentIndex(max(0, self.fmt.findData(self.cur)))
+        self.del_fmt.setEnabled(bool(self.cur))
+
+    def show_format(self, key: str):
+        self.sets[self.cur] = self.pr.theme
+        self.cur = key
+        self.pr.theme = self.sets[key]
+        self.pr.export.aspect = self.pr.theme.canvas
+        self.sel = ""
+        self._fill_formats()
+        self.refresh_all()
+
+    def add_format(self, key: str):
+        """It starts as a copy of the one for every format, laid out anew when the shape is another."""
+        self.sets[self.cur] = self.pr.theme
+        base, canvas = self.sets[""], overlays.canvas_of(key)
+        t = copy.deepcopy(base) if base.canvas == canvas else overlays.for_shape(base, canvas)
+        self.sets[key] = t
+        self.show_format(key)
+
+    def remove_format(self):
+        if self.cur:
+            gone, self.cur = self.cur, ""
+            self.pr.theme = self.sets[""]
+            del self.sets[gone]
+            self.show_format("")
+
+    def done(self, result):
+        self.sets[self.cur] = self.pr.theme
+        self.pr.theme = self.sets[""]
+        self.pr.overlays = {k: t for k, t in self.sets.items() if k}
+        self.pr.export.preset, self.pr.export.aspect, self.pr.export.end_show = self.kept
+        super().done(result)
+
+    # --- a design of your own
+    def design_boxes(self):
+        d = next((e for e in self.els if e.kind == "design" and e.enabled), None)
+        aid = (d.params.get("source") or "")[6:] if d else self.theme.end.image if self.on_end() and \
+            self.theme.end.background == "image" else ""
+        if self._boxes[0] != aid:
+            a = self.pr.assets.get(aid)
+            self._boxes = (aid, overlays.boxes(QImage.fromData(a.bytes())) if a else [])
+        return self._boxes[1] if d is None or d.params.get("fit", "stretch") == "stretch" else []
+
+    def fitting(self) -> bool:
+        return self.fit_boxes.isChecked() and bool(self.design_boxes())
+
+    def add_design(self):
+        f, _ = QFileDialog.getOpenFileName(self, _tr("Your own design"), "", IMAGE_FILTER)
+        if f:
+            self.use_design(f)
+
+    def use_design(self, path: str) -> bool:
+        a = Asset.from_file(path)
+        if QImage.fromData(a.bytes()).isNull():
+            QMessageBox.warning(self, _tr("Image"), _tr("Couldn't read {0} as an image.", os.path.basename(path)))
+            return False
+        self.pr.assets[a.id] = a
+        el = overlays.design(a.id)
+        self.theme.elements.insert(0, el)
+        self.sel = el.id
+        self.refresh_all()
+        return True
+
+    # --- the elements that are being edited: those on the video, or those on a result screen arranged by hand
+    def on_end(self) -> bool:
+        return self.theme.end.mode == "free" and self.show_end.isChecked()
+
+    @property
+    def els(self):
+        return self.theme.end.elements if self.on_end() else self.theme.elements
+
+    def _end_shown(self, _on):
+        self.sel = ""
+        self._fill_element_list()
+        self.preview.request()
+
     def element(self, eid):
-        for e in self.theme.elements:
+        for e in self.els:
             if e.id == eid:
                 return e
         return None
@@ -372,13 +518,15 @@ class OverlayEditor(QDialog):
         """
         comp = Composer(self.pr, self.infos)
         scale = self._preview_scale(comp)
+        if ridx < 0:
+            return QRectF(0, 0, comp.W * scale, comp.H * scale)
         if self.pr.mode == "sbs":
             regs = comp.regions(comp.W * scale, comp.H * scale, scale)
             return QRectF(regs[min(ridx, len(regs) - 1)])
         return QRectF(0, 0, comp.W * scale, comp.H * scale)
 
     def _preview_scale(self, comp):
-        return min(1.0, 1280 / comp.W)
+        return min(1.0, 1280 / max(comp.W, comp.H))
 
     def render_preview(self, hits):
         comp = Composer(self.pr, self.infos)
@@ -386,16 +534,18 @@ class OverlayEditor(QDialog):
         n = 2 if self.pr.mode == "sbs" else 1
         frames = [self.readers[i].frame_at(comp.src_time(i, tau)) for i in range(n)]
         return comp.compose(tau, frames, self._preview_scale(comp), hits=hits, selected=self.sel,
-                            force_end=self.show_end.isChecked() or None)
+                            force_end=(self.show_end.isChecked() and comp.has_end()) or None)
 
     def refresh_all(self):
         self._fill_element_list()
         self._load_style()
         self._fill_assets()
         self._load_end()
+        self.fit_boxes.setVisible(bool(self.design_boxes()))
         self.preview.request()
 
     def changed(self):
+        self.fit_boxes.setVisible(bool(self.design_boxes()))
         if hasattr(self, "where"):
             self._say_where()
         if not self._building:
@@ -434,25 +584,13 @@ class OverlayEditor(QDialog):
         self.el_list.currentRowChanged.connect(self._list_selected)
         self.el_list.itemChanged.connect(self._item_toggled)
         self.el_list.model().rowsMoved.connect(self._rows_moved)
-        v.addWidget(QLabel(_tr("Elements (tick to show; drag to change which is drawn on top)")))
+        self.where_lab = QLabel()
+        v.addWidget(self.where_lab)
         v.addWidget(self.el_list, 2)
         row = QHBoxLayout()
         add = QPushButton(_tr("Add ▾"))
         menu = QMenu(add)
-        both = None
-        for k, label in ELEMENT_KINDS.items():
-            if k in COMPARE_KINDS:
-                if self.pr.mode != "sbs":
-                    continue
-                if both is None:
-                    both = menu.addMenu(_tr("Comparison between shooters"))
-                    both.addAction(_tr("All of it, laid out"), self.add_comparison)
-                    both.addSeparator()
-                both.addAction(label.partition(": ")[2].capitalize(), lambda k=k: self.add_element(k))
-                continue
-            if k == "gap" and self.pr.mode != "sbs" or k in HF_ONLY and not scoring.is_hit_factor(self.pr.sport):
-                continue                                # there is nothing it could show here
-            menu.addAction(label, lambda k=k: self.add_element(k))
+        menu.aboutToShow.connect(lambda: self._fill_add(menu))
         add.setMenu(menu)
         for b in (add,):
             row.addWidget(b)
@@ -469,10 +607,39 @@ class OverlayEditor(QDialog):
         v.addWidget(sc, 3)
         return w
 
+    def _fill_add(self, menu):
+        menu.clear()
+        if self.on_end():
+            for k, label in END_KINDS.items():
+                menu.addAction(label, lambda k=k: self.add_element(k))
+            menu.addSeparator()
+            for k in ("metric", "text", "logo", "shape", "guns"):
+                menu.addAction(ELEMENT_KINDS[k], lambda k=k: self.add_element(k))
+            return
+        both = None
+        for k, label in ELEMENT_KINDS.items():
+            if k == "design":
+                menu.addAction(label, self.add_design)
+                continue
+            if k in COMPARE_KINDS:
+                if self.pr.mode != "sbs":
+                    continue
+                if both is None:
+                    both = menu.addMenu(_tr("Comparison between shooters"))
+                    both.addAction(_tr("All of it, laid out"), self.add_comparison)
+                    both.addSeparator()
+                both.addAction(label.partition(": ")[2].capitalize(), lambda k=k: self.add_element(k))
+                continue
+            if k == "gap" and self.pr.mode != "sbs" or k in HF_ONLY and not scoring.is_hit_factor(self.pr.sport):
+                continue                                # there is nothing it could show here
+            menu.addAction(label, lambda k=k: self.add_element(k))
+
     def _fill_element_list(self):
         self._building = True
+        self.where_lab.setText(_tr("Elements on the result screen") if self.on_end() else
+                               _tr("Elements (tick to show; drag to change which is drawn on top)"))
         self.el_list.clear()
-        for e in self.theme.elements:
+        for e in self.els:
             it = QListWidgetItem(e.title())
             it.setData(Qt.UserRole, e.id)
             it.setFlags(it.flags() | Qt.ItemIsUserCheckable | Qt.ItemIsDragEnabled)
@@ -500,7 +667,7 @@ class OverlayEditor(QDialog):
 
     def _rows_moved(self, *a):
         order = [self.el_list.item(i).data(Qt.UserRole) for i in range(self.el_list.count())]
-        self.theme.elements.sort(key=lambda e: order.index(e.id) if e.id in order else 999)
+        self.els.sort(key=lambda e: order.index(e.id) if e.id in order else 999)
         self.preview.request()
 
     def select(self, eid):
@@ -529,11 +696,13 @@ class OverlayEditor(QDialog):
             "reload": dict(params={"label": "RELOAD"}, x=0.986, y=0.42, align="right"),
             "hf_gauge": dict(params={"style": "speedometer"}, x=0.986, y=0.16, align="right"),
         }.get(kind, dict(x=0.4, y=0.4))
+        if kind in END_KINDS:
+            defaults = dict(x=0.5, y=0.5, align="center", scale=0.9, params={"box": 0} if kind == "end_stat" else {})
         ready = next((e for e in comparison_elements() if e.kind == kind), None)
         el = ready or Element(kind, **defaults)
         if kind == "cmp_shots" and self.pr.mode != "sbs":        # clear of the hands and the bottom bar
             el.x, el.y, el.params["w"] = 0.023, 0.70, 0.55
-        self.theme.elements.append(el)
+        self.els.append(el)
         self.sel = el.id
         self._fill_element_list()
         if kind in COMPARE_KINDS:
@@ -576,7 +745,7 @@ class OverlayEditor(QDialog):
         from ..theme import new_id
         d.id = new_id()
         d.x, d.y = min(1, el.x + 0.03), min(1, el.y + 0.03)
-        self.theme.elements.append(d)
+        self.els.append(d)
         self.sel = d.id
         self._fill_element_list()
         self.preview.request()
@@ -584,7 +753,7 @@ class OverlayEditor(QDialog):
     def remove_element(self):
         el = self.element(self.sel)
         if el:
-            self.theme.elements.remove(el)
+            self.els.remove(el)
             self.sel = ""
             self._fill_element_list()
             self.preview.request()
@@ -695,7 +864,31 @@ class OverlayEditor(QDialog):
         f.addRow(_tr("Panel colour"), color_pick("panel", "panel"))
         f.addRow(_tr("Accent colour"), color_pick("accent_color", "shooter"))
         k = el.kind
-        if k == "name_plate":
+        if not self.on_end():
+            f.addRow(_tr("Show it"), combo(list(WHEN.items()), P.get("when", "always"), setp("when")))
+        if k == "design":
+            cb = self._image_combo(P.get("source", ""), False)
+            cb.currentIndexChanged.connect(lambda _: (P.__setitem__("source", cb.currentData()), self.changed()))
+            f.addRow(_tr("Picture"), cb)
+            f.addRow(_tr("Fit"), combo(list(FITS.items()), P.get("fit", "stretch"), setp("fit")))
+            f.addRow(_tr("Opacity"), dspin(P.get("opacity", 1.0), 0, 1, 0.05, setp("opacity"), 2))
+        elif k == "end_title":
+            f.addRow(_tr("Text"), line(P.get("text", ""), setp("text")))
+        elif k == "end_stat":
+            cb = self._metric_combo(P.get("metric", ""), allow_auto=True)
+            cb.currentIndexChanged.connect(lambda _: (P.__setitem__("metric", cb.currentData()), self.changed()))
+            f.addRow(_tr("Metric"), cb)
+            f.addRow(check(P.get("filled", False), setp("filled"), _tr("Filled with the shooter's colour")))
+            f.addRow(_tr("Width"), dspin(P.get("w", 236.0), 120, 732, 10, setp("w"), 0))
+        elif k in ("end_name", "end_info", "end_chips", "end_rows", "end_sponsors"):
+            f.addRow(_tr("Width"), dspin(P.get("w", 732.0), 200, 1600, 10, setp("w"), 0))
+            if k == "end_rows":
+                f.addRow(QLabel(_tr("Tick and drag to order")))
+                f.addRow(self._rows_pick(P))
+        elif k == "end_panel":
+            f.addRow(_tr("Width"), dspin(P.get("w", 800.0), 100, 2400, 10, setp("w"), 0))
+            f.addRow(_tr("Height"), dspin(P.get("h", 960.0), 60, 2400, 10, setp("h"), 0))
+        elif k == "name_plate":
             f.addRow(check(P.get("background", True), setp("background"), _tr("Own background panel")))
             f.addRow(check(P.get("show_division", True), setp("show_division"), _tr("Show division")))
             f.addRow(check(P.get("show_club", True), setp("show_club"), _tr("Show club")))
@@ -840,6 +1033,28 @@ class OverlayEditor(QDialog):
             f.addRow(check(P.get("brackets", True), setp("brackets"), _tr("Corner brackets")))
         lay.addWidget(box)
         box.show()
+
+    def _rows_pick(self, P):
+        now = list(P.get("rows") or [])
+        lst = QListWidget()
+        lst.setDragDropMode(QAbstractItemView.InternalMove)
+        lst.setMinimumHeight(150)
+        for key in now + [q for q in scoring.METRICS if q not in now]:
+            m = scoring.METRICS.get(key)
+            if m is None or key not in now and (m.live or not scoring.suits(key, self.pr.sport, self.theme.end.target)):
+                continue
+            it = QListWidgetItem(_tr(m.label))
+            it.setData(Qt.UserRole, key)
+            it.setFlags(it.flags() | Qt.ItemIsUserCheckable | Qt.ItemIsDragEnabled)
+            it.setCheckState(Qt.Checked if key in now else Qt.Unchecked)
+            lst.addItem(it)
+
+        def on(*_):
+            P["rows"] = [lst.item(i).data(Qt.UserRole) for i in range(lst.count()) if lst.item(i).checkState() == Qt.Checked]
+            self.changed()
+        lst.itemChanged.connect(on)
+        lst.model().rowsMoved.connect(on)
+        return lst
 
     def _compare_props(self, f, k, P, setp, check, combo, line, ispin, dspin):
         def several(title, items, key, standard):
@@ -1195,6 +1410,20 @@ class OverlayEditor(QDialog):
     def _end_tab(self):
         w = QWidget()
         f = QFormLayout(w)
+        self.end_mode = QComboBox()
+        for k, lab in END_MODES.items():
+            self.end_mode.addItem(lab, k)
+        self.end_mode.currentIndexChanged.connect(self._end_mode_chosen)
+        f.addRow(_tr("End with"), self.end_mode)
+        self.end_how = QLabel()
+        self.end_how.setWordWrap(True)
+        f.addRow(self.end_how)
+        self.end_anew = QPushButton(_tr("Start over from the result card"))
+        self.end_anew.clicked.connect(self._take_apart)
+        f.addRow(self.end_anew)
+        self.end_holes = QCheckBox(_tr("Animate the target: shoot the hits into it one by one"))
+        self.end_holes.toggled.connect(self._end_changed)
+        f.addRow(self.end_holes)
         self.target_cb = QComboBox()
         for k, lab in TARGETS.items():
             self.target_cb.addItem(lab, k)
@@ -1208,10 +1437,24 @@ class OverlayEditor(QDialog):
         self.end_title.textChanged.connect(self._end_changed)
         f.addRow(_tr("Title"), self.end_title)
         self.end_bg = QComboBox()
-        for k, lab in (("grid", _tr("Blurred video + grid")), ("blur", _tr("Blurred video")), ("solid", _tr("Solid colour"))):
+        for k, lab in (("grid", _tr("Blurred video + grid")), ("blur", _tr("Blurred video")), ("solid", _tr("Solid colour")),
+                       ("video", _tr("The video as it is")), ("image", _tr("A picture of your own"))):
             self.end_bg.addItem(lab, k)
         self.end_bg.currentIndexChanged.connect(self._end_changed)
         f.addRow(_tr("Background"), self.end_bg)
+        row = QHBoxLayout()
+        self.end_img, self.end_fit, pick = QComboBox(), QComboBox(), QPushButton(_tr("Choose…"))
+        for k, lab in FITS.items():
+            self.end_fit.addItem(lab, k)
+        for c in (self.end_img, self.end_fit):
+            c.currentIndexChanged.connect(self._end_changed)
+        pick.clicked.connect(self._pick_end_image)
+        for c in (self.end_img, pick, self.end_fit):
+            row.addWidget(c)
+        self.end_img_row = QWidget()
+        self.end_img_row.setLayout(row)
+        row.setContentsMargins(0, 0, 0, 0)
+        f.addRow(_tr("Picture"), self.end_img_row)
         self.end_logo = QCheckBox(_tr("Show shooter and club logos"))
         self.end_logo.toggled.connect(self._end_changed)
         self.end_spons = QCheckBox(_tr("Show the shooter's sponsors"))
@@ -1239,6 +1482,15 @@ class OverlayEditor(QDialog):
     def _load_end(self):
         self._building = True
         e = self.theme.end
+        self.end_mode.setCurrentIndex(max(0, self.end_mode.findData(e.mode)))
+        self.end_holes.setChecked(self.pr.export.holes)
+        self.end_img.clear()
+        self.end_img.addItem(_tr("(none)"), "")
+        for a in self.pr.assets.values():
+            self.end_img.addItem(thumb(a), a.name, a.id)
+        self.end_img.setCurrentIndex(max(0, self.end_img.findData(e.image)))
+        self.end_fit.setCurrentIndex(max(0, self.end_fit.findData(e.image_fit)))
+        self._end_enabled()
         self.target_cb.setCurrentIndex(max(0, self.target_cb.findData(e.target)))
         self.custom_target_cb.clear()
         self.custom_target_cb.addItem(_tr("(choose an image under Logos & sponsors)"), "")
@@ -1270,6 +1522,61 @@ class OverlayEditor(QDialog):
             self.rows_list.addItem(it)
         self._building = False
 
+    def _end_enabled(self):
+        """Only what the chosen kind of ending goes by can be changed."""
+        e = self.theme.end
+        card, free, on = e.mode == "card", e.mode == "free", e.mode != "none"
+        for w in (self.end_title, self.rows_list, *self.stat_cbs):
+            w.setEnabled(card)
+        for w in (self.target_cb, self.end_logo, self.end_spons, self.end_holes):
+            w.setEnabled(card or free)
+        self.end_bg.setEnabled(card or free)
+        self.end_img_row.setEnabled(on and (e.mode == "image" or e.background == "image"))
+        self.end_anew.setVisible(free)
+        self.end_how.setText({
+            "free": _tr("Everything on the card is a piece of its own now. Drag them in the picture, resize them with the mouse wheel, "
+                        "and take away or add more under <b>Elements</b>."),
+            "image": _tr("Choose the picture below. Nothing is written on it."),
+            "none": _tr("The clip ends with the run."), "card": ""}[e.mode])
+        self.end_how.setVisible(e.mode != "card")
+
+    def _end_mode_chosen(self, *_):
+        if self._building:
+            return
+        e = self.theme.end
+        e.mode = self.end_mode.currentData()
+        if e.mode == "free" and not e.elements:
+            self._take_apart()
+        self.sel = ""
+        if not self.show_end.isChecked():
+            self.show_end.setChecked(True)
+        self._end_enabled()
+        self._fill_element_list()
+        self.preview.request()
+
+    def _take_apart(self, *_):
+        comp = Composer(self.pr, self.infos)
+        two = self.pr.mode == "sbs"
+        self.theme.end.elements = end_elements(self.theme, self.pr.sport, [t.shooter for t in comp.tracks()],
+                                               comp.regions(comp.W, comp.H, 1.0)[0], two)
+        self.sel = ""
+        self._fill_element_list()
+        self.preview.request()
+
+    def _pick_end_image(self):
+        f, _ = QFileDialog.getOpenFileName(self, _tr("Picture for the result screen"), "", IMAGE_FILTER)
+        if not f:
+            return
+        a = Asset.from_file(f)
+        if QImage.fromData(a.bytes()).isNull():
+            QMessageBox.warning(self, _tr("Image"), _tr("Couldn't read {0} as an image.", os.path.basename(f)))
+            return
+        self.pr.assets[a.id] = a
+        self.theme.end.image = a.id
+        self._fill_assets()
+        self._load_end()
+        self.changed()
+
     def _end_changed(self, *_):
         if self._building:
             return
@@ -1279,6 +1586,9 @@ class OverlayEditor(QDialog):
         e.custom_target = self.custom_target_cb.currentData() or ""
         e.title = self.end_title.text()
         e.background = self.end_bg.currentData()
+        e.image, e.image_fit = self.end_img.currentData() or "", self.end_fit.currentData()
+        self.pr.export.holes = self.end_holes.isChecked()
+        self._end_enabled()
         e.show_logo = self.end_logo.isChecked()
         e.show_sponsors = self.end_spons.isChecked()
         stats = [cb.currentData() for cb in self.stat_cbs]
@@ -1293,39 +1603,94 @@ class OverlayEditor(QDialog):
         self.preview.request()
 
     # ------------------------------------------------------------------ presets
+    def _all(self):
+        self.sets[self.cur] = self.pr.theme
+        return self.sets[""], {k: t for k, t in self.sets.items() if k}
+
     def save_theme(self):
-        name, ok = QInputDialog.getText(self, _tr("Save theme"), _tr("Theme name"), text=self.theme.name or _tr("My theme"))
+        name, ok = QInputDialog.getText(self, _tr("Export overlay"), _tr("Name"), text=self.theme.name or _tr("My overlay"))
         if not ok or not name:
             return
-        self.theme.name = name
-        path, _ = QFileDialog.getSaveFileName(self, _tr("Save theme"), str(themes_dir() / f"{name}.ipsctheme.json"),
-                                              _tr("Overlay theme (*.ipsctheme.json)"))
+        base, own = self._all()
+        base.name = name
+        safe = overlays.folder_name(name, "") or "overlay"
+        path, _ = QFileDialog.getSaveFileName(self, _tr("Export overlay"), str(themes_dir() / f"{safe}.ipsctheme.json"),
+                                              _tr("Overlay (*.json)"))
         if not path:
             return
-        data = {"theme": self.theme.to_dict(),
-                # logos used by the theme travel with it, so a shared theme works on another computer
-                "assets": {k: a.__dict__ for k, a in self.pr.assets.items()}}
-        with open(path, "w", encoding="utf8") as fh:
-            json.dump(data, fh)
+        self.write(path, overlays.dumps(base, self.pr.assets, own))
+
+    def write(self, path, text) -> bool:
+        try:
+            overlays.save(path, text)
+            return True
+        except OSError as e:
+            applog.quiet("an overlay couldn't be written", major=True)
+            QMessageBox.critical(self, _tr("Export overlay"), _tr("Couldn't write the file:\n{0}", e))
+            return False
+
+    def _shooter(self):
+        sh = self.pr.tracks[0].shooter
+        return sh.first_name, sh.last_name
 
     def load_theme(self):
-        path, _ = QFileDialog.getOpenFileName(self, _tr("Load theme"), str(themes_dir()), _tr("Overlay theme (*.ipsctheme.json)"))
-        if not path:
-            return
+        d = overlays.folder(*self._shooter())
+        path, _ = QFileDialog.getOpenFileName(self, _tr("Import overlay"), str(d if overlays.files(d) else themes_dir()),
+                                              _tr("Overlays and pictures (*.json *.png *.webp *.svg *.jpg *.jpeg);;All files (*)"))
+        if path:
+            self.read(path)
+
+    def read(self, path: str) -> bool:
+        if path.lower().endswith(overlays.PICTURES):
+            return self.use_design(path)
         try:
             with open(path, encoding="utf8") as fh:
-                data = json.load(fh)
-            self.pr.theme = Theme.from_dict(data.get("theme", data))
-            for k, a in data.get("assets", {}).items():
-                self.pr.assets.setdefault(k, Asset(**a))
+                b = overlays.loads(fh.read())
         except Exception as e:  # noqa: BLE001
-            QMessageBox.critical(self, _tr("Load theme"), _tr("Couldn't load the theme:\n{0}", e))
+            applog.quiet("an overlay couldn't be read", major=True)
+            QMessageBox.critical(self, _tr("Import overlay"), _tr("Couldn't read the overlay:\n{0}", e))
+            return False
+        for k, a in b.assets.items():
+            self.pr.assets.setdefault(k, a)
+        # one for a single format goes in there; the rest is for all of them
+        key = b.preset or ("instagram" if b.theme.canvas else "")
+        if key:
+            self.sets[key] = b.theme
+            self.sets.update({k: t for k, t in b.presets.items() if k != key})
+        else:
+            self.sets = {"": b.theme, **{k: t for k, t in self.sets.items() if k}, **b.presets}
+        self.pr.overlay_file = "" if not key else self.pr.overlay_file
+        self.cur = key
+        self.pr.theme = self.sets[key]
+        self.show_format(key)
+        return True
+
+    def keep(self, *_):
+        """Into the shooter's folder, for the format that is shown."""
+        d = overlays.folder(*self._shooter(), make=True)
+        if d is None:
+            QMessageBox.information(self, _tr("Keep for the shooter"), _tr("The shooter has no name yet. Fill it in under Stage setup."))
             return
-        self.sel = ""
-        self.refresh_all()
+        self._all()
+        path = overlays.file_for(d, self.cur)
+        if path.exists() and QMessageBox.question(self, _tr("Keep for the shooter"),
+                                                  _tr("Replace the one that is there for this format?")) != QMessageBox.Yes:
+            return
+        if self.write(path, overlays.dumps(self.theme, self.pr.assets, preset=self.cur)):
+            if not self.cur:
+                self.pr.overlay_file = path.name
+            QMessageBox.information(self, _tr("Keep for the shooter"),
+                                    _tr("Kept for {0}. New stages use it by themselves.", " ".join(self._shooter()).strip()) if not self.cur
+                                    else _tr("Kept for {0}. It is used by itself when you export with {1}.",
+                                             " ".join(self._shooter()).strip(), outputs.by_key(self.cur).name))
+
+    def open_folder(self, *_):
+        d = overlays.folder(*self._shooter(), make=True)
+        if d is not None:
+            QDesktopServices.openUrl(QUrl.fromLocalFile(str(d)))
 
     def reset_theme(self):
         if QMessageBox.question(self, _tr("Reset"), _tr("Go back to the default overlay?")) == QMessageBox.Yes:
-            self.pr.theme = default_theme()
+            self.pr.theme = overlays.for_shape(default_theme(), self.theme.canvas) if self.theme.canvas else default_theme()
             self.sel = ""
             self.refresh_all()

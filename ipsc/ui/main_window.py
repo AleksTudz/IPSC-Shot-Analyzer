@@ -18,7 +18,7 @@ from PySide6.QtWidgets import (QAbstractItemView, QApplication, QCheckBox, QComb
 
 from ..i18n import N_, tr as _tr
 from .. import __stage__, __version__
-from .. import (applog, autofind, autosave, box_track, detect, faultlines, follow, history as hist, journal, learn, media,
+from .. import (applog, autofind, autosave, box_track, detect, faultlines, follow, history as hist, journal, learn, media, overlays,
                 guns, people, refind, register, retro, review, scoring, topdown_track, track_memory)
 from .. import settings as app_settings
 from ..media import AUDIO_SR
@@ -521,7 +521,9 @@ class MainWindow(QMainWindow):
         ed = OverlayEditor(self.project, self.readers, self.infos, tau if tau > 0 else 2.0, self)
         if ed.exec():
             self.begin_edit(N_("overlay"))
-            self.project.theme = ed.pr.theme
+            self.project.theme, self.project.overlays = ed.pr.theme, ed.pr.overlays
+            self.project.overlay_file = ed.pr.overlay_file
+            self.project.export.holes = ed.pr.export.holes
             self.project.assets = ed.pr.assets
             for t, t2 in zip(self.project.tracks, ed.pr.tracks):
                 t.shooter.logo_id, t.shooter.club_logo_id = t2.shooter.logo_id, t2.shooter.club_logo_id
@@ -2594,7 +2596,7 @@ class MainWindow(QMainWindow):
         self._edit(lambda t: None, refresh=False, manual=False)      # undo point
         self.project.export = dlg.ex                                 # remember the choice
         base = os.path.dirname(self.project.tracks[0].video_path)
-        comp = Composer(self.project, self.infos[:n])
+        comp = Composer(overlays.for_export(self.project), self.infos[:n])
         f, _ = QFileDialog.getSaveFileName(self, _tr("Export video"),
                                            os.path.join(base, video_name(self.project, n, comp.H)),
                                            _tr("MP4 video (*.mp4)"))

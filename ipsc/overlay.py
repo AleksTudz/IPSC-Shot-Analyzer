@@ -10,7 +10,7 @@ from __future__ import annotations
 import math
 import random
 import re
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from pathlib import Path
 from statistics import median
 from typing import Dict, List, Optional, Sequence, Tuple
@@ -26,7 +26,7 @@ from . import applog, autofind, brand, follow, guns, scoring
 from .models import (CAMERA_TOPDOWN, LAYOUT_GHOST, MODE_HUD, MODE_SBS, MODE_TOPDOWN, Project, Track,
                      camera_of)
 from . import intro as intro_fx
-from . import compare, retro, review
+from . import compare, retro, review, vertical
 from .targets import draw_target, target_ratio, zone_legend
 from .theme import COMPARE_KINDS, Element, Theme
 
@@ -345,6 +345,16 @@ def scale_for(rect: QRectF) -> float:
     return max(0.08, min(rect.width() / 1280.0, rect.height() / 1080.0))
 
 
+@dataclass
+class EndState:
+    """How far the result screen has come, for the pieces that move by themselves."""
+    holes: Optional[float] = None
+    win: bool = False
+    win_anim: Optional[float] = None
+    footer: str = ""
+    footer_color: Optional[QColor] = None
+
+
 class RC:
     """Everything an element needs to draw itself."""
 
@@ -363,6 +373,7 @@ class RC:
         self.intro = ("none", 1.0)        # (effect, 0..1 progress) for the elements along the top
         self.cmp = None                   # the two shooters compared (compare.py), when there are two
         self.gap: Optional[QRectF] = None  # side by side: where the gap box stands, to keep clear of it
+        self.end = EndState()             # the result screen: what moves by itself there
         self.split_anim = ("none", 1.0)   # ditto for a split that has just joined the list
 
     def value(self, key: str) -> str:
@@ -1038,6 +1049,40 @@ def el_shape(p, rc: RC, el: Element, s: float, x=None, y=None):
     return w, h
 
 
+def el_design(p, rc: RC, el: Element, s: float, x=None, y=None):
+    """A design of your own over the whole picture, for the app's figures to be laid on."""
+    r, img = rc.region, rc.sty.image((el.params.get("source") or "")[6:])
+    if img is None:
+        return 0.0, 0.0
+    if x is not None:
+        p.save()
+        p.setOpacity(p.opacity() * float(el.params.get("opacity", 1.0)))
+        p.setRenderHint(QPainter.SmoothPixmapTransform)
+        p.drawImage(placed(img, r, el.params.get("fit", "stretch")), img)
+        p.restore()
+    return r.width(), r.height()
+
+
+def placed(img: QImage, r: QRectF, fit: str) -> QRectF:
+    """Where a picture goes to fill, fit inside or be stretched over an area."""
+    if fit == "stretch" or img.isNull():
+        return QRectF(r)
+    a, b = r.width() / img.width(), r.height() / img.height()
+    k = min(a, b) if fit == "contain" else max(a, b)
+    w, h = img.width() * k, img.height() * k
+    return QRectF(r.center().x() - w / 2, r.center().y() - h / 2, w, h)
+
+
+def shown_now(rc: RC, el: Element) -> bool:
+    """Whether an element that is only for a part of the clip is to be seen at this moment."""
+    when = el.params.get("when", "always")
+    if when == "always" or rc.tau > 1e8:
+        return True
+    last = rc.track.final_time()
+    at = "before" if rc.tau < 0 else "after" if last > 0 and rc.tau > last else "run"
+    return when == at
+
+
 def el_gap(p, rc: RC, el: Element, s: float, x=None, y=None):
     sty = rc.sty
     w, h = 210 * s, 78 * s
@@ -1079,7 +1124,7 @@ def _el_compare(name):
 RENDERERS = {"name_plate": el_name_plate, "clock": el_clock, "shot_timeline": el_shot_timeline,
              "match_name": el_match_name, "stage_name": el_stage_name, "placement": el_placement,
              "splits_list": el_splits_list, "stats_bar": el_stats_bar, "metric": el_metric, "text": el_text,
-             "logo": el_logo, "sponsors": el_sponsors, "shape": el_shape, "gap": el_gap,
+             "logo": el_logo, "design": el_design, "sponsors": el_sponsors, "shape": el_shape, "gap": el_gap,
              "hf_gauge": el_hf_gauge,
              "reload": _el_compare("reload"), "guns": el_guns,
              **{f"cmp_{q}": _el_compare(q) for q in ("shots", "lead", "parts", "fields", "curve")}}
@@ -1218,7 +1263,7 @@ def _clear_strip(rc: RC, live: List[Element], rects: dict, scales: dict):
 # Elements that never take part in an animation that moves the whole element. A panel that
 # fills up during the run has to stay where it is, or every new entry drags the box with it.
 STILL_KINDS = ("splits_list",)
-FRAME_KINDS = ("gap", *COMPARE_KINDS)            # one for the whole picture, not one for each shooter
+FRAME_KINDS = ("gap", "design", *COMPARE_KINDS)            # one for the whole picture, not one for each shooter
 
 
 def _make_room(rc: RC, live: List[Element], rects: dict, scales: dict, base: float) -> List[Element]:
@@ -1273,7 +1318,8 @@ def _make_room(rc: RC, live: List[Element], rects: dict, scales: dict, base: flo
 def draw_elements(p: QPainter, rc: RC, elements: List[Element], hits=None, selected=None, frame_level=False):
     base = scale_for(rc.region) * rc.sty.t.scale
     live = [el for el in elements
-            if el.enabled and el.kind in RENDERERS and (el.kind in FRAME_KINDS) == frame_level]
+            if el.enabled and el.kind in RENDERERS and (frame_level is None or (el.kind in FRAME_KINDS) == frame_level)
+            and shown_now(rc, el)]
     rects, scales = {}, {}
     for el in live:
         scales[el.id] = base * (el.scale if el.kind not in ("shape",) else 1.0)
@@ -1288,7 +1334,7 @@ def draw_elements(p: QPainter, rc: RC, elements: List[Element], hits=None, selec
     eff, prog = rc.intro
     top_band = rc.region.top() + rc.region.height() * 0.38
     tops = sorted([el for el in live
-                   if rects[el.id].top() < top_band and el.kind not in STILL_KINDS],
+                   if rects[el.id].top() < top_band and el.kind not in STILL_KINDS and el.kind != "design"],
                   key=lambda e: rects[e.id].center().x())
     order = {el.id: i for i, el in enumerate(tops)}
     for el in live:
@@ -1885,18 +1931,13 @@ def draw_win_badge(p: QPainter, sty: Style, cx: float, y: float, s: float):
     draw_text(p, cx, y + (h - text_box_h(f)) / 2, _vt(WIN_BADGE), f, ink, Qt.AlignHCenter)
 
 
-def draw_result_card(p: QPainter, sty: Style, r: QRectF, track: Track, idx: int, sport: str, title: str,
-                     footer: str = "", footer_color: Optional[QColor] = None,
-                     holes: Optional[float] = None, min_shots: int = 0,
-                     win: bool = False, win_anim: Optional[float] = None,
-                     dmr_limit: float = 0.0, dmr_factor: float = 1.0):
-    sh, end = track.shooter, sty.t.end
-    color = sty.shooter(idx)
-    s = r.width() / 800.0
-    st = HudState(track, 1e9)
-    rc = RC(sty, track, idx, 1e9, sport, title, 250, r, min_shots=min_shots,
-            dmr_limit=dmr_limit, dmr_factor=dmr_factor)
-    hf = scoring.is_hit_factor(sport)
+# The pieces of the result card. The card puts them together, and on a result screen that is arranged by hand each of them
+# is an element of its own (see END_ELEMENTS below). `s` is the card's scale: it is 800 wide and 960 tall at 1.
+CARD_W = 732.0            # the width inside its edges
+
+
+def card_panel(p: QPainter, rc: RC, r: QRectF, s: float, win: bool = False, win_anim: Optional[float] = None):
+    sty, color = rc.sty, rc.color
     path = sty.path(r.left(), r.top(), r.width(), r.height(), 60 * s,
                     "rounded" if sty.t.shape == "pill" else None)
     if win:
@@ -1906,12 +1947,12 @@ def draw_result_card(p: QPainter, sty: Style, r: QRectF, track: Track, idx: int,
     p.setBrush(Qt.NoBrush)
     p.drawPath(path)
     sty.brackets(p, r, color, 34 * s, 5 * s, 8 * s)
-    x0, x1 = r.left() + 34 * s, r.right() - 34 * s
-    y = r.top() + 24 * s
-    draw_text(p, r.center().x(), y, (end.title or title or _vt("STAGE RESULT")).upper(), sty.font(38 * s, "xb"),
-              sty.col("text"), Qt.AlignHCenter, max_w=r.width() - 60 * s)
-    y += 62 * s
-    # name banner (+ logo)
+    return path
+
+
+def card_name(p: QPainter, rc: RC, x0: float, x1: float, y: float, s: float):
+    """The name banner, with the shooter's logo."""
+    sty, sh, color, end = rc.sty, rc.track.shooter, rc.color, rc.sty.t.end
     bh = 72 * s
     sty.fill(p, x0, y, x1 - x0, bh, color, 18 * s)
     sty.stripes(p, QRectF(x1 - 64 * s, y, 52 * s, bh), color.darker(115), 16 * s)
@@ -1924,7 +1965,11 @@ def draw_result_card(p: QPainter, sty: Style, r: QRectF, track: Track, idx: int,
     full = " ".join(v for v in (sh.first_name, sh.last_name) if v).upper()
     draw_text(p, x1 - 80 * s, y + 24 * s, full, sty.font(24 * s, "b"), sty.col("ink"), Qt.AlignRight,
               max_w=(x1 - x0) * 0.3)
-    y += bh + 12 * s
+
+
+def card_info(p: QPainter, rc: RC, x0: float, x1: float, y: float, s: float):
+    """Division, class and club, and the sport."""
+    sty, sh, sport, end = rc.sty, rc.track.shooter, rc.sport, rc.sty.t.end
     info = " · ".join(v for v in (sh.discipline, sh.classification, sh.club) if v).upper()
     ix = x0 + 8 * s
     clogo = sty.image(sh.club_logo_id) if end.show_logo else None
@@ -1935,79 +1980,79 @@ def draw_result_card(p: QPainter, sty: Style, r: QRectF, track: Track, idx: int,
     draw_text(p, ix, y, info, sty.font(23 * s, "b", spacing=0.8 * s), sty.col("text"))
     draw_text(p, x1, y + 3 * s, _vt("{0} STAGE SCORE", sport), sty.font(17 * s, "sb", spacing=1.3 * s), sty.col("label"),
               Qt.AlignRight)
-    y += 48 * s
 
-    # 4 stat boxes around the target
-    stats = (end.stats or AUTO_STATS[auto_key(sport)])[:4]
-    while len(stats) < 4:
-        stats.append("shots_fired")
 
-    def stat(xx, yy, ww, key, filled=False, accent=None):
-        hh = 106 * s
-        sty.fill(p, xx, yy, ww, hh, color if filled else QColor(0, 0, 0, 165), 14 * s)
-        if not filled:
-            p.fillRect(QRectF(xx + 14 * s, yy + 12 * s, 6 * s, hh - 24 * s), accent or sty.col("text"))
-        ink = sty.col("ink") if filled else sty.col("text")
-        dim = sty.col("ink") if filled else sty.col("label")
-        head = _vt("SHOTS") if key == "shots_of_min" else _vt(scoring.label(key))
-        lw = draw_text(p, xx + 34 * s, yy + 12 * s, head, sty.font(17 * s, "sb", spacing=1.2 * s),
-                       dim, max_w=ww - 40 * s)
-        if key == "shots_of_min":
-            # fired on the left, what the stage asks for on the right, and the verdict by the label
-            fired = scoring.fired_count(rc.ctx)
-            low = int(getattr(rc.ctx, "min_shots", 0) or 0)
-            fv2 = sty.font(58 * s, "xb")
-            draw_text(p, xx + 34 * s, yy + 34 * s + (60 * s - fv2.pixelSize()) * 0.75, str(fired), fv2, ink)
-            if low:
-                fr = sty.font(36 * s, "xb")
-                draw_text(p, xx + ww - 18 * s, yy + 52 * s, f"/ {low}", fr, dim, Qt.AlignRight)
-                d = fired - low
-                tag = _vt("ON COUNT") if d == 0 else (_vt("+{0} MAKE-UP", d) if d > 0 else _vt("{0} SHORT", -d))
-                tc = sty.col("fast") if d == 0 else (sty.col("shot") if d > 0 else sty.col("slow"))
-                ftag = sty.font(15 * s, "sb", spacing=0.5 * s)
-                tgw = text_w(ftag, tag)
-                tx = min(xx + 34 * s + lw + 12 * s, xx + ww - tgw - 30 * s)
-                sty.fill(p, tx, yy + 9 * s, tgw + 16 * s, 22 * s, with_alpha(tc, 55), 5 * s)
-                draw_text(p, tx + 8 * s, yy + 11 * s, tag, ftag, sty.col("ink") if filled else tc)
-            return
-        val = rc.value(key)
-        # On a shot count, say what the stage required and what that difference means. Without it the
-        # number alone cannot tell a clean run from one that needed make-ups.
-        note, note_col, note_w = "", None, 0.0
-        mk = scoring.makeups(rc.ctx) if key in ("shots_fired", "shots", "shots_of_min") else None
-        if mk:
-            fired, low, d = mk
-            note = _vt("MIN {0}", low)
-            note += _vt("  ·  ON COUNT") if d == 0 else (_vt("  ·  +{0} MAKE-UP", d) if d > 0 else _vt("  ·  {0} SHORT", -d))
-            note_col = sty.col("fast") if d == 0 else (sty.col("shot") if d > 0 else sty.col("slow"))
-            fn2 = sty.font(18 * s, "sb", spacing=0.6 * s)
-            note_w = text_w(fn2, note) + 16 * s
-            draw_text(p, xx + ww - 14 * s, yy + hh - 28 * s, note, fn2,
-                      sty.col("ink") if filled else note_col, Qt.AlignRight)
-        fv = sty.font(60 * s, "xb")
-        while text_w(fv, val) > ww - 50 * s - note_w * 0.35 and fv.pixelSize() > 12:
-            fv.setPixelSize(fv.pixelSize() - 2)
-        draw_text(p, xx + 34 * s, yy + 32 * s + (60 * s - fv.pixelSize()) * 0.75, val, fv,
-                  sty.col("ink") if filled else sty.col("text"))
-    colw = 236 * s
-    stat(x0, y, colw, stats[0])
-    stat(x0, y + 124 * s, colw, stats[1], accent=sty.col("fast"))
-    stat(x1 - colw, y, colw, stats[2], filled=True)
-    stat(x1 - colw, y + 124 * s, colw, stats[3], accent=sty.col("zone_a"))
-    kind = _target_kind(sty.t, sport)
-    tw = 206 * s
+def card_stat(p: QPainter, rc: RC, xx: float, yy: float, ww: float, s: float, key: str, filled=False, accent=None):
+    """One of the big numbers."""
+    sty, color = rc.sty, rc.color
+    hh = 106 * s
+    sty.fill(p, xx, yy, ww, hh, color if filled else QColor(0, 0, 0, 165), 14 * s)
+    if not filled:
+        p.fillRect(QRectF(xx + 14 * s, yy + 12 * s, 6 * s, hh - 24 * s), accent or sty.col("text"))
+    ink = sty.col("ink") if filled else sty.col("text")
+    dim = sty.col("ink") if filled else sty.col("label")
+    head = _vt("SHOTS") if key == "shots_of_min" else _vt(scoring.label(key))
+    lw = draw_text(p, xx + 34 * s, yy + 12 * s, head, sty.font(17 * s, "sb", spacing=1.2 * s),
+                   dim, max_w=ww - 40 * s)
+    if key == "shots_of_min":
+        # fired on the left, what the stage asks for on the right, and the verdict by the label
+        fired = scoring.fired_count(rc.ctx)
+        low = int(getattr(rc.ctx, "min_shots", 0) or 0)
+        fv2 = sty.font(58 * s, "xb")
+        draw_text(p, xx + 34 * s, yy + 34 * s + (60 * s - fv2.pixelSize()) * 0.75, str(fired), fv2, ink)
+        if low:
+            fr = sty.font(36 * s, "xb")
+            draw_text(p, xx + ww - 18 * s, yy + 52 * s, f"/ {low}", fr, dim, Qt.AlignRight)
+            d = fired - low
+            tag = _vt("ON COUNT") if d == 0 else (_vt("+{0} MAKE-UP", d) if d > 0 else _vt("{0} SHORT", -d))
+            tc = sty.col("fast") if d == 0 else (sty.col("shot") if d > 0 else sty.col("slow"))
+            ftag = sty.font(15 * s, "sb", spacing=0.5 * s)
+            tgw = text_w(ftag, tag)
+            tx = min(xx + 34 * s + lw + 12 * s, xx + ww - tgw - 30 * s)
+            sty.fill(p, tx, yy + 9 * s, tgw + 16 * s, 22 * s, with_alpha(tc, 55), 5 * s)
+            draw_text(p, tx + 8 * s, yy + 11 * s, tag, ftag, sty.col("ink") if filled else tc)
+        return
+    val = rc.value(key)
+    # On a shot count, say what the stage required and what that difference means. Without it the
+    # number alone cannot tell a clean run from one that needed make-ups.
+    note, note_col, note_w = "", None, 0.0
+    mk = scoring.makeups(rc.ctx) if key in ("shots_fired", "shots", "shots_of_min") else None
+    if mk:
+        fired, low, d = mk
+        note = _vt("MIN {0}", low)
+        note += _vt("  ·  ON COUNT") if d == 0 else (_vt("  ·  +{0} MAKE-UP", d) if d > 0 else _vt("  ·  {0} SHORT", -d))
+        note_col = sty.col("fast") if d == 0 else (sty.col("shot") if d > 0 else sty.col("slow"))
+        fn2 = sty.font(18 * s, "sb", spacing=0.6 * s)
+        note_w = text_w(fn2, note) + 16 * s
+        draw_text(p, xx + ww - 14 * s, yy + hh - 28 * s, note, fn2,
+                  sty.col("ink") if filled else note_col, Qt.AlignRight)
+    fv = sty.font(60 * s, "xb")
+    while text_w(fv, val) > ww - 50 * s - note_w * 0.35 and fv.pixelSize() > 12:
+        fv.setPixelSize(fv.pixelSize() - 2)
+    draw_text(p, xx + 34 * s, yy + 32 * s + (60 * s - fv.pixelSize()) * 0.75, val, fv,
+              sty.col("ink") if filled else sty.col("text"))
+
+
+def card_target(p: QPainter, rc: RC, cx: float, top: float, s: float, holes: Optional[float] = None) -> float:
+    """The target with the hits. Gives the y where it ends."""
+    sty, end = rc.sty, rc.sty.t.end
+    kind = _target_kind(sty.t, rc.sport)
     custom = sty.image(end.custom_target) if kind == "custom" else None
-    if kind != "none":
-        ratio = target_ratio(kind, custom)
-        tw = min(tw, 236 * s / ratio)
-        tb = draw_target(p, sty, kind, r.center().x(), y - 2 * s, tw, sh, s, custom, holes,
-                         seed=f"{track.video_path}|{idx}")
-    else:
-        tb = y + 230 * s
-    # zone legend chips
-    chips = zone_legend(sport, sh)
+    tw = card_target_w(rc) * s
+    return draw_target(p, sty, kind, cx, top, tw, rc.track.shooter, s, custom, holes,
+                       seed=f"{rc.track.video_path}|{rc.idx}")
+
+
+def card_target_w(rc: RC) -> float:
+    kind = _target_kind(rc.sty.t, rc.sport)
+    return min(206.0, 236.0 / target_ratio(kind, rc.sty.image(rc.sty.t.end.custom_target) if kind == "custom" else None))
+
+
+def card_chips(p: QPainter, rc: RC, x0: float, x1: float, cy: float, s: float):
+    """How many of each hit."""
+    sty = rc.sty
+    chips = zone_legend(rc.sport, rc.track.shooter)
     cw_ = (x1 - x0) / len(chips)
-    cy = max(tb + 10 * s, y + 250 * s)
     for i, (lab, v, ck) in enumerate(chips):
         cx_ = x0 + i * cw_
         c = sty.col(ck)
@@ -2016,19 +2061,17 @@ def draw_result_card(p: QPainter, sty: Style, r: QRectF, track: Track, idx: int,
         p.fillRect(QRectF(cx_ + 10 * s, cy + 8 * s, 6 * s, 24 * s), c)
         draw_text(p, cx_ + 24 * s, cy + 9 * s, lab, sty.font(18 * s, "sb"), sty.col("label"))
         draw_text(p, cx_ + cw_ - 14 * s, cy + 4 * s, str(v), sty.font(28 * s, "xb"), sty.col("text"), Qt.AlignRight)
-    y = cy + 58 * s
 
-    # breakdown rows
+
+def card_rows(p: QPainter, rc: RC, x0: float, x1: float, y: float, s: float, rows, bottom_limit: float):
+    """The run in figures, a row for each."""
+    sty, color = rc.sty, rc.color
     p.fillRect(QRectF(x0, y, 14 * s, 26 * s), color)
     draw_text(p, x0 + 24 * s, y + 1 * s, _vt("RUN BREAKDOWN"), sty.font(20 * s, "xb", spacing=1 * s), sty.col("text"))
     p.setPen(QPen(with_alpha(color, 180), 2 * s))
     p.drawLine(QPointF(x0 + 190 * s, y + 14 * s), QPointF(x1, y + 14 * s))
     y += 40 * s
-    rows = end.rows or AUTO_ROWS[auto_key(sport)]
     rh = 37 * s
-    spons = [sty.image(i) for i in sh.sponsor_ids] if end.show_sponsors else []
-    spons = [im for im in spons if im is not None]
-    bottom_limit = r.bottom() - (74 if footer else 20) * s - (66 * s if spons else 0)
     colors = {"fastest_split": sty.col("best"), "longest_split": sty.col("transition"),
               "official_time": color, "idpa_final": color, "hit_factor": color}
     for key in rows:
@@ -2058,36 +2101,220 @@ def draw_result_card(p: QPainter, sty: Style, r: QRectF, track: Track, idx: int,
         p.setPen(QPen(QColor(255, 255, 255, 22), 1 * s))
         p.drawLine(QPointF(x0 + 30 * s, y + rh), QPointF(x1, y + rh))
         y += rh
+
+
+def card_sponsors(p: QPainter, rc: RC, cx: float, width: float, sy: float, s: float, spons):
+    sty = rc.sty
+    widths = [46 * s * im.width() / max(1, im.height()) for im in spons]
+    total = sum(widths) + 20 * s * (len(widths) - 1)
+    k = min(1.0, width / max(1.0, total))
+    sx = cx - total * k / 2
+    for im, iw in zip(spons, widths):
+        sty.draw_image(p, im, sx, sy, 46 * s * k)
+        sx += (iw + 20 * s) * k
+
+
+def card_footer(p: QPainter, rc: RC, cx: float, fy: float, s: float, footer: str, footer_color: Optional[QColor], win: bool):
+    """Who won, or by how much it was lost."""
+    sty, color = rc.sty, rc.color
+    f = sty.font(40 * s, "xb", spacing=1 * s)
+    fw = text_w(f, footer) + 50 * s
+    if win and footer == WIN_BADGE:
+        draw_win_badge(p, sty, cx, fy, s)
+    elif footer_color is None:
+        sty.fill(p, cx - fw / 2, fy, fw, 50 * s, color, 12 * s)
+        draw_text(p, cx, fy + (50 * s - text_box_h(f)) / 2, footer, f, sty.col("ink"), Qt.AlignHCenter)
+    else:
+        draw_text(p, cx, fy + 4 * s, footer, f, footer_color, Qt.AlignHCenter)
+
+
+def card_dq(p: QPainter, rc: RC, r: QRectF, s: float):
+    sty = rc.sty
+    p.save()
+    p.translate(r.center())
+    p.rotate(-12)
+    bw = r.width()
+    sty.fill(p, -bw / 2, -60 * s, bw, 120 * s, with_alpha(sty.col("shot"), 240), 30 * s)
+    draw_text(p, 0, -48 * s, _vt("DQ · DISQUALIFIED"), sty.font(80 * s, "xb"), QColor(255, 255, 255), Qt.AlignHCenter)
+    p.restore()
+
+
+def draw_result_card(p: QPainter, sty: Style, r: QRectF, track: Track, idx: int, sport: str, title: str,
+                     footer: str = "", footer_color: Optional[QColor] = None,
+                     holes: Optional[float] = None, min_shots: int = 0,
+                     win: bool = False, win_anim: Optional[float] = None,
+                     dmr_limit: float = 0.0, dmr_factor: float = 1.0):
+    sh, end = track.shooter, sty.t.end
+    s = r.width() / 800.0
+    rc = RC(sty, track, idx, 1e9, sport, title, 250, r, min_shots=min_shots,
+            dmr_limit=dmr_limit, dmr_factor=dmr_factor)
+    path = card_panel(p, rc, r, s, win, win_anim)
+    x0, x1 = r.left() + 34 * s, r.right() - 34 * s
+    y = r.top() + 24 * s
+    draw_text(p, r.center().x(), y, (end.title or title or _vt("STAGE RESULT")).upper(), sty.font(38 * s, "xb"),
+              sty.col("text"), Qt.AlignHCenter, max_w=r.width() - 60 * s)
+    y += 62 * s
+    card_name(p, rc, x0, x1, y, s)
+    y += 72 * s + 12 * s
+    card_info(p, rc, x0, x1, y, s)
+    y += 48 * s
+
+    # 4 stat boxes around the target
+    stats = card_stats(rc)
+    colw = 236 * s
+    card_stat(p, rc, x0, y, colw, s, stats[0])
+    card_stat(p, rc, x0, y + 124 * s, colw, s, stats[1], accent=sty.col("fast"))
+    card_stat(p, rc, x1 - colw, y, colw, s, stats[2], filled=True)
+    card_stat(p, rc, x1 - colw, y + 124 * s, colw, s, stats[3], accent=sty.col("zone_a"))
+    if _target_kind(sty.t, sport) != "none":
+        tb = card_target(p, rc, r.center().x(), y - 2 * s, s, holes)
+    else:
+        tb = y + 230 * s
+    cy = max(tb + 10 * s, y + 250 * s)
+    card_chips(p, rc, x0, x1, cy, s)
+    y = cy + 58 * s
+    spons = card_sponsor_images(rc)
+    bottom_limit = r.bottom() - (74 if footer else 20) * s - (66 * s if spons else 0)
+    card_rows(p, rc, x0, x1, y, s, end.rows or AUTO_ROWS[auto_key(sport)], bottom_limit)
     if spons:
-        sy = r.bottom() - (74 if footer else 20) * s - 56 * s
-        widths = [46 * s * im.width() / max(1, im.height()) for im in spons]
-        total = sum(widths) + 20 * s * (len(widths) - 1)
-        k = min(1.0, (x1 - x0) / max(1.0, total))
-        sx = r.center().x() - total * k / 2
-        for im, iw in zip(spons, widths):
-            sty.draw_image(p, im, sx, sy, 46 * s * k)
-            sx += (iw + 20 * s) * k
+        card_sponsors(p, rc, r.center().x(), x1 - x0, r.bottom() - (74 if footer else 20) * s - 56 * s, s, spons)
     if footer:
-        fy = r.bottom() - 64 * s
-        f = sty.font(40 * s, "xb", spacing=1 * s)
-        fw = text_w(f, footer) + 50 * s
-        if win and footer == WIN_BADGE:
-            draw_win_badge(p, sty, r.center().x(), fy, s)
-        elif footer_color is None:
-            sty.fill(p, r.center().x() - fw / 2, fy, fw, 50 * s, color, 12 * s)
-            draw_text(p, r.center().x(), fy + (50 * s - text_box_h(f)) / 2, footer, f, sty.col("ink"), Qt.AlignHCenter)
-        else:
-            draw_text(p, r.center().x(), fy + 4 * s, footer, f, footer_color, Qt.AlignHCenter)
+        card_footer(p, rc, r.center().x(), r.bottom() - 64 * s, s, footer, footer_color, win)
     if sh.dq:
-        p.save()
-        p.translate(r.center())
-        p.rotate(-12)
-        bw = r.width()
-        sty.fill(p, -bw / 2, -60 * s, bw, 120 * s, with_alpha(sty.col("shot"), 240), 30 * s)
-        draw_text(p, 0, -48 * s, _vt("DQ · DISQUALIFIED"), sty.font(80 * s, "xb"), QColor(255, 255, 255), Qt.AlignHCenter)
-        p.restore()
+        card_dq(p, rc, r, s)
     if win:
         draw_win_shine(p, r, path, s, win_anim, f"{track.video_path}|{idx}")
+
+
+def card_stats(rc: RC) -> List[str]:
+    stats = list(rc.sty.t.end.stats or AUTO_STATS[auto_key(rc.sport)])[:4]
+    return stats + ["shots_fired"] * (4 - len(stats))
+
+
+def card_sponsor_images(rc: RC) -> list:
+    got = [rc.sty.image(i) for i in rc.track.shooter.sponsor_ids] if rc.sty.t.end.show_sponsors else []
+    return [im for im in got if im is not None]
+
+
+# ---------------------------------------------------------------------------
+# the same pieces as elements, for a result screen arranged by hand
+# ---------------------------------------------------------------------------
+def _end_piece(width, height, draw):
+    """(w, h) in the card's measures, either a number or something worked out from the element."""
+    def el(p, rc: RC, e: Element, s: float, x=None, y=None):
+        w = e.params.get("w", width) * s if width else 0
+        h = (height(rc, e) if callable(height) else e.params.get("h", height)) * s
+        if x is not None:
+            draw(p, rc, e, x, y, w, h, s)
+        return w, h
+    return el
+
+
+def _end_rows_of(rc, e):
+    return e.params.get("rows") or rc.sty.t.end.rows or AUTO_ROWS[auto_key(rc.sport)]
+
+
+def _end_stat_key(rc, e):
+    return e.params.get("metric") or card_stats(rc)[int(e.params.get("box", 0)) % 4]
+
+
+def el_end_target(p, rc: RC, e: Element, s: float, x=None, y=None):
+    kind = _target_kind(rc.sty.t, rc.sport)
+    if kind == "none":
+        return 0.0, 0.0
+    w = card_target_w(rc) * s
+    h = w * target_ratio(kind, rc.sty.image(rc.sty.t.end.custom_target) if kind == "custom" else None)
+    if x is not None:
+        card_target(p, rc, x + w / 2, y, s, rc.end.holes)
+    return w, h
+
+
+def el_end_title(p, rc: RC, e: Element, s: float, x=None, y=None):
+    txt = (e.params.get("text") or rc.sty.t.end.title or rc.stage or _vt("STAGE RESULT")).upper()
+    f = rc.sty.font(38 * s, "xb")
+    w = min(text_w(f, txt), 740 * s)
+    if x is not None:
+        draw_text(p, x, y, txt, f, rc.sty.col("text"), max_w=740 * s)
+    return w, text_box_h(f)
+
+
+def el_end_sponsors(p, rc: RC, e: Element, s: float, x=None, y=None):
+    got = card_sponsor_images(rc)
+    w, h = (e.params.get("w", CARD_W) * s, 46 * s) if got else (0.0, 0.0)
+    if x is not None and got:
+        card_sponsors(p, rc, x + w / 2, w, y, s, got)
+    return w, h
+
+
+def el_end_footer(p, rc: RC, e: Element, s: float, x=None, y=None):
+    txt = rc.end.footer
+    if not txt:
+        return 0.0, 0.0
+    f = rc.sty.font(40 * s, "xb", spacing=1 * s)
+    w = text_w(f, txt) + 50 * s
+    if x is not None:
+        card_footer(p, rc, x + w / 2, y, s, txt, rc.end.footer_color, rc.end.win)
+    return w, 50 * s
+
+
+def _draw_panel(p, rc, e, x, y, w, h, s):
+    r = QRectF(x, y, w, h)
+    path = card_panel(p, rc, r, s, rc.end.win, rc.end.win_anim)
+    if rc.end.win:
+        draw_win_shine(p, r, path, s, rc.end.win_anim, f"{rc.track.video_path}|{rc.idx}")
+
+
+RENDERERS.update({
+    "end_panel": _end_piece(800.0, 960.0, _draw_panel),
+    "end_title": el_end_title,
+    "end_name": _end_piece(CARD_W, 72.0, lambda p, rc, e, x, y, w, h, s: card_name(p, rc, x, x + w, y, s)),
+    "end_info": _end_piece(CARD_W, 30.0, lambda p, rc, e, x, y, w, h, s: card_info(p, rc, x, x + w, y, s)),
+    "end_stat": _end_piece(236.0, lambda rc, e: 106.0, lambda p, rc, e, x, y, w, h, s: card_stat(
+        p, rc, x, y, w, s, _end_stat_key(rc, e), bool(e.params.get("filled", False)),
+        rc.sty.col(e.params["accent"]) if e.params.get("accent") else None)),
+    "end_target": el_end_target,
+    "end_chips": _end_piece(CARD_W, 40.0, lambda p, rc, e, x, y, w, h, s: card_chips(p, rc, x, x + w, y, s)),
+    "end_rows": _end_piece(CARD_W, lambda rc, e: 40.0 + 37.0 * len(_end_rows_of(rc, e)), lambda p, rc, e, x, y, w, h, s: card_rows(
+        p, rc, x, x + w, y, s, _end_rows_of(rc, e), y + h + s)),
+    "end_sponsors": el_end_sponsors,
+    "end_footer": el_end_footer,
+})
+
+
+def end_elements(theme: Theme, sport: str, shooters: Sequence, region: QRectF, two: bool = False) -> List[Element]:
+    """The result card taken apart: every piece an element, lying where the card has it."""
+    k = scale_for(region) * theme.scale
+    W = region.width() * (2 if two else 1)
+    margin = min(W, region.height()) * 0.04
+    cw = min((region.height() - 2 * margin) / CARD_ASPECT, (W - 3 * margin) / 2 if two else W - 2 * margin)
+    s = cw / 800.0
+    x0, y0 = (region.width() - cw) / 2, (region.height() - cw * CARD_ASPECT) / 2
+
+    def at(kind, x, y, align="left", **params):
+        return Element(kind, round((x0 + x * s) / region.width(), 5), round((y0 + y * s) / region.height(), 5), align,
+                       scale=round(s / k, 5), params=params)
+    any_spons = theme.end.show_sponsors and any(sh.sponsor_ids for sh in shooters)
+    foot = two or any(getattr(sh, "stage_win", False) for sh in shooters)
+    kind = _target_kind(theme, sport)
+    ratio = target_ratio(kind, None)
+    low = max(216 + min(206.0, 236.0 / ratio) * ratio + 10, 468) if kind != "none" else 468
+    room = 960 - (74 if foot else 20) - (66 if any_spons else 0) - (low + 58 + 40)
+    rows = list(theme.end.rows or AUTO_ROWS[auto_key(sport)])[:max(0, int((room + 0.5) // 37))]
+    return [
+        at("end_panel", 0, 0),
+        at("end_title", 400, 24, "center"),
+        at("end_name", 34, 86),
+        at("end_info", 34, 170),
+        at("end_stat", 34, 218, box=0),
+        at("end_stat", 34, 342, box=1, accent="fast"),
+        at("end_stat", 530, 218, box=2, filled=True),
+        at("end_stat", 530, 342, box=3, accent="zone_a"),
+        at("end_target", 400, 216, "center"),
+        at("end_chips", 34, low),
+        at("end_rows", 34, low + 58, rows=rows),
+        at("end_sponsors", 34, 960 - (74 if foot else 20) - 56),
+        at("end_footer", 400, 896, "center"),
+    ]
 
 
 # How the result screen arrives and leaves. Each is a transform of the cards over 0..1.
@@ -2190,7 +2417,7 @@ def effect_transform(effect: str, prog: float, leaving: bool, W: float, H: float
 def draw_end_screen(p: QPainter, sty: Style, W: int, H: int, tracks: List[Track], sport: str, title: str,
                     fade: float, effect: str = "fade", leaving: bool = False,
                     holes: Optional[float] = None, min_shots: int = 0, anim: Optional[float] = None,
-                    dmr_limit: float = 0.0, dmr_factor: float = 1.0):
+                    dmr_limit: float = 0.0, dmr_factor: float = 1.0, rcs: Sequence[RC] = (), hits=None, selected=None):
     fade = max(0.0, min(1.0, fade))
     alpha, xform, clip = effect_transform(effect, fade, leaving, W, H)
     if alpha <= 0.001 or clip <= 0.001:
@@ -2201,6 +2428,14 @@ def draw_end_screen(p: QPainter, sty: Style, W: int, H: int, tracks: List[Track]
         p.drawImage(0, 0, grid_backdrop(sty, W, H))
     elif sty.t.end.background == "solid":
         p.fillRect(QRectF(0, 0, W, H), sty.col("card"))
+    own = sty.image(sty.t.end.image) if sty.t.end.background == "image" or sty.t.end.mode == "image" else None
+    if own is not None:
+        p.setRenderHint(QPainter.SmoothPixmapTransform)
+        p.setClipRect(QRectF(0, 0, W, H))
+        p.drawImage(placed(own, QRectF(0, 0, W, H), sty.t.end.image_fit), own)
+    if sty.t.end.mode == "image":
+        p.restore()
+        return
     if clip < 1.0:
         p.setClipRect(QRectF(0, 0, W * clip, H))
     p.setTransform(xform, True)
@@ -2220,6 +2455,17 @@ def draw_end_screen(p: QPainter, sty: Style, W: int, H: int, tracks: List[Track]
             else:
                 diff = f"+{sc[lose] - sc[win]:.2f} s"
             footers = [(WIN_BADGE, None) if i == win else (diff, sty.col("label")) for i in range(2)]
+    if sty.t.end.mode == "free":
+        for i, rc in enumerate(rcs):
+            ft = footers[i] if footers[i][0] or not wins[i] else (WIN_BADGE, None)
+            rc.end = EndState(holes, wins[i] or ft[0] == WIN_BADGE, anim, *ft)
+            els = [e for e in sty.t.end.elements if i == 0 or e.kind != "design"]
+            draw_elements(p, rc, els, hits, selected, frame_level=None)
+            if rc.track.shooter.dq:
+                k = rc.region.width() / 1100.0
+                card_dq(p, rc, rc.region.adjusted(40 * k, 0, -40 * k, 0), k)
+        p.restore()
+        return
     if n == 2:
         cw = min((W - 3 * margin) / 2, (H - 2 * margin) / CARD_ASPECT)
         xs = [W / 2 - cw - margin / 2, W / 2 + margin / 2]
@@ -2276,6 +2522,12 @@ class Composer:
             k = min(1.0, ex.max_height / max(1, min(i.height, i.width))) if ex.max_height > 0 else 1.0
             self.W, self.H = even(i.width * k), even(i.height * k)
             self.panels = [QRectF(0, 0, self.W, self.H)]
+        # An overlay made for upright video is laid out on the upright picture itself. Any other is part of the wide one,
+        # which is then fitted into it as a whole.
+        self.film = self.W, self.H
+        self.upright = upright(pr)
+        if self.upright:
+            self.W, self.H = vertical.REEL_W, vertical.REEL_H
 
     def tracks(self) -> List[Track]:
         return self.pr.tracks[:2 if self.pr.mode == MODE_SBS else 1]
@@ -2307,7 +2559,10 @@ class Composer:
         a_start, a_end = self.auto_range()
         start = a_start if ex.trim_in is None else max(lo, min(hi - 0.2, ex.trim_in))
         end = a_end if ex.trim_out is None else max(start + 0.2, min(hi, ex.trim_out))
-        return start, end, end + (0.0 if self.pr.theme.end.mode == "none" else ex.end_total())
+        return start, end, end + (ex.end_total() if self.has_end() else 0.0)
+
+    def has_end(self) -> bool:
+        return self.pr.theme.end.mode != "none" and getattr(self.pr.export, "end_show", True)
 
     def src_time(self, i: int, tau: float) -> float:
         return (self.pr.tracks[i].beep_time or 0.0) + tau
@@ -2371,7 +2626,7 @@ class Composer:
         pr = self.pr
         if pr.mode != MODE_SBS:
             return [QRectF(0, 0, W, H)]
-        if pr.layout == LAYOUT_GHOST:
+        if pr.layout == LAYOUT_GHOST or self.upright:
             return [QRectF(0, 0, W / 2, H), QRectF(W / 2, 0, W / 2, H)]
         return [QRectF(c.left() * scale, c.top() * scale, c.width() * scale, c.height() * scale)
                 for c in self.columns]
@@ -2380,7 +2635,10 @@ class Composer:
                 force_end: Optional[bool] = None) -> QImage:
         pr, ex = self.pr, self.pr.export
         sty = self.style()
-        W, H = even(self.W * scale), even(self.H * scale)
+        out_scale = scale
+        if self.upright:                       # the film first, as wide as the upright picture is
+            scale *= self.W / self.film[0]
+        W, H = even(self.film[0] * scale), even(self.film[1] * scale)
         _, end_action, _ = self.tau_range()
         in_end = tau > end_action if force_end is None else force_end
         tau_draw = min(tau, end_action)
@@ -2438,7 +2696,19 @@ class Composer:
             if force_end:
                 hole_prog = 1.0
 
-        if in_end:
+        if self.upright:
+            if not in_end:
+                img = bgr_to_qimage(canvas)
+                p = QPainter(img)
+                p.setRenderHint(QPainter.Antialiasing)
+                self._draw_film(p, sty, W, H, scale, tau_draw, tracks)
+                p.end()
+                canvas = qimage_to_rgb(img)[:, :, ::-1]
+            W, H = even(self.W * out_scale), even(self.H * out_scale)
+            canvas = vertical.to_vertical(np.ascontiguousarray(canvas), W, H)
+            scale = out_scale
+
+        if in_end and pr.theme.end.background != "video":
             k = 1.0 if (force_end or not animate) else min(1.0, end_t / max(0.12, in_s))
             small = cv2.resize(canvas, (max(2, W // 4), max(2, H // 4)), interpolation=cv2.INTER_AREA)
             small = cv2.GaussianBlur(small, (0, 0), 3)
@@ -2454,9 +2724,13 @@ class Composer:
             draw_end_screen(p, sty, W, H, tracks, pr.sport, pr.stage_name, prog, eff, leaving, hole_prog,
                             min_shots=getattr(pr, "min_shots", 0), anim=win_anim,
                             dmr_limit=getattr(pr, "dmr_time_limit", 0.0),
-                            dmr_factor=getattr(pr, "dmr_time_factor", 1.0))
+                            dmr_factor=getattr(pr, "dmr_time_factor", 1.0),
+                            rcs=[self._rc(sty, t, i, 1e9, reg, tracks) for i, (t, reg) in enumerate(
+                                zip(tracks, self.regions(W, H, scale)))], hits=hits, selected=selected)
         else:
-            self._draw_action(p, sty, W, H, scale, tau_draw, tracks, hits, selected)
+            if not self.upright:
+                self._draw_film(p, sty, W, H, scale, tau_draw, tracks)
+            self._draw_over(p, sty, W, H, scale, tau_draw, tracks, hits, selected)
         p.end()
         return img
 
@@ -2467,11 +2741,21 @@ class Composer:
         q = trace_point_at(list(track.trace), src_t) or (track.trace[0][1], track.trace[0][2])
         return QPointF(rect.left() + q[0] * rect.width(), rect.top() + q[1] * rect.height())
 
-    def _draw_action(self, p, sty, W, H, scale, tau, tracks, hits=None, selected=None):
+    def _rc(self, sty, t, i, tau, region, tracks) -> RC:
+        pr = self.pr
+        return RC(sty, t, i, tau, pr.sport, pr.stage_name, pr.export.pulse_ms, region, tracks,
+                  min_shots=getattr(pr, "min_shots", 0),
+                  match_name=getattr(pr, "match_name", ""), stage_no=getattr(pr, "stage_no", ""),
+                  dmr_limit=getattr(pr, "dmr_time_limit", 0.0), dmr_factor=getattr(pr, "dmr_time_factor", 1.0))
+
+    def _intro_prog(self, tau) -> float:
+        return min(1.0, max(0.0, (tau - self.tau_range()[0]) / max(0.01, self.pr.export.intro_ms / 1000.0)))
+
+    def _draw_film(self, p, sty, W, H, scale, tau, tracks):
+        """What belongs to the bay itself: the paths, and the shooter's intro."""
         pr, ex = self.pr, self.pr.export
         full = QRectF(0, 0, W, H)
-        clip_start = self.tau_range()[0]
-        intro_prog = min(1.0, max(0.0, (tau - clip_start) / max(0.01, ex.intro_ms / 1000.0)))
+        intro_prog = self._intro_prog(tau)
         # a movement trace belongs to a camera looking at the bay, not to a head-cam; side by side
         # can mix the two, so it is decided per shooter
         topdown = [camera_of(pr, t) == CAMERA_TOPDOWN for t in tracks]
@@ -2498,7 +2782,6 @@ class Composer:
                                0.30, off, label_on=False)
                 if topdown[i]:
                     draw_trace(p, sty, r, t, self.src_time(i, tau), sty.shooter(i))
-        els = pr.theme.elements
         # the shooter intro, over whoever is being tracked
         if ex.intro_marker != "none" and intro_prog < 1.0 and pr.mode != MODE_HUD:
             # over the picture itself: in a panel that is not the whole half of the screen, since the
@@ -2519,19 +2802,22 @@ class Composer:
                 intro_fx.draw_marker_intro(p, sty, reg, pt.x(), pt.y(), body, sty.shooter(i),
                                            t.shooter.name().upper(), sub, ex.intro_marker, intro_prog)
 
+    def _draw_over(self, p, sty, W, H, scale, tau, tracks, hits=None, selected=None):
+        """The overlay: the elements of the theme."""
+        pr, ex = self.pr, self.pr.export
+        els, intro_prog, whole = pr.theme.elements, self._intro_prog(tau), QRectF(0, 0, W, H)
+        two = pr.mode == MODE_SBS and len(tracks) == 2
         gap_box = None
         gap_el = next((e for e in els if e.kind == "gap" and e.enabled), None)
-        if pr.mode == MODE_SBS and len(tracks) == 2 and gap_el is not None:
-            whole = QRectF(0, 0, W, H)
-            gap_box = element_rect(RC(sty, tracks[0], 0, tau, pr.sport, pr.stage_name, ex.pulse_ms, whole, tracks),
+        if two and gap_el is not None:
+            gap_box = element_rect(self._rc(sty, tracks[0], 0, tau, whole, tracks),
                                    gap_el, scale_for(whole) * sty.t.scale * gap_el.scale)
         both = self.comparison() if any(e.enabled and e.kind.startswith("cmp_") for e in els) else None
+        under = [e for e in els if e.kind == "design"]
+        if under:                                          # your own design lies under the figures, whatever the order
+            draw_elements(p, self._rc(sty, tracks[0], 0, tau, whole, tracks), under, hits, selected, frame_level=True)
         for i, (t, reg) in enumerate(zip(tracks, self.regions(W, H, scale))):
-            rc = RC(sty, t, i, tau, pr.sport, pr.stage_name, ex.pulse_ms, reg, tracks,
-                    min_shots=getattr(pr, "min_shots", 0),
-                    match_name=getattr(pr, "match_name", ""), stage_no=getattr(pr, "stage_no", ""),
-                    dmr_limit=getattr(pr, "dmr_time_limit", 0.0),
-                    dmr_factor=getattr(pr, "dmr_time_factor", 1.0))
+            rc = self._rc(sty, t, i, tau, reg, tracks)
             rc.intro = (ex.intro_hud, intro_prog)
             if ex.splits_anim and rc.st.last is not None:
                 age = (tau - rc.st.last) * 1000
@@ -2539,14 +2825,15 @@ class Composer:
                     rc.split_anim = (ex.intro_hud, age / max(1, ex.pulse_ms))
             rc.gap, rc.cmp = gap_box, both
             draw_elements(p, rc, els, hits, selected)
-        if pr.mode == MODE_SBS and len(tracks) == 2:
-            rc = RC(sty, tracks[0], 0, tau, pr.sport, pr.stage_name, ex.pulse_ms, QRectF(0, 0, W, H), tracks,
-                    min_shots=getattr(pr, "min_shots", 0),
-                    match_name=getattr(pr, "match_name", ""), stage_no=getattr(pr, "stage_no", ""),
-                    dmr_limit=getattr(pr, "dmr_time_limit", 0.0),
-                    dmr_factor=getattr(pr, "dmr_time_factor", 1.0))
+        if two:
+            rc = self._rc(sty, tracks[0], 0, tau, whole, tracks)
             rc.intro, rc.cmp = (ex.intro_hud, intro_prog), both
-            draw_elements(p, rc, els, hits, selected, frame_level=True)
+            draw_elements(p, rc, [e for e in els if e.kind != "design"], hits, selected, frame_level=True)
+
+
+def upright(pr: Project) -> bool:
+    """Whether this is to be an upright video with an overlay laid out for one."""
+    return pr.theme.canvas == "9:16" and pr.export.aspect == "9:16" and not retro.on(pr)
 
 
 def compose_edit_view(track: Track, idx: int, frame: np.ndarray, src_t: float, project: Project,
@@ -2571,6 +2858,10 @@ def compose_edit_view(track: Track, idx: int, frame: np.ndarray, src_t: float, p
             match_name=getattr(project, "match_name", ""), stage_no=getattr(project, "stage_no", ""),
             dmr_limit=getattr(project, "dmr_time_limit", 0.0),
             dmr_factor=getattr(project, "dmr_time_factor", 1.0))
-    draw_elements(p, rc, project.theme.elements, hits, selected)
+    if project.theme.canvas != "9:16":          # an overlay for upright video has nowhere to be on a wide one
+        under = [e for e in project.theme.elements if e.kind == "design"]
+        if under:
+            draw_elements(p, rc, under, hits, selected, frame_level=True)
+        draw_elements(p, rc, project.theme.elements, hits, selected)
     p.end()
     return img

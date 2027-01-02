@@ -27,8 +27,14 @@ The app is free. If it has helped you and you want to support the work on it:
 
 <a href="https://buymeacoffee.com/alekstudz"><img src="https://img.buymeacoffee.com/button-api/?text=Buy%20me%20a%20coffee&amp;emoji=&amp;slug=alekstudz&amp;button_colour=FFDD00&amp;font_colour=000000&amp;font_family=Poppins&amp;outline_colour=000000&amp;coffee_colour=ffffff" height="50" alt="Buy me a coffee"></a>
 
-## What's new in 1.57.0
+## What's new in 1.58.0
 
+* **Transitions between the clips in a match film**, and a card that introduces each stage. See [Transitions and stage
+  cards](#transitions-and-stage-cards).
+* **A result screen of your own**: move each piece of it, use your own picture, or leave it out. See [A result screen of your
+  own](#a-result-screen-of-your-own).
+* **Your own overlay design, one for each format**, a folder for each shooter, and export and import as JSON. See [Your own design, and
+  one for each format](#your-own-design-and-one-for-each-format).
 * **Choose the discipline**, in every sport, and only its divisions are listed: PCC, rifle, shotgun, multigun and so on. See
   [Sports, scoring and metrics](#sports-scoring-and-metrics).
 * **A log that says what went wrong**: major things always, everything in verbose. See [When something fails](#when-something-fails).
@@ -583,6 +589,23 @@ The placings are worked out by ranking the stage's rows on hit factor rather tha
 the page's own place column, because that column means "in this division" on a division page
 and "overall" on the combined one, and which of those you get depends on what the match
 published.
+
+### Transitions and stage cards
+
+Choose a clip or a stage and open the tab **Transition & card**. All of it is off until you choose it.
+
+<img src="docs/images/transitions-match.jpg" width="900" alt="Crossfade, slide, wipe and circle">
+
+* **Transition into it**: crossfade, through a colour, flash, slide, cover, wipe, circle, zoom, blur, spin or blinds. Set how long it
+  takes, its size, its opacity, which way it goes, how it starts and stops, and whether the sound fades with it. Only what means
+  something for the chosen one is shown. *Play it* shows it from just before the cut, and *Use for all of them* gives it to the rest.
+* The clips keep their lengths. Half of the transition is before the cut and half after, and meanwhile the other clip stands still on its
+  first or last picture. So the music and everything else stays where it was. It shows as a yellow mark on the timeline.
+* **A card that introduces it** comes before the stage, with a length, text, animation and background of its own: the stage's first
+  picture, one of yours, or dark. These are filled in for each stage: `{stage}` `{number}` `{name}` `{match}` `{club}` `{date}`
+  `{rounds}` `{shooter}` `{division}`. So you can set up one card and press *Use for every stage*.
+* **Result screen** leaves a stage's result screen out of this film. The stage itself isn't changed.
+* **How the film ends** gives the very end a transition too, for example through black.
 
 ### Exporting a match
 
@@ -1148,12 +1171,53 @@ default target.
   project file, so it stays portable.
 * **End screen**: target (IPSC, IPSC Mini, USPSA, IDPA, SRA, steel, your own image, or none), title, background, the
   four big numbers and the breakdown rows.
-* **Presets**: *Save theme…* / *Load theme…* (the logos travel with the theme, so it can be shared with teammates).
-  *Reset to default* goes back to the standard look.
+* **Export overlay…** saves everything as one JSON file, with the pictures it uses and all its formats, to share or to keep.
+  **Import overlay…** opens one, and themes saved by older versions too.
 
 SRA uses the IPSC target outline. I couldn't find an official drawing of an SRA target with exact measurements, so
 for the exact SRA target, upload a picture of it and choose *Custom image*. The IDPA target is drawn to its
 proportions in simplified form.
+
+### Your own design, and one for each format
+
+* **Elements ▸ Add ▸ Your own design** puts a picture over the whole video, for example one you made in Photoshop or Canva. Use a PNG
+  with a see-through background, 1920 × 1080 for wide video and 1080 × 1920 for upright.
+* Drag the timer, the splits, the name and so on into its empty boxes. The app finds the boxes, and what you drop on one is centred in
+  it in the size that fits. Hold Alt to place it freely, or untick *Fit into the boxes of my design*.
+* *Show it* decides when an element is seen: all the time, before the beep, during the run, or after the last shot.
+* **Overlay for ▸ Add one for a format** gives an export preset an overlay of its own. It is used by itself when you export with that
+  preset. One for Instagram is laid out on the upright picture, above and below the film. The preview in the main window always
+  shows the wide one.
+
+**A folder for each shooter.** When a shooter is saved, they get a folder for overlays. *Open folder* in the editor, or *Overlay
+folder* under Settings ▸ Shooters, opens it. *Keep for the shooter* puts the overlay you are looking at there, for the format it
+is for. You can also put files there yourself:
+
+| File | Used for |
+|---|---|
+| `instagram.png`, `youtube.json` … | The preset in its name |
+| Any other picture or overlay | Every preset of the same shape, wide or upright |
+
+A new stage starts with the overlay from its shooter's folder. When you export, the app takes the one made for the preset in the stage,
+then the one in the folder, then the stage's own. One of the wrong shape is never used. A stage that was made before keeps its own look,
+and is only given one from the folder for a shape it has nothing for. The export window says which one it will be.
+
+The names of the presets are `source`, `youtube4k`, `youtube`, `web`, `messaging`, `small` and `instagram`.
+
+### A result screen of your own
+
+**End screen ▸ End with** in the overlay editor:
+
+* **The result card**, as before.
+* **Arranged by me** takes the card apart. The target, the big numbers, the name, the breakdown and the rest are pieces you drag and
+  resize one by one, take away or add more of, together with text, logos and shapes.
+* **Only my own picture** shows a picture and nothing else.
+* **No result screen** ends the clip with the run.
+
+<img src="docs/images/end-own.jpg" width="900" alt="A result screen arranged by hand">
+
+The background can be the blurred video, a colour, the video as it is, or a picture of yours. *Animate the target* shoots the hits into
+it one by one, or not. To leave the result screen out of a single export, untick *End with a result screen* in the export window.
 
 ## AI features
 

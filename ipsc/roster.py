@@ -11,7 +11,7 @@ from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Dict, List, Optional
 
-from . import applog, scoring
+from . import applog, overlays, scoring
 from .i18n import tr as _tr
 from .folders import data_dir
 from .models import Shooter
@@ -106,6 +106,7 @@ class Roster:
         """Add or update the profile with the same name. Keeps divisions/classes for other sports."""
         if not prof.key:
             return None
+        overlays.folder(prof.first_name, prof.last_name, make=True)          # for overlays of their own
         for i in prof.asset_ids():
             if i in project_assets:
                 self.assets[i] = project_assets[i]

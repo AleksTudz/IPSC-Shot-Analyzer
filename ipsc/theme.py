@@ -30,6 +30,7 @@ ELEMENT_KINDS = {
     "metric": _tr("Single metric tile"),
     "text": _tr("Text"),
     "logo": _tr("Logo / image"),
+    "design": _tr("Your own design (over the whole picture)"),
     "sponsors": _tr("Sponsor spots"),
     "shape": _tr("Shape / bar"),
     "gap": _tr("Gap between shooters (side-by-side)"),
@@ -42,6 +43,18 @@ ELEMENT_KINDS = {
     "cmp_fields": _tr("Comparison: figures you choose"),
     "cmp_curve": _tr("Comparison: lead through the stage"),
 }
+# the pieces of the result card, for a result screen that is arranged by hand
+END_KINDS = {
+    "end_panel": _tr("Card background"), "end_title": _tr("Title"), "end_name": _tr("Name banner"),
+    "end_info": _tr("Division and club"), "end_stat": _tr("Big number"), "end_target": _tr("Target with the hits"),
+    "end_chips": _tr("Count of each hit"), "end_rows": _tr("Run breakdown"), "end_sponsors": _tr("Sponsors"),
+    "end_footer": _tr("Stage win / difference"),
+}
+END_MODES = {"card": _tr("The result card"), "free": _tr("Arranged by me"), "image": _tr("Only my own picture"),
+             "none": _tr("No result screen")}
+WHEN = {"always": _tr("All the time"), "before": _tr("Before the beep"), "run": _tr("During the run"),
+        "after": _tr("After the last shot")}
+FITS = {"cover": _tr("Crop to fill"), "contain": _tr("Fit inside"), "stretch": _tr("Stretch")}
 GAUGE_STYLES = {"speedometer": _tr("Speedometer"), "ring": _tr("Ring"), "bar": _tr("Bar"), "graph": _tr("Graph over the run"),
                 "number": _tr("Number only")}
 COMPARE_KINDS = ("cmp_lead", "cmp_parts", "cmp_fields", "cmp_curve")
@@ -92,10 +105,14 @@ class Element:
     id: str = field(default_factory=new_id)
 
     def title(self) -> str:
-        base = ELEMENT_KINDS.get(self.kind, self.kind)
+        base = ELEMENT_KINDS.get(self.kind) or END_KINDS.get(self.kind, self.kind)
         if self.kind == "metric":
             from .scoring import label
             return _tr("Metric: {0}", _tr(label(self.params.get('metric', ''))))
+        if self.kind == "end_stat":
+            from .scoring import label
+            m = self.params.get("metric")
+            return f"{base}: {_tr(label(m))}" if m else f"{base} {int(self.params.get('box', 0)) + 1}"
         if self.kind == "text":
             return _tr("Text: {0}", self.params.get('text', '')[:24])
         if self.kind == "shape":
@@ -147,6 +164,7 @@ class Theme:
                                                  "marker_style": "dots",          # or "numbers"
                                                  "beads": True, "after_last": 35,
                                                  "label_gap": 150, "label_when": "always"})
+    canvas: str = ""               # "" = laid out on the wide picture; "9:16" = on the upright one
     elements: List[Element] = field(default_factory=list)
     # Which generation of the default layout this one was built from. A file saved before a
     # new element existed is brought up to date once, and stamped, so a later deliberate
@@ -230,6 +248,28 @@ def default_elements() -> List[Element]:
                 params={"slots": ["shots_of_total", "shot_time", "split"], "pulse": "shot_time",
                         "height": 104}),
         Element("gap", 0.5, 0.017, align="center"),
+        gauge_element(),
+    ]
+
+
+def upright_elements() -> List[Element]:
+    """A first layout for upright video: above and below the film, clear of what Instagram puts over the edges."""
+    return [
+        Element("match_name", 0.04, 0.140, scale=1.1, params={"background": True, "size": 24, "label": N_("MATCH"), "anchor": "free"}),
+        Element("stage_name", 0.04, 0.185, scale=1.1, params={"background": True, "size": 24, "anchor": "free"}),
+        Element("placement", 0.96, 0.140, align="right", scale=1.1, params={"background": True, "size": 46, "anchor": "free"}),
+        Element("shape", 0.03, 0.245, params={"name": "header bar", "w": 0.94, "h": 0.043, "fill": "panel",
+                                              "underline": "shooter", "stripes": True, "style": ""}),
+        Element("name_plate", 0.045, 0.2495, params={"background": False, "show_division": True, "show_club": True,
+                                                     "logo": "shooter_logo", "club_logo": True}),
+        Element("clock", 0.955, 0.2495, align="right", params={"background": False, "label": "RUN TIME", "decimals": 3, "status": True}),
+        Element("shot_timeline", 0.03, 0.297, params={"w": 0.94, "caption": "SHOTS"}),
+        Element("stats_bar", 0.5, 0.735, align="center", valign="bottom", scale=1.05,
+                params={"slots": ["shots_of_total", "shot_time", "split"], "pulse": "shot_time", "height": 104}),
+        Element("splits_list", 0.04, 0.745, params={"rows": 5}),
+        Element("sponsors", 0.96, 0.745, align="right", params={"source": "shooter", "layout": "column", "height": 70,
+                                                                "title": N_("SPONSORS"), "cycle": 0}),
+        Element("gap", 0.5, 0.20, align="center"),
         gauge_element(),
     ]
 

@@ -94,8 +94,9 @@ def render_stage(entry: Entry, match: Match, out_path: str,
     path = entry.abs_path(match.base_dir)
     with open(path, encoding="utf-8") as f:
         pr = Project.from_json(f.read())
+    pr.export.preset = match.export.preset or "youtube"
     if entry.result:
-        pr.theme.end.mode = entry.result
+        pr.export.end_show = False
     w, h, fps = spec_for(match)
     # the match decides the shape; everything else about the stage is left alone
     pr.export.max_height = h if getattr(match.export, "aspect", "") != "9:16" else 0
@@ -380,7 +381,7 @@ class Joiner:
         self.w, self.h, _fps = spec_for(match)
         self.upright = getattr(match.export, "aspect", "") == "9:16"
         self.tl = Timeline(match)
-        self.pv = Preview(match, height=self.h if not self.upright else 1080)
+        self.pv = Preview(match, height=self.h if not self.upright else 1080, upright=self.upright)
 
     def close(self):
         self.pv.close()

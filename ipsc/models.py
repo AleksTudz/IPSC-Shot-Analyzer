@@ -252,6 +252,7 @@ class ExportSettings:
     end_hold: float = 4.5         # seconds fully visible, after it has arrived
     end_out: str = "none"
     end_out_ms: int = 600
+    end_show: bool = True         # False: the clip ends with the run
     end_animate: bool = True      # False: the result screen simply appears, with no effects or holes
     holes: bool = True            # punch the hits into the target one by one
     holes_ms: int = 1600          # how long all the holes take to land
@@ -305,6 +306,8 @@ class Project:
     export: ExportSettings = field(default_factory=ExportSettings)
     theme: Theme = field(default_factory=default_theme)
     assets: Dict[str, Asset] = field(default_factory=dict)
+    overlays: Dict[str, Theme] = field(default_factory=dict)      # export preset -> an overlay of its own
+    overlay_file: str = ""        # the file in the shooter's folder that `theme` came from, if it did
     history: str = ""             # undo steps since the last deliberate save (see ipsc/history.py)
 
     # --- persistence -----------------------------------------------------
@@ -331,6 +334,8 @@ class Project:
             sport=d.get("sport", "IPSC"),
             theme=Theme.from_dict(d.get("theme")),
             assets=assets,
+            overlays={k: Theme.from_dict(t) for k, t in (d.get("overlays") or {}).items()},
+            overlay_file=d.get("overlay_file", "") or "",
             mode=d.get("mode", MODE_HUD),
             layout=d.get("layout", LAYOUT_PANELS),
             match_name=d.get("match_name", "") or "",

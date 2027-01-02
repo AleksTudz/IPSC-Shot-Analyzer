@@ -11,7 +11,7 @@ from PySide6.QtWidgets import (QCheckBox, QComboBox, QDialog, QDialogButtonBox, 
                                QVBoxLayout, QWidget)
 
 from ..i18n import tr as _tr
-from .. import applog, scoring, ssi_public
+from .. import applog, overlays, scoring, ssi_public
 from ..media import is_file
 from ..models import LAYOUT_GHOST, LAYOUT_PANELS, MODE_SBS, MODES, Project, Shooter, Track
 from ..roster import Profile, Roster, discipline_key, profile_from_shooter
@@ -557,6 +557,7 @@ class SetupDialog(QDialog):
         new = project is None
         self.project = copy.deepcopy(project) if project else Project()
         from .. import settings as app_settings
+        self.new = bool(new)
         like_last = app_settings.get().start_like_last
         if new:   # new stages: export defaults and default overlay from Settings
             st = app_settings.get()
@@ -739,4 +740,5 @@ class SetupDialog(QDialog):
         self.roster.last = keys
         self.roster.last_setup = {"mode": pr.mode, "sport": pr.sport, "layout": pr.layout}
         self.save_roster()
+        overlays.adopt(pr, self.new)
         self.accept()

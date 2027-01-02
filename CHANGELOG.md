@@ -13,6 +13,32 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ---
 
+## [1.58.0] - 2027-01-02 - Public beta
+
+Everything here is optional. Without it, your films and stages look as they did.
+
+### Added
+- **Transitions in the match film**, one for each clip and stage: crossfade, through a colour, flash, slide, cover, wipe, circle, zoom,
+  blur, spin and blinds. You set how long, how large, how solid, which way and how it starts and stops, and whether the sound fades.
+  The clips keep their lengths, so nothing else on the timeline moves. The film can also end with one.
+- **A card that introduces a stage**, before it in the match film: its number and name over its own first picture, or your own text and
+  picture, with animation. What you write can be filled in for each stage.
+- **The result screen is yours**: keep the card, take it apart and put each piece where you want it, show only a picture of your own, or
+  have no result screen. For one export, or for a stage in a match film, it can be left out without changing the stage.
+- The target animation can be turned on and off where the result screen is set up.
+- **Your own design as overlay**: put a picture over the whole video and drop the figures in its empty boxes. They are centred there in
+  the size that fits.
+- **An overlay for each export preset**, for example one for YouTube and one for Instagram. One for Instagram is laid out on the
+  upright picture itself.
+- **A folder for each saved shooter**, made by itself. The overlays and pictures in it are used by themselves: for new stages, and for
+  the format you export to.
+- **Export and import overlays as JSON**, with their pictures and all their formats in one file.
+- Each element can be shown all the time, only before the beep, during the run, or after the last shot.
+
+### Changed
+- *Save theme* and *Load theme* are now *Export overlay* and *Import overlay*. Files you have saved before still open.
+- Clicking in the overlay editor takes what lies on a panel before the panel.
+
 ## [1.57.0] - 2027-01-02 - Public beta
 
 ### Added

@@ -12,7 +12,7 @@ from typing import Callable, Optional
 import numpy as np
 
 from .i18n import tr as _tr
-from . import outputs, retro, vertical
+from . import outputs, overlays, retro, vertical
 from . import applog
 from .media import FrameReader, _popen_kwargs, ffmpeg_exe, probe
 from .models import CAMERA_TOPDOWN, Project, camera_of
@@ -135,6 +135,7 @@ def export_video(project: Project, out_path: str, progress: Optional[Callable[[f
                 aspect=getattr(project.export, "aspect", "") or "16:9",
                 fps=force_fps or getattr(project.export, "max_fps", 0),
                 tracks=len(project.tracks))
+    project = overlays.for_export(project)
     n = 2 if project.mode == "sbs" else 1
     tracks = project.tracks[:n]
     for t in tracks:
@@ -160,7 +161,7 @@ def export_video(project: Project, out_path: str, progress: Optional[Callable[[f
     W, H = comp.W, comp.H
     # a vertical output is a reframe of the composed picture, not a different composition: the
     # overlay keeps its layout and the whole width survives, fitted over a blurred backdrop
-    vert = getattr(project.export, "aspect", "") == "9:16"
+    vert = getattr(project.export, "aspect", "") == "9:16" and not comp.upright
     if vert:
         W, H = vertical.REEL_W, vertical.REEL_H
 

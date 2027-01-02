@@ -1,7 +1,6 @@
 """File ▸ Settings… – everything about the app that isn't the video being analysed."""
 from __future__ import annotations
 
-import json
 import os
 from pathlib import Path
 
@@ -13,7 +12,7 @@ from PySide6.QtWidgets import (QCheckBox, QComboBox, QDialog, QDialogButtonBox, 
 
 from ..i18n import N_, tr as _tr
 from .. import settings as app_settings
-from .. import i18n, learn
+from .. import applog, i18n, learn, overlays
 from ..folders import data_dir
 
 PAGES = [N_("General"), N_("Detection"), N_("AI shot model"), N_("Sound"), N_("Export"), N_("Overlay"), N_("Saved shooters")]
@@ -26,16 +25,16 @@ def themes_dir() -> Path:
 
 
 def load_theme_file(path: str, project) -> bool:
-    """Apply a saved overlay theme (with its logos) to a project."""
-    from ..theme import Asset, Theme
+    """Apply a saved overlay (with its pictures) to a project."""
     try:
         with open(path, encoding="utf8") as fh:
-            data = json.load(fh)
-        project.theme = Theme.from_dict(data.get("theme", data))
-        for k, a in data.get("assets", {}).items():
-            project.assets.setdefault(k, Asset(**a))
+            b = overlays.loads(fh.read())
+        project.theme, project.overlays = b.theme, b.presets
+        for k, a in b.assets.items():
+            project.assets.setdefault(k, a)
         return True
     except Exception:  # noqa: BLE001
+        applog.quiet("the overlay for new stages couldn't be read", major=True)
         return False
 
 
@@ -389,7 +388,11 @@ class SettingsDialog(QDialog):
         b_edit.clicked.connect(self._edit_shooter)
         b_del = QPushButton(_tr("Delete"))
         b_del.clicked.connect(self._delete_shooter)
+        b_dir = QPushButton(_tr("Overlay folder"))
+        b_dir.setToolTip(_tr("Overlays in it are used by themselves for this shooter's stages"))
+        b_dir.clicked.connect(self._open_overlays)
         r.addWidget(b_edit)
+        r.addWidget(b_dir)
         r.addWidget(b_del)
         r.addStretch(1)
         lay.addLayout(r)
@@ -458,7 +461,7 @@ class SettingsDialog(QDialog):
         safe = "".join(ch for ch in name.strip() if ch.isalnum() or ch in " _-.") or "theme"
         path = themes_dir() / f"{safe}.ipsctheme.json"
         with open(path, "w", encoding="utf8") as fh:
-            json.dump({"theme": pr.theme.to_dict(), "assets": {k: a.__dict__ for k, a in pr.assets.items()}}, fh)
+            fh.write(overlays.dumps(pr.theme, pr.assets, pr.overlays))
         self.s.default_theme = str(path) if self.def_theme.currentData() == "" and \
             QMessageBox.question(self, _tr("Save theme"), _tr("Use it for new stages too?")) == QMessageBox.Yes \
             else self.def_theme.currentData()
@@ -502,13 +505,20 @@ class SettingsDialog(QDialog):
         f.addRow(bb)
         if not d.exec():
             return
-        old = p.key
+        old, name = p.key, (p.first_name, p.last_name)
         p.first_name, p.last_name = first.text().strip(), last.text().strip()
         p.display_name, p.club, p.power_factor = disp.text().strip(), club.text().strip(), pf.currentText()
         if p.key != old:
+            overlays.renamed(name, (p.first_name, p.last_name))
             self.roster.last = [p.key if k == old else k for k in self.roster.last]
         self.roster.save()
         self._fill_shooters()
+
+    def _open_overlays(self):
+        p = self._current_profile()
+        d = overlays.folder(p.first_name, p.last_name, make=True) if p else None
+        if d is not None:
+            QDesktopServices.openUrl(QUrl.fromLocalFile(str(d)))
 
     def _delete_shooter(self):
         p = self._current_profile()
